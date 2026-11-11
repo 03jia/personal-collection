@@ -17,6 +17,7 @@ const passwordSchema = z.string().min(10).max(200);
 const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
+  confirmPassword: passwordSchema,
   invite: z.string(),
 });
 
@@ -26,18 +27,22 @@ const loginSchema = z.object({
 });
 
 export async function registerAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
-  const expectedInvite = process.env.SIGNUP_INVITE_CODE;
+  const expectedInvite = process.env.SIGNUP_INVITE_CODE?.trim();
   if (!expectedInvite) return { error: "注册已关闭" };
 
   const parsed = registerSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
     invite: formData.get("invite"),
   });
   if (!parsed.success) {
     return { error: "邮箱格式不正确，或密码少于 10 位" };
   }
-  if (parsed.data.invite !== expectedInvite) {
+  if (parsed.data.password !== parsed.data.confirmPassword) {
+    return { error: "两次输入的密码不一致" };
+  }
+  if (parsed.data.invite.trim() !== expectedInvite) {
     return { error: "邀请码不正确" };
   }
 

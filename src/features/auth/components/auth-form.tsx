@@ -2,20 +2,104 @@
 
 import { useActionState, useState } from "react";
 import { loginAction, registerAction, type AuthState } from "../actions";
+import { EyeIcon, EyeOffIcon } from "@/components/icons";
 
 const initial: AuthState = { error: null };
 
 const FIELD =
   "mt-1.5 w-full rounded-control border border-border bg-bg px-3 py-2.5 text-[14px] outline-none transition-colors placeholder:text-muted/55 focus:border-ink/35";
+const FIELD_WITH_TOGGLE = `${FIELD} pr-11`;
 const LABEL = "block text-[12px] font-medium text-muted";
 const SUBMIT =
   "mt-6 w-full rounded-control bg-ink px-4 py-2.5 text-[14px] font-medium text-bg transition-transform duration-150 hover:-translate-y-px active:translate-y-0 disabled:opacity-60";
+
+function PasswordField({
+  id,
+  label,
+  autoComplete,
+  minLength,
+  placeholder,
+  value,
+  onChange,
+  error,
+  className,
+}: {
+  id: string;
+  label: string;
+  autoComplete: string;
+  minLength?: number;
+  placeholder: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  error?: string | null;
+  className?: string;
+}) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className={className}>
+      <label className={LABEL} htmlFor={id}>
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          name={id}
+          type={visible ? "text" : "password"}
+          autoComplete={autoComplete}
+          required
+          minLength={minLength}
+          placeholder={placeholder}
+          value={value}
+          onChange={onChange ? (event) => onChange(event.target.value) : undefined}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          className={`${FIELD_WITH_TOGGLE} ${error ? "border-accent" : ""}`}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((current) => !current)}
+          aria-label={visible ? "隐藏密码" : "显示密码"}
+          aria-pressed={visible}
+          className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted transition-colors hover:text-ink focus-visible:text-ink"
+        >
+          {visible ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
+        </button>
+      </div>
+      {error && (
+        <p id={`${id}-error`} className="mt-1.5 text-[12px] text-accent">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function AuthForm() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loginState, login] = useActionState(loginAction, initial);
   const [registerState, register] = useActionState(registerAction, initial);
   const error = mode === "login" ? loginState.error : registerState.error;
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [mismatch, setMismatch] = useState(false);
+
+  function switchMode() {
+    setMode(mode === "login" ? "register" : "login");
+    setPassword("");
+    setConfirm("");
+    setMismatch(false);
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    if (mode === "login") return;
+    if (password !== confirm) {
+      event.preventDefault();
+      setMismatch(true);
+      return;
+    }
+    setMismatch(false);
+  }
 
   return (
     <div>
@@ -25,7 +109,7 @@ export function AuthForm() {
         </h2>
         <button
           type="button"
-          onClick={() => setMode(mode === "login" ? "register" : "login")}
+          onClick={switchMode}
           className="text-[12.5px] text-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink hover:decoration-ink"
         >
           {mode === "login" ? "有邀请码？注册" : "已有账号？登录"}
@@ -35,7 +119,11 @@ export function AuthForm() {
         {mode === "login" ? "用你的邮箱继续。" : "需要邀请码才能创建账号。"}
       </p>
 
-      <form action={mode === "login" ? login : register} className="mt-7">
+      <form
+        action={mode === "login" ? login : register}
+        onSubmit={handleSubmit}
+        className="mt-7"
+      >
         <label className={LABEL} htmlFor="email">
           邮箱
         </label>
@@ -49,34 +137,48 @@ export function AuthForm() {
           className={FIELD}
         />
 
-        <label className={`${LABEL} mt-4`} htmlFor="password">
-          密码
-        </label>
-        <input
+        <PasswordField
           id="password"
-          name="password"
-          type="password"
+          label="密码"
           autoComplete={mode === "login" ? "current-password" : "new-password"}
-          required
           minLength={mode === "login" ? 1 : 10}
           placeholder={mode === "login" ? "••••••••" : "至少 10 位"}
-          className={FIELD}
+          value={password}
+          onChange={setPassword}
+          className="mt-4"
         />
 
         {mode === "register" && (
           <>
-            <label className={`${LABEL} mt-4`} htmlFor="invite">
-              邀请码
-            </label>
-            <input
-              id="invite"
-              name="invite"
-              type="text"
-              required
-              autoComplete="off"
-              placeholder="向站点主人索取"
-              className={FIELD}
+            <PasswordField
+              id="confirmPassword"
+              label="确认密码"
+              autoComplete="new-password"
+              minLength={10}
+              placeholder="再次输入密码"
+              value={confirm}
+              onChange={(next) => {
+                setConfirm(next);
+                if (mismatch && next === password) setMismatch(false);
+              }}
+              error={mismatch ? "两次输入的密码不一致" : null}
+              className="mt-4"
             />
+
+            <div className="mt-4">
+              <label className={LABEL} htmlFor="invite">
+                邀请码
+              </label>
+              <input
+                id="invite"
+                name="invite"
+                type="text"
+                required
+                autoComplete="off"
+                placeholder="向站点主人索取"
+                className={FIELD}
+              />
+            </div>
           </>
         )}
 

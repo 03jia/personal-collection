@@ -134,3 +134,21 @@ export function LogoutIcon({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+export function EyeIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M1.6 8s2.4-4 6.4-4 6.4 4 6.4 4-2.4 4-6.4 4S1.6 8 1.6 8Z" />
+      <circle cx="8" cy="8" r="1.8" />
+    </svg>
+  );
+}
+
+export function EyeOffIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M6.6 4.2A6.8 6.8 0 0 1 8 4c4 0 6.4 4 6.4 4a11 11 0 0 1-2 2.4M4.2 5.2A11 11 0 0 0 1.6 8s2.4 4 6.4 4a6.6 6.6 0 0 0 2.4-.45" />
+      <path d="M2.4 2.4l11.2 11.2" />
+    </svg>
+  );
+}
