@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { ArchiveIcon, InboxIcon, LogoutIcon, PlusIcon, UploadIcon } from "@/components/icons";
 import { logoutAction } from "@/features/auth/actions";
 import { cn } from "@/lib/utils";
@@ -91,6 +91,7 @@ export function CollectionSidebar(props: SidebarProps) {
             key={item}
             href={collectionKindMeta[item].route}
             onClick={() => props.onNavigate?.()}
+            prefetch
             className={cn(
               "flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12.5px] transition-colors md:h-8",
               item === kind
@@ -102,6 +103,7 @@ export function CollectionSidebar(props: SidebarProps) {
               {item === "site" ? <InboxIcon size={13} /> : <SkillGlyph />}
             </span>
             <span className="flex-1 truncate">{collectionKindMeta[item].label}</span>
+            <LinkPending />
           </Link>
         ))}
       </nav>
@@ -197,6 +199,19 @@ export function CollectionSidebar(props: SidebarProps) {
         </form>
       </div>
     </div>
+  );
+}
+
+function LinkPending() {
+  const { pending } = useLinkStatus();
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "size-1.5 rounded-full bg-current transition-opacity duration-150",
+        pending ? "animate-pulse opacity-70" : "opacity-0",
+      )}
+    />
   );
 }
 

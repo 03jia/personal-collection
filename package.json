@@ -12,7 +12,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
     "user:reset": "node --env-file=.env.local scripts/user.mjs reset",
-    "user:delete": "node --env-file=.env.local scripts/user.mjs delete"
+    "user:delete": "node --env-file=.env.local scripts/user.mjs delete",
+    "test": "vitest run"
   },
   "dependencies": {
     "cheerio": "^1.1.2",
@@ -29,6 +30,9 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.9",
     "@types/node": "^20",
     "@types/pg": "^8.15.5",
     "@types/react": "^19",
@@ -36,7 +40,9 @@
     "drizzle-kit": "^0.31.6",
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
+    "jsdom": "^29.1.1",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

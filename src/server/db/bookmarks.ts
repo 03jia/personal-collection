@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { CollectionKind } from "@/lib/kinds";
 import { getDb } from "./client";
 import { bookmarks, folders } from "./schema";
@@ -293,6 +293,30 @@ export async function deleteBookmarks(userId: string, ids: string[]): Promise<nu
   return rows.length;
 }
 
+async function assertFolderNameAvailable(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  kind: CollectionKind,
+  name: string,
+  parentId: string | null,
+  excludeId?: string,
+): Promise<void> {
+  const rows = await db
+    .select({ id: folders.id })
+    .from(folders)
+    .where(
+      and(
+        eq(folders.userId, userId),
+        eq(folders.kind, kind),
+        eq(folders.name, name),
+        parentId ? eq(folders.parentId, parentId) : isNull(folders.parentId),
+        excludeId ? ne(folders.id, excludeId) : undefined,
+      ),
+    )
+    .limit(1);
+  if (rows[0]) throw new Error("FOLDER_NAME_TAKEN");
+}
+
 export async function createFolder(
   userId: string,
   kind: CollectionKind,
@@ -315,6 +339,8 @@ export async function createFolder(
       .limit(1);
     if (!parent[0]) throw new Error("父文件夹不存在");
   }
+
+  await assertFolderNameAvailable(db, userId, kind, name, parentId);
 
   const max = await db
     .select({ value: sql<number>`coalesce(max(${folders.position}), -1)::int` })
@@ -552,7 +578,25 @@ export async function folderBelongsTo(
 }
 
 export async function renameFolder(userId: string, id: string, name: string): Promise<void> {
-  await getDb()
+  const db = getDb();
+  const rows = await db
+    .select({ kind: folders.kind, parentId: folders.parentId })
+    .from(folders)
+    .where(and(eq(folders.id, id), eq(folders.userId, userId)))
+    .limit(1);
+  const folder = rows[0];
+  if (!folder) return;
+
+  await assertFolderNameAvailable(
+    db,
+    userId,
+    folder.kind as CollectionKind,
+    name,
+    folder.parentId,
+    id,
+  );
+
+  await db
     .update(folders)
     .set({ name })
     .where(and(eq(folders.id, id), eq(folders.userId, userId)));

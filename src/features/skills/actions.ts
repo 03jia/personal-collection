@@ -75,7 +75,11 @@ async function guard<T>(run: () => Promise<T>): Promise<T | Failure> {
     if (error instanceof Error && error.message === "UNAUTHENTICATED") {
       return { ok: false, message: "登录状态已失效，请重新登录" };
     }
-    if (error instanceof Error && error.message.includes("folders_user_kind_parent_name_unique")) {
+    if (
+      error instanceof Error &&
+      (error.message.includes("folders_user_kind_parent_name_unique") ||
+        error.message === "FOLDER_NAME_TAKEN")
+    ) {
       return { ok: false, message: "已存在同名文件夹" };
     }
     return { ok: false, message: "操作失败，请稍后重试" };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronIcon, FolderIcon, PenIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -87,35 +87,53 @@ export function FolderRail({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [confirming, setConfirming] = useState<FolderOption | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const children = useMemo(() => groupByParent(folders), [folders]);
 
   async function submitCreate(parentId: string | null) {
+    if (submittingRef.current) return;
     const name = draft.trim();
     if (!name) {
       setCreating(null);
       setDraft("");
       return;
     }
-    const result = await createFolderAction(kind, name, parentId);
-    if (!result.ok) return toast.error(result.message);
-    setCreating(null);
-    setDraft("");
-    if (parentId) setExpanded((prev) => new Set(prev).add(parentId));
-    onSelect(result.id);
-    router.refresh();
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const result = await createFolderAction(kind, name, parentId);
+      if (!result.ok) return toast.error(result.message);
+      setCreating(null);
+      setDraft("");
+      if (parentId) setExpanded((prev) => new Set(prev).add(parentId));
+      onSelect(result.id);
+      router.refresh();
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   }
 
   async function submitRename(id: string) {
+    if (submittingRef.current) return;
     const name = renameDraft.trim();
     if (!name) {
       setRenaming(null);
       return;
     }
-    const result = await renameFolderAction(id, name);
-    if (!result.ok) return toast.error(result.message);
-    setRenaming(null);
-    router.refresh();
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const result = await renameFolderAction(id, name);
+      if (!result.ok) return toast.error(result.message);
+      setRenaming(null);
+      router.refresh();
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   }
 
   async function submitDelete(folder: FolderOption) {
@@ -161,6 +179,7 @@ export function FolderRail({
               <input
                 autoFocus
                 value={renameDraft}
+                disabled={submitting}
                 onChange={(event) => setRenameDraft(event.target.value)}
                 onBlur={() => submitRename(folder.id)}
                 onKeyDown={(event) => {
@@ -214,6 +233,7 @@ export function FolderRail({
             <input
               autoFocus
               value={draft}
+              disabled={submitting}
               onChange={(event) => setDraft(event.target.value)}
               onBlur={() => submitCreate(folder.id)}
               onKeyDown={(event) => {
@@ -241,6 +261,7 @@ export function FolderRail({
         <input
           autoFocus
           value={draft}
+          disabled={submitting}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={() => submitCreate(null)}
           onKeyDown={(event) => {

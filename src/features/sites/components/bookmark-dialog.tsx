@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
@@ -47,14 +47,15 @@ export function BookmarkDialog({
   const [saving, setSaving] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
+  const creatingFolderRef = useRef(false);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !saving) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, saving]);
 
   function addTag(raw: string) {
     const value = raw.trim().slice(0, 20);
@@ -81,17 +82,23 @@ export function BookmarkDialog({
   }
 
   async function handleCreateFolder() {
+    if (creatingFolderRef.current) return;
     const name = folderDraft.trim();
     if (!name) {
       setCreatingFolder(false);
       return;
     }
-    const result = await createFolderAction(kind, name, null);
-    if (!result.ok) return toast.error(result.message);
-    setFolderId(result.id);
-    setFolderDraft("");
-    setCreatingFolder(false);
-    router.refresh();
+    creatingFolderRef.current = true;
+    try {
+      const result = await createFolderAction(kind, name, null);
+      if (!result.ok) return toast.error(result.message);
+      setFolderId(result.id);
+      setFolderDraft("");
+      setCreatingFolder(false);
+      router.refresh();
+    } finally {
+      creatingFolderRef.current = false;
+    }
   }
 
   async function handleSave() {
@@ -128,7 +135,7 @@ export function BookmarkDialog({
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/25 px-0 backdrop-blur-[2px] sm:items-center sm:px-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
       <div className="max-h-[92vh] w-full max-w-[30rem] overflow-y-auto rounded-t-card border border-border bg-surface p-5 shadow-float sm:rounded-card">

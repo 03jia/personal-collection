@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import {
   TrashIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import { Modal } from "@/components/modal";
 import { collectionKindMeta, type CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, setArchivedAction } from "../actions";
@@ -498,6 +499,8 @@ export function Confirm({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const titleId = useId();
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onCancel();
@@ -507,9 +510,14 @@ export function Confirm({
   }, [onCancel]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 px-4 backdrop-blur-[2px]">
+    <Modal
+      labelledBy={titleId}
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-ink/25 px-4 backdrop-blur-[2px]"
+    >
       <div className="w-full max-w-[22rem] rounded-card border border-border bg-surface p-5 shadow-float">
-        <h3 className="text-[15px] font-semibold">{title}</h3>
+        <h3 id={titleId} className="text-[15px] font-semibold">
+          {title}
+        </h3>
         <p className="mt-2 text-[12.5px] leading-relaxed text-muted">{message}</p>
         <div className="mt-5 flex justify-end gap-2">
           <button
@@ -528,6 +536,6 @@ export function Confirm({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
