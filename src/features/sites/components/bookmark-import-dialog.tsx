@@ -22,7 +22,7 @@ import {
   readLocalBookmarksAction,
 } from "../actions";
 
-type Phase = "idle" | "preview" | "importing" | "done";
+type Phase = "idle" | "preview" | "meta" | "confirm" | "writing" | "done";
 
 type Meta = {
   title: string;
@@ -32,17 +32,30 @@ type Meta = {
   coverUrl: string | null;
 };
 
+type ImportEntryWithMeta = ImportEntry & Partial<Meta>;
+
 type Summary = {
   created: number;
   skipped: number;
   foldersCreated: number;
   failedMeta: number;
+  written: number;
+  stopped: boolean;
 };
 
 type Source = { id: string; browser: string; profile: string };
 
+type MetaProgress = {
+  completed: number;
+  total: number;
+  batchesDone: number;
+  batchesTotal: number;
+};
+
 const META_BATCH_SIZE = 25;
+const META_BATCH_CONCURRENCY = 2;
 const META_TOTAL_DEADLINE_MS = 60_000;
+const META_RETRY_DEADLINE_MS = 45_000;
 
 const STAT = "rounded-control border border-border bg-bg/40 px-3 py-2.5";
 
@@ -56,7 +69,9 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const importingRef = useRef(false);
+  const cancelledRef = useRef(false);
+  const writingRef = useRef(false);
+  const metaRunRef = useRef(0);
 
   const [tab, setTab] = useState<"file" | "local">("file");
   const [sources, setSources] = useState<Source[]>([]);
@@ -68,7 +83,13 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [existing, setExisting] = useState(0);
   const [fetchMeta, setFetchMeta] = useState(true);
-  const [progress, setProgress] = useState(0);
+  const [metaByUrl, setMetaByUrl] = useState<Map<string, Meta>>(new Map());
+  const [failedUrls, setFailedUrls] = useState<string[]>([]);
+  const [metaProgress, setMetaProgress] = useState<MetaProgress | null>(null);
+  const [retryProgress, setRetryProgress] = useState<MetaProgress | null>(null);
+  const [retried, setRetried] = useState(false);
+  const [writingDone, setWritingDone] = useState(0);
+  const [writingTotal, setWritingTotal] = useState(0);
   const [step, setStep] = useState("");
   const [summary, setSummary] = useState<Summary | null>(null);
 
@@ -84,11 +105,15 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !importingRef.current) onClose();
+      if (event.key === "Escape" && phase !== "writing") {
+        cancelledRef.current = true;
+        metaRunRef.current += 1;
+        onClose();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [phase, onClose]);
 
   const importable = preview?.entries.length ?? 0;
   const skippedTotal = useMemo(
@@ -96,15 +121,43 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     [preview, existing],
   );
 
+  const importEntries = useMemo<ImportEntryWithMeta[]>(() => {
+    if (!preview) return [];
+    return preview.entries.map((entry) => {
+      const meta = metaByUrl.get(entry.url);
+      return meta ? { ...entry, ...meta, title: meta.title || entry.title } : entry;
+    });
+  }, [preview, metaByUrl]);
+
+  const failedEntries = useMemo(() => {
+    if (!preview) return [];
+    const failed = new Set(failedUrls);
+    return preview.entries.filter((entry) => failed.has(entry.url));
+  }, [preview, failedUrls]);
+
+  function closeDialog() {
+    cancelledRef.current = true;
+    metaRunRef.current += 1;
+    onClose();
+  }
+
   function reset() {
-    if (importingRef.current) return;
+    if (phase === "writing") return;
+    cancelledRef.current = false;
+    metaRunRef.current += 1;
     setPhase("idle");
     setFileName("");
     setFileSize(0);
     setPreview(null);
     setExisting(0);
+    setMetaByUrl(new Map());
+    setFailedUrls([]);
+    setMetaProgress(null);
+    setRetryProgress(null);
+    setRetried(false);
+    setWritingDone(0);
+    setWritingTotal(0);
     setSummary(null);
-    setProgress(0);
     setStep("");
     if (inputRef.current) inputRef.current.value = "";
   }
@@ -125,6 +178,11 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
       setFileSize(size);
       setExisting(parsed.entries.length - entries.length);
       setPreview({ ...parsed, entries, valid: entries.length });
+      setMetaByUrl(new Map());
+      setFailedUrls([]);
+      setMetaProgress(null);
+      setRetryProgress(null);
+      setRetried(false);
       setSummary(null);
       setPhase("preview");
     } catch (error) {
@@ -165,139 +223,241 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   async function fetchMetaFor(
     entries: ImportEntry[],
     deadline: number,
-    progressRange: [number, number],
-  ): Promise<{
-    meta: Map<string, Meta>;
-    failed: string[];
-  }> {
-    const meta = new Map<string, Meta>();
-    const failed: string[] = [];
-    const batches = Math.ceil(entries.length / META_BATCH_SIZE);
-
-    for (let index = 0; index < batches; index += 1) {
-      const chunk = entries.slice(index * META_BATCH_SIZE, (index + 1) * META_BATCH_SIZE);
-      if (Date.now() >= deadline) {
-        failed.push(...chunk.map((entry) => entry.url));
-        continue;
-      }
-      setStep(`读取页面信息 ${index + 1}/${batches}`);
-      const result = await fetchImportMetaAction(
-        chunk.map((entry) => ({ url: entry.url, title: entry.title })),
-      );
-      if (!result.ok) {
-        failed.push(...chunk.map((entry) => entry.url));
-        continue;
-      }
-      const requested = new Set(chunk.map((entry) => entry.url));
-      for (const item of result.results) {
-        if (!requested.has(item.url)) continue;
-        if (item.failed) {
-          failed.push(item.url);
-          continue;
-        }
-        meta.set(item.url, {
-          title: item.title,
-          summary: item.summary,
-          siteName: item.siteName,
-          faviconUrl: item.faviconUrl,
-          coverUrl: item.coverUrl,
-        });
-      }
-      const [from, to] = progressRange;
-      setProgress(Math.round(from + ((index + 1) / batches) * (to - from)));
+    runId: number,
+    onBatch: (progress: MetaProgress) => void,
+  ): Promise<{ meta: Map<string, Meta>; failed: string[] } | null> {
+    const chunks: ImportEntry[][] = [];
+    for (let index = 0; index < entries.length; index += META_BATCH_SIZE) {
+      chunks.push(entries.slice(index, index + META_BATCH_SIZE));
     }
 
+    const meta = new Map<string, Meta>();
+    const failed: string[] = [];
+    let cursor = 0;
+    let completed = 0;
+    let batchesDone = 0;
+
+    async function worker() {
+      while (cursor < chunks.length) {
+        if (metaRunRef.current !== runId || Date.now() >= deadline) return;
+        const chunk = chunks[cursor++];
+        const result = await fetchImportMetaAction(
+          chunk.map((entry) => ({ url: entry.url, title: entry.title })),
+        );
+        if (metaRunRef.current !== runId) return;
+
+        if (!result.ok) {
+          failed.push(...chunk.map((entry) => entry.url));
+        } else {
+          const requested = new Set(chunk.map((entry) => entry.url));
+          for (const item of result.results) {
+            if (!requested.has(item.url)) continue;
+            if (item.failed) {
+              failed.push(item.url);
+              continue;
+            }
+            meta.set(item.url, {
+              title: item.title,
+              summary: item.summary,
+              siteName: item.siteName,
+              faviconUrl: item.faviconUrl,
+              coverUrl: item.coverUrl,
+            });
+          }
+        }
+
+        completed += chunk.length;
+        batchesDone += 1;
+        onBatch({
+          completed,
+          total: entries.length,
+          batchesDone,
+          batchesTotal: chunks.length,
+        });
+      }
+    }
+
+    await Promise.all(
+      Array.from(
+        { length: Math.min(META_BATCH_CONCURRENCY, chunks.length) },
+        () => worker(),
+      ),
+    );
+    if (metaRunRef.current !== runId || cancelledRef.current) return null;
+
+    for (let index = cursor; index < chunks.length; index += 1) {
+      failed.push(...chunks[index].map((entry) => entry.url));
+    }
     return { meta, failed };
   }
 
-  async function handleImport() {
-    if (!preview || importingRef.current || preview.entries.length === 0) return;
-    importingRef.current = true;
-    setPhase("importing");
-    setProgress(0);
+  async function handleFetchMeta() {
+    if (!preview || phase === "meta" || preview.entries.length === 0) return;
+    cancelledRef.current = false;
+    const runId = ++metaRunRef.current;
+    setPhase("meta");
+    setMetaByUrl(new Map());
+    setFailedUrls([]);
+    setRetried(false);
+    setSummary(null);
     setStep("");
+    setMetaProgress({
+      completed: 0,
+      total: preview.entries.length,
+      batchesDone: 0,
+      batchesTotal: Math.ceil(preview.entries.length / META_BATCH_SIZE),
+    });
+
+    let result: Awaited<ReturnType<typeof fetchMetaFor>>;
+    try {
+      result = await fetchMetaFor(
+        preview.entries,
+        Date.now() + META_TOTAL_DEADLINE_MS,
+        runId,
+        (progress) => {
+          if (metaRunRef.current === runId) setMetaProgress(progress);
+        },
+      );
+    } catch (error) {
+      console.error("[bookmark metadata]", error);
+      if (metaRunRef.current === runId) {
+        setPhase("preview");
+        setMetaProgress(null);
+        toast.error("获取页面信息失败，请重试，或关闭该选项后直接导入");
+      }
+      return;
+    }
+    if (!result || metaRunRef.current !== runId) return;
+
+    setMetaByUrl(result.meta);
+    setFailedUrls(result.failed);
+    setPhase("confirm");
+  }
+
+  async function handleRetry() {
+    if (!preview || failedUrls.length === 0 || phase !== "confirm") return;
+    cancelledRef.current = false;
+    const runId = ++metaRunRef.current;
+    setRetried(true);
+    setRetryProgress({
+      completed: 0,
+      total: failedUrls.length,
+      batchesDone: 0,
+      batchesTotal: Math.ceil(failedUrls.length / META_BATCH_SIZE),
+    });
+
+    const failed = new Set(failedUrls);
+    const entries = preview.entries.filter((entry) => failed.has(entry.url));
+    let result: Awaited<ReturnType<typeof fetchMetaFor>>;
+    try {
+      result = await fetchMetaFor(
+        entries,
+        Date.now() + META_RETRY_DEADLINE_MS,
+        runId,
+        (progress) => {
+          if (metaRunRef.current === runId) setRetryProgress(progress);
+        },
+      );
+    } catch (error) {
+      console.error("[bookmark metadata retry]", error);
+      if (metaRunRef.current === runId) {
+        setRetryProgress(null);
+        toast.error("重试失败，请稍后再试或直接确认导入");
+      }
+      return;
+    }
+    if (!result || metaRunRef.current !== runId) return;
+
+    setMetaByUrl((current) => {
+      const next = new Map(current);
+      for (const [url, value] of result.meta) next.set(url, value);
+      return next;
+    });
+    setFailedUrls(result.failed);
+    setRetryProgress(null);
+  }
+
+  function cancelMeta() {
+    cancelledRef.current = true;
+    metaRunRef.current += 1;
+    setPhase("preview");
+    setMetaProgress(null);
+    setStep("");
+  }
+
+  async function startWriting(
+    entries: ImportEntryWithMeta[] = importEntries,
+    failedMeta = failedUrls.length,
+  ) {
+    if (!preview || entries.length === 0 || writingRef.current) return;
+    writingRef.current = true;
+    cancelledRef.current = false;
+    setPhase("writing");
+    setWritingDone(0);
+    setWritingTotal(entries.length);
+    setStep(`准备写入 ${entries.length} 条`);
+    setSummary(null);
+
+    const total: Summary = {
+      created: 0,
+      skipped: skippedTotal,
+      foldersCreated: 0,
+      failedMeta,
+      written: 0,
+      stopped: false,
+    };
+    let written = 0;
 
     try {
-      let entries = preview.entries;
-      let failedMeta = 0;
-
-      if (fetchMeta) {
-        const deadline = Date.now() + META_TOTAL_DEADLINE_MS;
-        const first = await fetchMetaFor(entries, deadline, [0, 45]);
-        const retryUrls = new Set(first.failed);
-        const meta = first.meta;
-        let stillFailed = first.failed;
-
-        if (stillFailed.length > 0) {
-          setStep(`重试 ${stillFailed.length} 条`);
-          const retry = await fetchMetaFor(
-            entries.filter((entry) => retryUrls.has(entry.url)),
-            deadline,
-            [45, 55],
-          );
-          for (const [url, value] of retry.meta) meta.set(url, value);
-          stillFailed = retry.failed;
-        }
-
-        failedMeta = stillFailed.length;
-        entries = entries.map((entry) => {
-          const item = meta.get(entry.url);
-          return item
-            ? {
-                ...entry,
-                title: item.title || entry.title,
-                summary: item.summary,
-                siteName: item.siteName,
-                faviconUrl: item.faviconUrl,
-                coverUrl: item.coverUrl,
-              }
-            : entry;
-        });
-        if (failedMeta > 0) {
-          toast.warning(
-            `${failedMeta} 条未能读取页面信息，已按原标题导入，可稍后逐条补全`,
-          );
-        }
-      }
-
-      const total: Summary = {
-        created: 0,
-        skipped: skippedTotal,
-        foldersCreated: 0,
-        failedMeta,
-      };
-
       for (let index = 0; index < entries.length; index += IMPORT_CHUNK_SIZE) {
-        setStep(`写入收藏 ${Math.min(index + IMPORT_CHUNK_SIZE, entries.length)}/${entries.length}`);
-        const result = await importBookmarksAction(entries.slice(index, index + IMPORT_CHUNK_SIZE));
+        if (cancelledRef.current) break;
+        const end = Math.min(index + IMPORT_CHUNK_SIZE, entries.length);
+        setStep(`正在写入 ${end}/${entries.length} 条`);
+        const result = await importBookmarksAction(entries.slice(index, end));
         if (!result.ok) {
-          toast.error(result.message);
-          setPhase("preview");
+          total.stopped = true;
+          setSummary(total);
+          setPhase("done");
+          toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
+          router.refresh();
           return;
         }
         total.created += result.created;
         total.skipped += result.skipped;
         total.foldersCreated += result.foldersCreated;
-        setProgress(
-          55 +
-            Math.round(
-              (Math.min(index + IMPORT_CHUNK_SIZE, entries.length) / entries.length) * 45,
-            ),
-        );
+        written += end - index;
+        total.written = written;
+        setWritingDone(written);
       }
 
-      setProgress(100);
+      total.stopped = cancelledRef.current && written < entries.length;
       setSummary(total);
       setPhase("done");
       router.refresh();
     } catch (error) {
       console.error("[bookmark import]", error);
-      toast.error("导入中断，请重试；已导入的条目会保留");
-      setPhase("preview");
+      total.stopped = true;
+      setSummary(total);
+      setPhase("done");
+      toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
+      router.refresh();
     } finally {
-      importingRef.current = false;
+      writingRef.current = false;
     }
   }
+
+  function handlePrimary() {
+    if (!preview) return;
+    if (!fetchMeta) {
+      void startWriting(preview.entries, 0);
+      return;
+    }
+    void handleFetchMeta();
+  }
+
+  const closeDisabled = phase === "writing";
+  const filePanel = (phase === "preview" || phase === "meta") && preview;
+  const confirmPanel = phase === "confirm" && preview;
 
   return (
     <Modal
@@ -319,8 +479,8 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           </div>
           <button
             type="button"
-            onClick={onClose}
-            disabled={phase === "importing"}
+            onClick={closeDialog}
+            disabled={closeDisabled}
             aria-label="关闭"
             className="grid size-7 shrink-0 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink disabled:opacity-50"
           >
@@ -334,7 +494,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               <span className="grid size-6 place-items-center rounded-full bg-ink text-bg">
                 <CheckIcon size={11} />
               </span>
-              导入完成
+              {summary.stopped ? "导入已停止" : "导入完成"}
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2">
               <div className={STAT}>
@@ -351,7 +511,9 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               </div>
             </div>
             <p className="mt-4 text-[11.5px] leading-relaxed text-muted">
-              文件夹按浏览器层级创建，重复网址与无效链接已跳过。
+              {summary.stopped
+                ? `已处理 ${summary.written} 条，未写入的条目不会丢失；重新导入同一文件即可继续。`
+                : "文件夹按浏览器层级创建，重复网址与无效链接已跳过。"}
               {summary.failedMeta > 0
                 ? `其中 ${summary.failedMeta} 条未读取到页面信息，只保留了标题，可在列表中逐条补全。`
                 : "已为可访问的条目补全标题、摘要与图标。"}
@@ -366,14 +528,108 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={closeDialog}
                 className="h-8 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg"
               >
                 完成
               </button>
             </div>
           </div>
-        ) : (phase === "preview" || phase === "importing") && preview ? (
+        ) : confirmPanel ? (
+          <div className="mt-5">
+            <div className="rounded-control border border-border bg-bg/40 px-3 py-2.5">
+              <p className="text-[12.5px] font-medium">页面信息读取完成</p>
+              <p className="mt-0.5 text-[11px] text-muted">
+                成功 {preview.entries.length - failedUrls.length} 条
+                {failedUrls.length > 0 ? `，失败 ${failedUrls.length} 条` : ""}
+              </p>
+            </div>
+
+            {failedUrls.length > 0 && (
+              <div className="mt-3 rounded-control border border-border">
+                <div className="border-b border-border px-3 py-2 text-[11.5px] font-medium">
+                  未获取到页面信息
+                </div>
+                <div className="max-h-36 overflow-y-auto">
+                  {failedEntries.slice(0, 5).map((entry) => (
+                    <div
+                      key={entry.url}
+                      className="border-b border-border px-3 py-2 last:border-b-0"
+                    >
+                      <p className="truncate text-[11.5px]">{entry.title}</p>
+                      <p className="mt-0.5 truncate font-mono text-[10px] text-muted">
+                        {entry.url}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                {failedEntries.length > 5 && (
+                  <p className="border-t border-border px-3 py-1.5 text-[10.5px] text-muted">
+                    另有 {failedEntries.length - 5} 条
+                  </p>
+                )}
+              </div>
+            )}
+
+            {failedUrls.length > 0 && (
+              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                {retried
+                  ? "重试后仍有部分链接无法读取。你可以先按标题和链接导入，再在列表中编辑补全摘要与封面；也可以稍后再次重试。"
+                  : "这些链接可能超时、拒绝抓取或需要登录。可以先重试，仍失败时再按标题和链接导入。"}
+              </p>
+            )}
+
+            {retryProgress && (
+              <div className="mt-3" role="status">
+                <div className="h-1 overflow-hidden rounded-full bg-subtle">
+                  <div
+                    className="h-full rounded-full bg-ink transition-[width] duration-300"
+                    style={{
+                      width: `${Math.round(
+                        (retryProgress.completed / retryProgress.total) * 100,
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <p className="mt-1.5 font-mono text-[10.5px] text-muted">
+                  正在重试 {retryProgress.completed}/{retryProgress.total} 条
+                </p>
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPhase("preview");
+                  setRetryProgress(null);
+                }}
+                disabled={Boolean(retryProgress)}
+                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink disabled:opacity-50"
+              >
+                返回预览
+              </button>
+              {failedUrls.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleRetry()}
+                  disabled={Boolean(retryProgress)}
+                  className="h-8 rounded-control border border-border px-3 text-[12.5px] text-ink transition-colors hover:bg-subtle disabled:opacity-50"
+                >
+                  {retryProgress ? "重试中" : retried ? "再次重试" : "重试失败项"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void startWriting()}
+                disabled={Boolean(retryProgress)}
+                className="h-8 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg transition-opacity disabled:opacity-50"
+              >
+                确认导入 {preview.entries.length} 条
+              </button>
+            </div>
+          </div>
+        ) : filePanel ? (
           <div className="mt-5">
             <div className="flex items-center justify-between gap-3 rounded-control border border-border bg-bg/40 px-3 py-2.5">
               <div className="min-w-0">
@@ -385,7 +641,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={reset}
-                disabled={phase === "importing"}
+                disabled={phase === "meta"}
                 className="shrink-0 text-[11.5px] text-muted underline-offset-2 hover:text-ink hover:underline disabled:opacity-50"
               >
                 重新选择
@@ -427,37 +683,52 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
-            <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-control border border-border bg-bg/40 px-3 py-2.5">
-              <input
-                type="checkbox"
-                checked={fetchMeta}
-                disabled={phase === "importing"}
-                onChange={(event) => setFetchMeta(event.target.checked)}
-                className="mt-0.5 size-3.5 accent-[var(--ink)]"
-              />
-              <span className="min-w-0">
-                <span className="block text-[12px] font-medium">读取页面信息</span>
-                <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
-                  批量抓取标题、摘要与图标；失败会自动重试一次，仍失败的按原标题导入。条数多时会稍慢。
+            {phase === "preview" && (
+              <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-control border border-border bg-bg/40 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={fetchMeta}
+                  onChange={(event) => setFetchMeta(event.target.checked)}
+                  className="mt-0.5 size-3.5 accent-[var(--ink)]"
+                />
+                <span className="min-w-0">
+                  <span className="block text-[12px] font-medium">读取页面信息</span>
+                  <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                    批量抓取标题、摘要与图标。抓取完成后可以先检查结果，再决定是否导入。
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            )}
 
-            <p className="mt-3 text-[11px] leading-relaxed text-muted">
-              预览不会写入数据。确认后最多导入 {MAX_IMPORT_ENTRIES} 条，重复网址会自动跳过。
-            </p>
+            {phase === "preview" && (
+              <p className="mt-3 text-[11px] leading-relaxed text-muted">
+                预览不会写入数据。确认后最多导入 {MAX_IMPORT_ENTRIES} 条，重复网址会自动跳过。
+              </p>
+            )}
 
-            {phase === "importing" && (
-              <div className="mt-4">
+            {phase === "meta" && metaProgress && (
+              <div className="mt-4" role="status" aria-live="polite">
                 <div className="h-1 overflow-hidden rounded-full bg-subtle">
                   <div
                     className="h-full rounded-full bg-ink transition-[width] duration-300"
-                    style={{ width: `${progress}%` }}
+                    style={{
+                      width: `${Math.round(
+                        (metaProgress.completed / metaProgress.total) * 100,
+                      )}%`,
+                    }}
                   />
                 </div>
-                <p className="mt-1.5 flex justify-between font-mono text-[10.5px] text-muted">
-                  <span className="truncate">{step}</span>
-                  <span className="tabular-nums">{progress}%</span>
+                <p className="mt-1.5 flex justify-between gap-3 font-mono text-[10.5px] text-muted">
+                  <span>
+                    已完成 {metaProgress.completed}/{metaProgress.total} 条 · 批次{" "}
+                    {metaProgress.batchesDone}/{metaProgress.batchesTotal}
+                  </span>
+                  <span className="tabular-nums">
+                    {Math.round((metaProgress.completed / metaProgress.total) * 100)}%
+                  </span>
+                </p>
+                <p className="mt-1 text-[11px] text-muted">
+                  正在获取页面信息，还没有写入数据库。可以随时取消。
                 </p>
               </div>
             )}
@@ -465,19 +736,61 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={onClose}
-                disabled={phase === "importing"}
-                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink disabled:opacity-50"
+                onClick={phase === "meta" ? cancelMeta : closeDialog}
+                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink"
               >
-                取消
+                {phase === "meta" ? "取消获取" : "取消"}
               </button>
+              {phase === "preview" ? (
+                <button
+                  type="button"
+                  onClick={handlePrimary}
+                  disabled={importable === 0}
+                  className="h-8 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg transition-opacity disabled:opacity-50"
+                >
+                  {fetchMeta ? `获取 ${importable} 条页面信息` : `导入 ${importable} 条`}
+                </button>
+              ) : (
+                <span className="inline-flex h-8 items-center px-1 font-mono text-[11px] text-muted">
+                  获取中…
+                </span>
+              )}
+            </div>
+          </div>
+        ) : phase === "writing" ? (
+          <div className="mt-5">
+            <div className="rounded-control border border-border bg-bg/40 px-3 py-2.5">
+              <p className="text-[12.5px] font-medium">正在写入收藏</p>
+              <p className="mt-0.5 text-[11px] text-muted">
+                停止后当前批次会完成，已写入的数据会保留。
+              </p>
+            </div>
+            <div className="mt-4" role="status" aria-live="polite">
+              <div className="h-1 overflow-hidden rounded-full bg-subtle">
+                <div
+                  className="h-full rounded-full bg-ink transition-[width] duration-300"
+                  style={{
+                    width: `${writingTotal ? Math.round((writingDone / writingTotal) * 100) : 0}%`,
+                  }}
+                />
+              </div>
+              <p className="mt-1.5 flex justify-between gap-3 font-mono text-[10.5px] text-muted">
+                <span>{step}</span>
+                <span className="tabular-nums">
+                  {writingDone}/{writingTotal}
+                </span>
+              </p>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={handleImport}
-                disabled={phase === "importing" || importable === 0}
-                className="h-8 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg transition-opacity disabled:opacity-50"
+                onClick={() => {
+                  cancelledRef.current = true;
+                  setStep("正在停止…");
+                }}
+                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink"
               >
-                {phase === "importing" ? "导入中" : `导入 ${importable} 条`}
+                停止导入
               </button>
             </div>
           </div>
