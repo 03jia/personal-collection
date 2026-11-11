@@ -23,7 +23,7 @@ npm run dev
 
 | 变量 | 说明 |
 | --- | --- |
-| `DATABASE_URL` | Supabase 连接串。Vercel 上优先用 pooler 6543 端口；未设置时回退到 `POSTGRES_URL_NON_POOLING` / `POSTGRES_URL` |
+| `DATABASE_URL` | Supabase 连接串，Vercel 上应使用 pooler 6543 端口。未设置时依次回退到 `POSTGRES_URL`（池化）/ `POSTGRES_URL_NON_POOLING` |
 | `SIGNUP_INVITE_CODE` | 注册邀请码。留空则完全关闭注册 |
 
 连接串不要再带 `sslmode` 参数：代码会去掉它并显式关闭证书校验（Supabase pooler 用自签证书）。

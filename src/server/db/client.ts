@@ -4,7 +4,7 @@ import * as schema from "./schema";
 
 function connectionString(): string {
   const raw =
-    process.env.DATABASE_URL ?? process.env.POSTGRES_URL_NON_POOLING ?? process.env.POSTGRES_URL;
+    process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? process.env.POSTGRES_URL_NON_POOLING;
   if (!raw) throw new Error("缺少 DATABASE_URL");
 
   // Supabase 连接串里的 sslmode=require 会触发自签证书校验失败；
