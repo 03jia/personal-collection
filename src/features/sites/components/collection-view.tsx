@@ -16,6 +16,7 @@ import {
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Modal } from "@/components/modal";
+import { Topbar } from "@/components/topbar";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, moveBookmarksAction, setArchivedAction } from "../actions";
@@ -58,6 +59,7 @@ export function CollectionView(props: Props) {
     null,
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [unfiledExpanded, setUnfiledExpanded] = useState(false);
@@ -329,8 +331,13 @@ export function CollectionView(props: Props) {
   }
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-border bg-surface/60 px-3 py-5 md:flex">
+    <div className="app-bg flex min-h-screen" data-sidebar={sidebarCollapsed ? "collapsed" : "open"}>
+      <aside
+        className={cn(
+          "app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex",
+          sidebarCollapsed && "is-collapsed",
+        )}
+      >
         <CollectionSidebar
           kind={kind}
           email={email}
@@ -353,18 +360,20 @@ export function CollectionView(props: Props) {
             setFolder(null);
           }}
           onTag={setTag}
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
         />
       </aside>
 
       {menuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
+        <div className="fade-in fixed inset-0 z-50 md:hidden">
           <button
             type="button"
             aria-label="关闭菜单"
             onClick={() => setMenuOpen(false)}
-            className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
           />
-          <div className="absolute inset-y-0 left-0 flex w-[min(19rem,86vw)] flex-col border-r border-border bg-surface px-3 py-5 shadow-float">
+          <div className="menu-in absolute inset-y-0 left-0 flex w-[min(20rem,88vw)] flex-col border-r border-border bg-surface px-5 py-6 shadow-float">
             <CollectionSidebar
               kind={kind}
               email={email}
@@ -394,32 +403,32 @@ export function CollectionView(props: Props) {
       )}
 
       <main className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-md">
-          <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
+        <Topbar>
+          <div className="topbar-inner">
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="打开菜单"
-              className="-ml-1 grid size-9 shrink-0 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink md:hidden"
+              className="icon-button -ml-1.5 md:hidden"
             >
-              <MenuIcon size={16} />
+              <MenuIcon size={18} />
             </button>
 
-            <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
+            <div className="breadcrumb">
               <button
                 type="button"
                 onClick={goToRoot}
-                className="shrink-0 transition-colors hover:text-ink"
+                className="shrink-0"
               >
                 全部收藏
               </button>
               {path.map((item) => (
                 <span key={item.id} className="flex min-w-0 items-center gap-1.5">
-                  <ChevronIcon size={11} className="opacity-50" />
+                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
                   <button
                     type="button"
                     onClick={() => setFolder(item.id)}
-                    className="max-w-[9rem] truncate transition-colors hover:text-ink"
+                    className="max-w-[10rem] truncate"
                   >
                     {item.name}
                   </button>
@@ -427,60 +436,89 @@ export function CollectionView(props: Props) {
               ))}
               {showArchived && (
                 <span className="flex items-center gap-1.5">
-                  <ChevronIcon size={11} className="opacity-50" />
+                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
                   归档
                 </span>
               )}
             </div>
 
-            <div className="ml-auto flex items-center gap-1.5">
-              <div className="relative hidden sm:block">
-                <SearchIcon
-                  size={13}
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"
-                />
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="搜索标题、网址、标签"
-                  className="h-8 w-[13rem] rounded-control border border-border bg-surface pl-7 pr-2.5 text-[12.5px] outline-none transition-colors placeholder:text-muted/60 focus:border-ink/30 lg:w-[17rem]"
-                />
-              </div>
+            <div className="ml-auto flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDialog({ mode: "create" })}
                 aria-label="新增收藏"
-                className="grid size-8 place-items-center rounded-control bg-ink text-bg sm:hidden"
+                className="icon-button bg-ink text-bg sm:hidden"
               >
-                <PlusIcon size={12} />
+                <PlusIcon size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setDialog({ mode: "create" })}
+                className="btn btn-primary hidden sm:inline-flex"
+              >
+                <PlusIcon size={14} />
+                新增收藏
               </button>
             </div>
           </div>
-        </header>
+        </Topbar>
 
-        <div className="px-4 py-7 sm:px-6 lg:px-9">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="page-content">
+          <section className="masthead">
             <div>
-              <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.025em]">
-                {heading}
-              </h1>
-              <p className="mt-1.5 font-mono text-[11px] text-muted">
-                {headingCount} {headingUnit}
-                {!showArchived && stats.thisWeek > 0 && ` · 本周新增 ${stats.thisWeek}`}
+              <p className="section-label">
+                {showArchived ? "Archive" : folder ? "Collection" : "Library"}
+              </p>
+              <h1 className="page-title mt-3">{heading}</h1>
+              <p className="page-description">
+                {showArchived
+                  ? "归档的条目会保留在这里，随时可以恢复。"
+                  : folder
+                    ? "这个文件夹里的收藏，按你的节奏整理。"
+                    : "值得回看的网页，收在一处。"}
               </p>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="stat-block">
+              <span className="stat-number">{headingCount}</span>
+              <span className="stat-unit">
+                {headingUnit}
+                {!showArchived && stats.thisWeek > 0 && (
+                  <>
+                    <br />
+                    本周 +{stats.thisWeek}
+                  </>
+                )}
+              </span>
+            </div>
+          </section>
+
+          <div className="command-deck">
+            <div className="command-search">
+              <SearchIcon size={20} />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="搜索标题、网址、标签或备注"
+                aria-label="搜索收藏"
+              />
+              <span className="command-hint hidden sm:inline">
+                {query.trim() ? `${filtered.length} 条结果` : "输入关键词筛选"}
+              </span>
+            </div>
+
+            <div className="command-tools">
               <select
                 value={sort}
                 onChange={(event) => setSort(event.target.value as SortKey)}
-                className="h-8 rounded-control border border-border bg-surface px-2 text-[12px] text-muted outline-none focus:border-ink/30"
+                aria-label="排序方式"
+                className="select"
               >
                 <option value="recent">最新在前</option>
                 <option value="oldest">最早在前</option>
                 <option value="title">按标题</option>
               </select>
-              <div className="flex rounded-control border border-border bg-surface p-0.5">
+              <div className="segmented">
                 {(
                   [
                     ["grid", GridIcon],
@@ -492,12 +530,9 @@ export function CollectionView(props: Props) {
                     type="button"
                     aria-label={key === "grid" ? "网格视图" : "列表视图"}
                     onClick={() => setView(key)}
-                    className={cn(
-                      "grid size-7 place-items-center rounded-[6px] transition-colors",
-                      view === key ? "bg-ink text-bg" : "text-muted hover:text-ink",
-                    )}
+                    data-active={view === key}
                   >
-                    <Icon size={12} />
+                    <Icon size={15} />
                   </button>
                 ))}
               </div>
@@ -506,10 +541,8 @@ export function CollectionView(props: Props) {
                   type="button"
                   onClick={startSelecting}
                   className={cn(
-                    "h-8 rounded-control border px-2.5 text-[12px] transition-colors",
-                    selecting
-                      ? "border-ink bg-ink text-bg"
-                      : "border-border bg-surface text-muted hover:text-ink",
+                    "btn btn-sm command-spacer",
+                    selecting ? "btn-primary" : "btn-secondary",
                   )}
                 >
                   {selecting ? "取消选择" : "选择"}
@@ -519,17 +552,19 @@ export function CollectionView(props: Props) {
           </div>
 
           {selecting && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface px-3 py-2">
-              <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-muted">
+            <div className="selection-bar fade-in">
+              <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted">
                 <input
                   type="checkbox"
                   checked={allSelected}
                   onChange={toggleAll}
-                  className="size-3.5 accent-[var(--ink)]"
+                  className="size-4 accent-[var(--ink)]"
                 />
                 全选当前可见结果
               </label>
-              <span className="text-[12.5px]">已选 {selected.size} 条</span>
+              <span className="font-mono text-[12px] tabular-nums text-muted">
+                已选 {selected.size} 条
+              </span>
               {selected.size > 0 && (
                 <div className="ml-auto w-[12rem]">
                   <FolderPicker
@@ -551,12 +586,9 @@ export function CollectionView(props: Props) {
                     title: `${selected.size} 条收藏`,
                   })
                 }
-                className={cn(
-                  "flex h-7 items-center gap-1 rounded-[6px] bg-accent px-2.5 text-[12px] text-accent-ink",
-                  selected.size === 0 && "opacity-40",
-                )}
+                className={cn("btn btn-sm btn-danger", selected.size === 0 && "opacity-40")}
               >
-                <TrashIcon size={11} />
+                <TrashIcon size={13} />
                 删除
               </button>
             </div>
@@ -565,40 +597,60 @@ export function CollectionView(props: Props) {
           {rootMode ? (
             view === "grid" ? (
               <>
-              <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                {foldersHere.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setFolder(item.id)}
-                    className="group flex items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-card"
-                  >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-subtle text-muted transition-colors group-hover:text-ink">
-                      <FolderGlyph />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium">{item.name}</span>
-                      <span className="font-mono text-[10.5px] text-muted">{item.count} 条</span>
-                    </span>
-                  </button>
-                ))}
-                {unfiledItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFolder(UNFILED)}
-                    className="group flex items-center gap-2.5 rounded-card border border-dashed border-border px-3 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-card"
-                  >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-subtle text-muted transition-colors group-hover:text-ink">
-                      <InboxIcon size={14} />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium">未归档</span>
-                      <span className="font-mono text-[10.5px] text-muted">
-                        {unfiledItems.length} 条
+              <div className="folder-band">
+                <div className="folder-band-head">
+                  <h2 className="section-label">文件夹索引</h2>
+                  <span className="folder-band-count">
+                    {foldersHere.length + (unfiledItems.length > 0 ? 1 : 0)}
+                  </span>
+                </div>
+                <div className="folder-grid stagger">
+                  {foldersHere.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setFolder(item.id)}
+                      className="folder-tile group"
+                    >
+                      <span className="folder-plate">
+                        <FolderIcon size={17} />
                       </span>
-                    </span>
-                  </button>
-                )}
+                      <span className="min-w-0">
+                        <span className="folder-name">
+                          {item.name}
+                        </span>
+                        <span className="folder-meta mt-1">
+                          <span className="folder-count">{item.count} 条</span>
+                        </span>
+                      </span>
+                      <span className="folder-arrow">
+                        <ChevronIcon size={13} />
+                      </span>
+                    </button>
+                  ))}
+                  {unfiledItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFolder(UNFILED)}
+                      className="folder-tile group is-unfiled"
+                    >
+                      <span className="folder-plate">
+                        <InboxIcon size={17} />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="folder-name">
+                          未归档
+                        </span>
+                        <span className="folder-meta mt-1">
+                          <span className="folder-count">{unfiledItems.length} 条</span>
+                        </span>
+                      </span>
+                      <span className="folder-arrow">
+                        <ChevronIcon size={13} />
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
               {foldersHere.length === 0 && unfiledItems.length === 0 && (
                 <Empty
@@ -609,17 +661,17 @@ export function CollectionView(props: Props) {
               )}
               </>
             ) : (
-              <div className="mt-6 overflow-hidden rounded-card border border-border bg-surface">
+              <div className="list-panel enter enter-2 mt-9">
                 {renderTreeRows(null, 0)}
                 {unfiledItems.length > 0 && (
                   <div>
-                    <div className="flex h-10 items-center gap-1 border-t border-border pr-3 transition-colors hover:bg-subtle/35">
+                    <div className="folder-tree-row border-t border-border pr-3">
                       <button
                         type="button"
                         aria-label={unfiledExpanded ? "收起 未归档" : "展开 未归档"}
                         onClick={() => setUnfiledExpanded((value) => !value)}
                         className={cn(
-                          "ml-2 grid size-5 shrink-0 place-items-center rounded-[4px] text-muted transition-transform",
+                          "ml-2 grid size-5 shrink-0 place-items-center text-muted transition-transform",
                           unfiledExpanded && "rotate-90",
                         )}
                       >
@@ -631,9 +683,9 @@ export function CollectionView(props: Props) {
                         className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
                       >
                         <InboxIcon size={13} className="shrink-0 text-muted" />
-                        <span className="text-[12.5px] text-muted">未归档</span>
+                        <span className="text-[13.5px] text-muted">未归档</span>
                       </button>
-                      <span className="shrink-0 font-mono text-[10.5px] text-muted/70">
+                      <span className="shrink-0 font-mono text-[11px] text-muted/70">
                         {unfiledItems.length} 条
                       </span>
                     </div>
@@ -657,7 +709,7 @@ export function CollectionView(props: Props) {
                   </div>
                 )}
                 {foldersHere.length === 0 && unfiledItems.length === 0 && (
-                  <p className="px-3 py-6 text-center text-[12px] text-muted">
+                  <p className="px-3 py-10 text-center text-[13px] text-muted">
                     还没有文件夹，可在左侧新建。
                   </p>
                 )}
@@ -666,24 +718,35 @@ export function CollectionView(props: Props) {
           ) : (
             <>
               {showFolders && foldersHere.length > 0 && (
-            <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {foldersHere.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setFolder(item.id)}
-                  className="group flex items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-card"
-                >
-                  <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-subtle text-muted transition-colors group-hover:text-ink">
-                    <FolderGlyph />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-medium">{item.name}</span>
-                    <span className="font-mono text-[10.5px] text-muted">{item.count} 条</span>
-                  </span>
-                </button>
-              ))}
-            </div>
+                <div className="folder-band">
+                  <div className="folder-band-head">
+                    <h2 className="section-label">子文件夹</h2>
+                    <span className="folder-band-count">{foldersHere.length}</span>
+                  </div>
+                  <div className="folder-grid stagger">
+                    {foldersHere.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setFolder(item.id)}
+                        className="folder-tile group"
+                      >
+                        <span className="folder-plate">
+                          <FolderIcon size={17} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="folder-name">{item.name}</span>
+                          <span className="folder-meta mt-1">
+                            <span className="folder-count">{item.count} 条</span>
+                          </span>
+                        </span>
+                        <span className="folder-arrow">
+                          <ChevronIcon size={13} />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
 
               {filtered.length === 0 ? (
@@ -693,7 +756,7 @@ export function CollectionView(props: Props) {
                   onCreate={() => setDialog({ mode: "create" })}
                 />
               ) : view === "grid" ? (
-                <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="card-grid stagger mt-8">
                   {visible.map((item) => (
                     <BookmarkCard
                       key={item.id}
@@ -709,7 +772,7 @@ export function CollectionView(props: Props) {
                   ))}
                 </div>
               ) : (
-                <div className="mt-6 overflow-hidden rounded-card border border-border bg-surface">
+                <div className="list-panel enter enter-2 mt-8">
                   {visible.map((item) => (
                     <BookmarkRow
                       key={item.id}
@@ -758,14 +821,6 @@ export function CollectionView(props: Props) {
   );
 }
 
-function FolderGlyph() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
-      <path d="M2.2 4.4h4.1l1.2 1.6h6.3v6.2H2.2z" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 function Empty({
   archived,
   filtered,
@@ -776,14 +831,14 @@ function Empty({
   onCreate: () => void;
 }) {
   return (
-    <div className="mt-10 flex flex-col items-center justify-center rounded-card border border-dashed border-border px-6 py-16 text-center">
-      <span className="grid size-11 place-items-center rounded-[10px] bg-subtle text-muted">
-        <InboxIcon size={18} />
+    <div className="empty-state enter enter-2 mt-10">
+      <span className="empty-plate">
+        <InboxIcon size={22} />
       </span>
-      <p className="mt-4 text-[14px] font-medium">
+      <p className="mt-5 text-[17px] font-medium tracking-[-0.01em]">
         {archived ? "归档是空的" : filtered ? "没有匹配的收藏" : "还没有收藏"}
       </p>
-      <p className="mt-1.5 max-w-[22rem] text-[12.5px] leading-relaxed text-muted">
+      <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
         {archived
           ? "归档的条目会保留在这里，随时可以恢复。"
           : filtered
@@ -794,9 +849,9 @@ function Empty({
         <button
           type="button"
           onClick={onCreate}
-          className="mt-5 flex h-8 items-center gap-1.5 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg"
+          className="btn btn-primary mt-6"
         >
-          <PlusIcon size={12} />
+          <PlusIcon size={14} />
           新增第一条
         </button>
       )}
@@ -828,25 +883,25 @@ export function Confirm({
   return (
     <Modal
       labelledBy={titleId}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-ink/25 px-4 backdrop-blur-[2px]"
+      className="modal-backdrop"
     >
-      <div className="w-full max-w-[22rem] rounded-card border border-border bg-surface p-5 shadow-float">
-        <h3 id={titleId} className="text-[15px] font-semibold">
+      <div className="modal-panel sheet-in max-w-[23rem]">
+        <h3 id={titleId} className="modal-title">
           {title}
         </h3>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-muted">{message}</p>
-        <div className="mt-5 flex justify-end gap-2">
+        <p className="modal-hint">{message}</p>
+        <div className="mt-6 flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
-            className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink"
+            className="btn btn-secondary"
           >
             取消
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="h-8 rounded-control bg-accent px-3 text-[12.5px] font-medium text-accent-ink"
+            className="btn btn-danger"
           >
             删除
           </button>

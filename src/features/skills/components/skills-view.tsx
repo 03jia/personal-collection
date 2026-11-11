@@ -16,6 +16,7 @@ import {
   SparklesIcon,
   TrashIcon,
 } from "@/components/icons";
+import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { parseSkillMeta } from "@/lib/kinds";
@@ -67,9 +68,6 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "title", label: "名称" },
 ];
 
-const CHIP =
-  "inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10.5px] transition-colors";
-
 function externalKey(item: Bookmark): string | null {
   if (item.externalId) return item.externalId;
   const meta = parseSkillMeta(item.meta);
@@ -114,6 +112,7 @@ export function SkillsView(props: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; title: string } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [moving, setMoving] = useState(false);
 
   const source = showArchived ? archived : bookmarks;
@@ -403,7 +402,7 @@ export function SkillsView(props: Props) {
     setMenuOpen(false);
   }
 
-  function renderSidebar() {
+  function renderSidebar(collapsed?: boolean) {
     return (
       <CollectionSidebar
         kind="skill"
@@ -430,57 +429,66 @@ export function SkillsView(props: Props) {
         }}
         onTag={setTag}
         onNavigate={() => setMenuOpen(false)}
+        collapsed={collapsed}
+        onToggleCollapsed={
+          collapsed === undefined ? undefined : () => setSidebarCollapsed((current) => !current)
+        }
       />
     );
   }
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-border bg-surface/60 px-3 py-5 md:flex">
-        {renderSidebar()}
+    <div className="app-bg flex min-h-screen" data-sidebar={sidebarCollapsed ? "collapsed" : "open"}>
+      <aside
+        className={cn(
+          "app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex",
+          sidebarCollapsed && "is-collapsed",
+        )}
+      >
+        {renderSidebar(sidebarCollapsed)}
       </aside>
 
       {menuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
+        <div className="fade-in fixed inset-0 z-50 md:hidden">
           <button
             type="button"
             aria-label="关闭菜单"
             onClick={() => setMenuOpen(false)}
-            className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
           />
-          <div className="absolute inset-y-0 left-0 flex w-[min(19rem,86vw)] flex-col border-r border-border bg-surface px-3 py-5 shadow-float">
+          <div className="menu-in absolute inset-y-0 left-0 flex w-[min(20rem,88vw)] flex-col border-r border-border bg-surface px-5 py-6 shadow-float">
             {renderSidebar()}
           </div>
         </div>
       )}
 
       <main className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-md">
-          <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
+        <Topbar>
+          <div className="topbar-inner">
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="打开菜单"
-              className="-ml-1 grid size-9 shrink-0 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink md:hidden"
+              className="icon-button -ml-1.5 md:hidden"
             >
-              <MenuIcon size={16} />
+              <MenuIcon size={18} />
             </button>
 
-            <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
+            <div className="breadcrumb">
               <button
                 type="button"
                 onClick={goToRoot}
-                className="shrink-0 transition-colors hover:text-ink"
+                className="shrink-0"
               >
                 全部收藏
               </button>
               {path.map((item) => (
                 <span key={item.id} className="flex min-w-0 items-center gap-1.5">
-                  <ChevronIcon size={11} className="opacity-50" />
+                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
                   <button
                     type="button"
                     onClick={() => setFolder(item.id)}
-                    className="max-w-[9rem] truncate transition-colors hover:text-ink"
+                    className="max-w-[10rem] truncate"
                   >
                     {item.name}
                   </button>
@@ -488,55 +496,68 @@ export function SkillsView(props: Props) {
               ))}
               {showArchived && (
                 <span className="flex items-center gap-1.5">
-                  <ChevronIcon size={11} className="opacity-50" />
+                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
                   归档
                 </span>
               )}
             </div>
 
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ml-auto flex items-center gap-2">
               <button
                 type="button"
                 onClick={openDiscover}
-                className="flex h-8 items-center gap-1.5 rounded-control bg-ink px-2.5 text-[12px] font-medium text-bg transition-transform hover:-translate-y-px active:translate-y-0"
+                className="btn btn-primary btn-sm sm:h-10 sm:px-4 sm:text-[13.5px]"
               >
-                <SparklesIcon size={12} />
+                <SparklesIcon size={14} />
                 搜索 Skills
               </button>
             </div>
           </div>
-        </header>
+        </Topbar>
 
-        <div className="px-4 py-7 sm:px-6 lg:px-9">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="page-content">
+          <section className="masthead">
             <div>
-              <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.025em]">
-                {tab === "discover" ? "发现 Skills" : heading}
-              </h1>
-              <p className="mt-1.5 font-mono text-[11px] text-muted">
+              <p className="section-label">
+                {tab === "discover" ? "Discover" : showArchived ? "Archive" : "Skills"}
+              </p>
+              <h1 className="page-title mt-3">{tab === "discover" ? "发现 Skills" : heading}</h1>
+              <p className="page-description">
                 {tab === "discover"
-                  ? "搜索 skills.sh，保存快照到自己的收藏"
-                  : `${filtered.length} 条${
-                      !showArchived && stats.thisWeek > 0 ? ` · 本周新增 ${stats.thisWeek}` : ""
-                    }`}
+                  ? "搜索 skills.sh，把安装命令、仓库和 SKILL.md 快照收进自己的库。"
+                  : showArchived
+                    ? "归档的 Skills 会保留在这里，随时可以恢复。"
+                    : "按文件夹、标签和更新时间整理你的技能库。"}
               </p>
             </div>
 
-            <div
-              role="tablist"
-              aria-label="Skills 视图"
-              className="inline-flex items-center gap-0.5 rounded-control border border-border bg-surface p-0.5"
-            >
+            <div className="stat-block">
+              <span className="stat-number">
+                {tab === "discover" ? "100" : filtered.length}
+              </span>
+              <span className="stat-unit">
+                {tab === "discover" ? "条上限" : "条"}
+                {tab === "library" && !showArchived && stats.thisWeek > 0 && (
+                  <>
+                    <br />
+                    本周 +{stats.thisWeek}
+                  </>
+                )}
+              </span>
+            </div>
+          </section>
+
+          <div className="skill-switcher">
+            <div role="tablist" aria-label="Skills 视图" className="skill-tabs">
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab === "discover"}
                 onClick={() => setTab("discover")}
-                className={cn(
-                  "h-7 rounded-[6px] px-3 text-[12px] transition-colors",
-                  tab === "discover" ? "bg-subtle font-medium text-ink" : "text-muted hover:text-ink",
-                )}
+                data-active={tab === "discover"}
+                className="skill-tab"
               >
+                <SparklesIcon size={14} />
                 搜索 Skills
               </button>
               <button
@@ -544,108 +565,102 @@ export function SkillsView(props: Props) {
                 role="tab"
                 aria-selected={tab === "library"}
                 onClick={() => setTab("library")}
-                className={cn(
-                  "flex h-7 items-center rounded-[6px] px-3 text-[12px] transition-colors",
-                  tab === "library" ? "bg-subtle font-medium text-ink" : "text-muted hover:text-ink",
-                )}
+                data-active={tab === "library"}
+                className="skill-tab"
               >
+                <InboxIcon size={14} />
                 我的 Skills
-                <span className="ml-1.5 font-mono text-[10px] tabular-nums opacity-60">
+                <span className="skill-tab-count">
                   {bookmarks.length}
                 </span>
               </button>
             </div>
+            <p className="skill-switcher-meta">
+              {tab === "discover" ? "skills.sh" : `${folders.length} folders`}
+            </p>
           </div>
 
           {tab === "discover" ? (
-            <div className="mt-6">
-              <SkillDiscovery savedIds={savedIds} loadingKey={loadingKey} onOpen={handleOpenSearch} />
-            </div>
+            <SkillDiscovery savedIds={savedIds} loadingKey={loadingKey} onOpen={handleOpenSearch} />
           ) : (
             <>
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[180px] flex-1">
-                  <SearchIcon
-                    size={13}
-                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted/70"
-                  />
+              <div className="command-deck">
+                <div className="command-search">
+                  <SearchIcon size={20} />
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="搜索名称、来源、标签或备注"
                     aria-label="搜索我的 Skills"
-                    className="h-8 w-full rounded-control border border-border bg-surface pl-8 pr-3 text-[12.5px] outline-none transition-colors placeholder:text-muted/60 focus:border-ink/30"
                   />
+                  <span className="command-hint hidden sm:inline">
+                    {query.trim() ? `${filtered.length} 条结果` : "输入关键词筛选"}
+                  </span>
                 </div>
 
-                {(query || folder || tag || onlyPartial) && (
+                <div className="command-tools">
+                  <select
+                    value={sort}
+                    onChange={(event) => setSort(event.target.value as SortKey)}
+                    aria-label="排序方式"
+                    className="select"
+                  >
+                    {SORT_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+
                   <button
                     type="button"
-                    onClick={resetFilters}
-                    className="text-[11px] text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
+                    onClick={handleRefreshAll}
+                    disabled={batchRefreshing || filtered.length === 0}
+                    className="btn btn-secondary btn-sm"
                   >
-                    清除筛选
+                    <RefreshIcon size={13} />
+                    {batchRefreshing ? "刷新中…" : "刷新全部"}
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  onClick={handleRefreshAll}
-                  disabled={batchRefreshing || filtered.length === 0}
-                  className="flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-border bg-surface px-2.5 text-[11px] text-muted transition-colors hover:border-ink/30 hover:text-ink disabled:opacity-50"
-                >
-                  <RefreshIcon size={11} />
-                  {batchRefreshing ? "刷新中…" : "刷新全部"}
-                </button>
+                  {(query || folder || tag || onlyPartial) && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="btn btn-ghost btn-sm"
+                    >
+                      清除筛选
+                    </button>
+                  )}
 
-                <select
-                  value={sort}
-                  onChange={(event) => setSort(event.target.value as SortKey)}
-                  aria-label="排序方式"
-                  className="h-8 shrink-0 rounded-control border border-border bg-surface px-2 text-[11.5px] text-muted outline-none transition-colors hover:text-ink focus:border-ink/30"
-                >
-                  {SORT_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-
-                {filtered.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelecting((prev) => !prev);
-                      setSelected(new Set());
-                    }}
-                    className={cn(
-                      "h-8 shrink-0 rounded-control border px-2.5 text-[11.5px] transition-colors",
-                      selecting
-                        ? "border-ink bg-ink text-bg"
-                        : "border-border bg-surface text-muted hover:text-ink",
-                    )}
-                  >
-                    {selecting ? "取消选择" : "选择"}
-                  </button>
-                )}
+                  {filtered.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelecting((prev) => !prev);
+                        setSelected(new Set());
+                      }}
+                      className={cn(
+                        "btn btn-sm command-spacer",
+                        selecting ? "btn-primary" : "btn-secondary",
+                      )}
+                    >
+                      {selecting ? "取消选择" : "选择"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {(tags.length > 0 || hasPartial) && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <div className="enter enter-2 mt-4 flex flex-wrap items-center gap-2">
                   {tags.map((item) => (
                     <button
                       key={item.name}
                       type="button"
                       onClick={() => setTag(tag === item.name ? null : item.name)}
-                      className={cn(
-                        CHIP,
-                        tag === item.name
-                          ? "border-ink bg-ink text-bg"
-                          : "border-border bg-surface text-muted hover:border-ink/30 hover:text-ink",
-                      )}
+                      className={cn("chip", tag === item.name && "chip-active")}
                     >
                       #{item.name}
-                      <span className="font-mono text-[10px] tabular-nums opacity-50">
+                      <span className="font-mono text-[10px] tabular-nums opacity-55">
                         {item.count}
                       </span>
                     </button>
@@ -655,10 +670,10 @@ export function SkillsView(props: Props) {
                       type="button"
                       onClick={() => setOnlyPartial((value) => !value)}
                       className={cn(
-                        CHIP,
+                        "chip",
                         onlyPartial
-                          ? "border-accent/40 bg-accent/10 text-accent"
-                          : "border-border bg-surface text-muted hover:border-ink/30 hover:text-ink",
+                          ? "border-accent/45 bg-accent/10 text-accent"
+                          : "text-muted",
                       )}
                     >
                       只看信息不完整
@@ -668,8 +683,8 @@ export function SkillsView(props: Props) {
               )}
 
               {selecting && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface px-3 py-2">
-                  <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-muted">
+                <div className="selection-bar fade-in">
+                  <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted">
                     <input
                       type="checkbox"
                       checked={allSelected}
@@ -678,11 +693,13 @@ export function SkillsView(props: Props) {
                           allSelected ? new Set() : new Set(visible.map((item) => item.id)),
                         )
                       }
-                      className="size-3.5 accent-[var(--ink)]"
+                      className="size-4 accent-[var(--ink)]"
                     />
                     全选当前结果
                   </label>
-                  <span className="text-[12.5px]">已选 {selected.size} 条</span>
+                  <span className="font-mono text-[12px] tabular-nums text-muted">
+                    已选 {selected.size} 条
+                  </span>
                   {selected.size > 0 && (
                     <div className="ml-auto w-[12rem]">
                       <FolderPicker
@@ -704,51 +721,59 @@ export function SkillsView(props: Props) {
                         title: `${selected.size} 个 Skills`,
                       })
                     }
-                    className={cn(
-                      "flex h-7 items-center gap-1 rounded-[6px] bg-accent px-2.5 text-[12px] text-accent-ink",
-                      selected.size === 0 && "opacity-40",
-                    )}
+                    className={cn("btn btn-sm btn-danger", selected.size === 0 && "opacity-40")}
                   >
-                    <TrashIcon size={11} />
+                    <TrashIcon size={13} />
                     删除
                   </button>
                 </div>
               )}
 
               {!showArchived && !query.trim() && !tag && childFolders.length > 0 && (
-                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                  {childFolders.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setFolder(item.id)}
-                      className="group flex items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-card"
-                    >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-subtle text-muted transition-colors group-hover:text-ink">
-                        <FolderIcon size={14} />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-medium">{item.name}</span>
-                        <span className="font-mono text-[10.5px] text-muted">{item.count} 条</span>
-                      </span>
-                    </button>
-                  ))}
+                <div className="folder-band">
+                  <div className="folder-band-head">
+                    <h2 className="section-label">子文件夹</h2>
+                    <span className="folder-band-count">{childFolders.length}</span>
+                  </div>
+                  <div className="folder-grid stagger">
+                    {childFolders.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setFolder(item.id)}
+                        className="folder-tile group"
+                      >
+                        <span className="folder-plate">
+                          <FolderIcon size={17} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="folder-name">{item.name}</span>
+                          <span className="folder-meta mt-1">
+                            <span className="folder-count">{item.count} 条</span>
+                          </span>
+                        </span>
+                        <span className="folder-arrow">
+                          <ChevronIcon size={13} />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {visible.length === 0 && !showFolders ? (
-                <div className="mt-6 flex flex-col items-center justify-center rounded-card border border-dashed border-border px-6 py-16 text-center">
-                  <span className="grid size-11 place-items-center rounded-[10px] bg-subtle text-muted">
-                    <SparklesIcon size={18} />
+                <div className="empty-state enter enter-2 mt-8">
+                  <span className="empty-plate">
+                    <SparklesIcon size={22} />
                   </span>
-                  <p className="mt-4 text-[14px] font-medium">
+                  <p className="mt-5 text-[17px] font-medium tracking-[-0.01em]">
                     {showArchived
                       ? "归档是空的"
                       : source.length === 0
                         ? "我的 Skills 还是空的"
                         : "没有匹配的 Skills"}
                   </p>
-                  <p className="mt-1.5 max-w-[22rem] text-[12.5px] leading-relaxed text-muted">
+                  <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
                     {showArchived
                       ? "归档的 Skills 会保留在这里，随时可以恢复。"
                       : source.length === 0
@@ -759,19 +784,19 @@ export function SkillsView(props: Props) {
                     <button
                       type="button"
                       onClick={() => setTab("discover")}
-                      className="mt-5 flex h-8 items-center gap-1.5 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg"
+                      className="btn btn-primary mt-6"
                     >
-                      <SparklesIcon size={12} />
+                      <SparklesIcon size={14} />
                       去搜索技能
                     </button>
                   )}
                 </div>
               ) : visible.length > 0 ? (
-                <div className="mt-4 overflow-hidden rounded-card border border-border bg-surface">
-                  <div className="hidden grid-cols-[minmax(0,1fr)_96px_110px_96px_150px] gap-3 border-b border-border px-3 py-2 font-mono text-[9.5px] uppercase tracking-[0.1em] text-muted/70 md:grid">
+                <div className="skill-table enter enter-2 mt-7">
+                  <div className="skill-head">
                     <span>Skill</span>
                     <span>Installs</span>
-                    <span>文件夹</span>
+                    <span className="skill-col-folder">文件夹</span>
                     <span>更新</span>
                     <span className="text-right">操作</span>
                   </div>
@@ -781,16 +806,16 @@ export function SkillsView(props: Props) {
                     return (
                       <div
                         key={item.id}
-                        className="group grid min-h-[62px] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border/70 px-3 py-2.5 transition-colors last:border-b-0 hover:bg-subtle/35 md:grid-cols-[minmax(0,1fr)_96px_110px_96px_150px] md:py-0"
+                        className="skill-row group"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex min-w-0 items-center gap-3">
                           {selecting && (
                             <input
                               type="checkbox"
                               checked={selected.has(item.id)}
                               onChange={() => toggleSelect(item.id)}
                               aria-label={`选择 ${item.title}`}
-                              className="size-3.5 shrink-0 accent-[var(--ink)]"
+                              className="size-4 shrink-0 accent-[var(--ink)]"
                             />
                           )}
                           <button
@@ -798,31 +823,33 @@ export function SkillsView(props: Props) {
                             onClick={() => handleOpenItem(item)}
                             className="min-w-0 text-left"
                           >
-                            <span className="flex items-center gap-1.5">
-                              <span className="truncate text-[13px] font-medium">{item.title}</span>
+                            <span className="flex items-center gap-2">
+                              <span className="truncate text-[15px] font-medium tracking-[-0.01em]">
+                                {item.title}
+                              </span>
                               {detail?.partial && (
-                                <span className="shrink-0 rounded-full border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-[9px] text-accent">
+                                <span className="shrink-0 rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] text-accent">
                                   信息不完整
                                 </span>
                               )}
                             </span>
-                            <span className="mt-0.5 block truncate font-mono text-[10.5px] text-muted">
+                            <span className="mt-1 block truncate font-mono text-[11px] text-muted">
                               {detail?.source ?? "—"}
                               {item.tags.length > 0 ? ` · ${item.tags.join(" / ")}` : ""}
                             </span>
                           </button>
                         </div>
 
-                        <span className="hidden font-mono text-[11px] tabular-nums text-muted md:block">
+                        <span className="hidden font-mono text-[11.5px] tabular-nums text-muted md:block">
                           {detail?.installs != null ? formatCount(detail.installs) : "—"}
                           {detail?.stars ? ` · ${detail.stars}` : ""}
                         </span>
 
-                        <span className="hidden truncate text-[11.5px] text-muted md:block">
+                        <span className="skill-col-folder truncate text-[12.5px] text-muted">
                           {folderNameOf(item)}
                         </span>
 
-                        <span className="hidden text-[11px] text-muted/80 md:block">
+                        <span className="hidden text-[12px] text-muted/80 md:block">
                           {formatRelativeTime(item.updatedAt)}
                         </span>
 
@@ -832,9 +859,9 @@ export function SkillsView(props: Props) {
                             aria-label="复制安装命令"
                             data-tip="复制安装命令"
                             onClick={() => handleCopy(item)}
-                            className="tip-hint tip-top grid size-6 place-items-center rounded-[5px] text-muted transition-colors hover:bg-subtle hover:text-ink"
+                            className="tip-hint tip-top icon-button icon-button-sm"
                           >
-                            <CopyIcon size={11} />
+                            <CopyIcon size={14} />
                           </button>
                           {detail?.repository && (
                             <a
@@ -843,9 +870,9 @@ export function SkillsView(props: Props) {
                               rel="noopener noreferrer"
                               aria-label="打开仓库"
                               data-tip="打开仓库"
-                              className="tip-hint tip-top grid size-6 place-items-center rounded-[5px] text-muted transition-colors hover:bg-subtle hover:text-ink"
+                              className="tip-hint tip-top icon-button icon-button-sm"
                             >
-                              <ArrowUpRightIcon size={11} />
+                              <ArrowUpRightIcon size={14} />
                             </a>
                           )}
                           <button
@@ -854,25 +881,25 @@ export function SkillsView(props: Props) {
                             data-tip="刷新元数据"
                             disabled={refreshingId === item.id}
                             onClick={() => handleRefresh(item)}
-                            className="tip-hint tip-top grid size-6 place-items-center rounded-[5px] text-muted transition-colors hover:bg-subtle hover:text-ink disabled:opacity-50"
+                            className="tip-hint tip-top icon-button icon-button-sm disabled:opacity-50"
                           >
-                            <RefreshIcon size={11} />
+                            <RefreshIcon size={14} />
                           </button>
                           <button
                             type="button"
                             aria-label={showArchived ? "恢复" : "归档"}
                             data-tip={showArchived ? "恢复" : "归档"}
                             onClick={() => handleArchive(item)}
-                            className="tip-hint tip-top grid size-6 place-items-center rounded-[5px] text-muted transition-colors hover:bg-subtle hover:text-ink"
+                            className="tip-hint tip-top icon-button icon-button-sm"
                           >
-                            {showArchived ? <InboxIcon size={11} /> : <ArchiveIcon size={11} />}
+                            {showArchived ? <InboxIcon size={14} /> : <ArchiveIcon size={14} />}
                           </button>
                           <button
                             type="button"
                             aria-label="查看详情"
                             data-tip="查看详情"
                             onClick={() => handleOpenItem(item)}
-                            className="tip-hint tip-top h-6 rounded-[5px] px-1.5 text-[10.5px] text-muted transition-colors hover:bg-subtle hover:text-ink"
+                            className="tip-hint tip-top btn btn-ghost btn-sm ml-1"
                           >
                             详情
                           </button>

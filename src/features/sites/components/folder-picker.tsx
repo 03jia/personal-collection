@@ -78,21 +78,21 @@ export function FolderPicker({
         aria-label={ariaLabel}
         aria-haspopup="dialog"
         className={cn(
-          "flex h-9 w-full min-w-0 items-center gap-2 rounded-control border border-border bg-bg px-2.5 text-left text-[12.5px] outline-none transition-colors hover:border-ink/30 focus-visible:border-ink/30 disabled:opacity-50",
+          "field flex items-center gap-2.5 px-3 text-left",
           triggerClassName,
         )}
       >
-        <FolderIcon size={12} className="shrink-0 text-muted" />
+        <FolderIcon size={15} className="shrink-0 text-muted" />
         <span className={cn("min-w-0 flex-1 truncate", !currentPath && "text-muted")}>
           {selected ? currentPath : (placeholder ?? "选择文件夹")}
         </span>
-        <ChevronIcon size={10} className="shrink-0 rotate-90 text-muted" />
+        <ChevronIcon size={12} className="shrink-0 rotate-90 text-muted" />
       </button>
 
       {open && (
         <Modal
           labelledBy={titleId}
-          className="fixed inset-0 z-[80] flex items-end justify-center bg-ink/25 backdrop-blur-[2px] sm:items-center sm:px-4"
+          className="modal-backdrop z-[80]"
         >
           <div
             className="flex h-full w-full items-end justify-center sm:items-center"
@@ -100,28 +100,27 @@ export function FolderPicker({
               if (event.target === event.currentTarget) close();
             }}
           >
-            <div className="flex max-h-[82vh] w-full max-w-[26rem] flex-col rounded-t-card border border-border bg-surface shadow-float sm:rounded-card">
-              <div className="flex items-start justify-between gap-4 px-4 pt-4">
+            <div className="sheet-in flex max-h-[86vh] w-full max-w-[30rem] flex-col rounded-t-[22px] border border-border bg-surface shadow-float sm:rounded-[22px]">
+              <div className="flex items-start justify-between gap-4 px-6 pt-6">
                 <div>
-                  <h2 id={titleId} className="text-[15px] font-semibold tracking-[-0.01em]">
+                  <h2 id={titleId} className="modal-title">
                     选择文件夹
                   </h2>
-                  <p className="mt-1 text-[11.5px] text-muted">按名称或完整路径搜索。</p>
+                  <p className="modal-hint">按名称或完整路径搜索。</p>
                 </div>
                 <button
                   type="button"
                   onClick={close}
                   aria-label="关闭"
-                  className="grid size-7 shrink-0 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink"
+                  className="icon-button -mr-1 -mt-1"
                 >
-                  <CloseIcon size={12} />
+                  <CloseIcon size={16} />
                 </button>
               </div>
 
-              <div className="relative mx-4 mt-3">
+              <div className="search-shell mx-6 mt-4">
                 <SearchIcon
-                  size={12}
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"
+                  size={15}
                 />
                 <input
                   ref={searchRef}
@@ -129,24 +128,24 @@ export function FolderPicker({
                   onChange={(event) => setKeyword(event.target.value)}
                   placeholder="搜索文件夹"
                   aria-label="搜索文件夹"
-                  className="h-8 w-full rounded-control border border-border bg-bg pl-7 pr-2.5 text-[12.5px] outline-none transition-colors placeholder:text-muted/55 focus:border-ink/30"
+                  className="field"
                 />
               </div>
 
-              <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+              <div className="scroll-area mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-4">
                 {!keyword.trim() && (
                   <button
                     type="button"
                     onClick={() => select(null)}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded-[6px] px-2 py-2 text-left transition-colors hover:bg-subtle/60",
+                      "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle/60",
                       selected && value === null && "bg-subtle",
                     )}
                   >
-                    <InboxIcon size={12} className="shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1 truncate text-[12.5px]">未归档</span>
+                    <InboxIcon size={15} className="shrink-0 text-muted" />
+                    <span className="min-w-0 flex-1 truncate text-[14px]">未归档</span>
                     {selected && value === null && (
-                      <CheckIcon size={11} className="shrink-0 text-muted" />
+                      <CheckIcon size={14} className="shrink-0 text-muted" />
                     )}
                   </button>
                 )}
@@ -157,27 +156,27 @@ export function FolderPicker({
                     type="button"
                     onClick={() => select(row.id)}
                     className={cn(
-                      "flex w-full items-start gap-2 rounded-[6px] px-2 py-2 text-left transition-colors hover:bg-subtle/60",
+                      "flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle/60",
                       selected && value === row.id && "bg-subtle",
                     )}
                   >
-                    <FolderIcon size={12} className="mt-0.5 shrink-0 text-muted" />
+                    <FolderIcon size={15} className="mt-0.5 shrink-0 text-muted" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12.5px]">{row.name}</span>
+                      <span className="block truncate text-[14px]">{row.name}</span>
                       {row.depth > 0 && (
-                        <span className="mt-0.5 block truncate font-mono text-[10.5px] text-muted">
+                        <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">
                           {row.path}
                         </span>
                       )}
                     </span>
                     {selected && value === row.id && (
-                      <CheckIcon size={11} className="mt-0.5 shrink-0 text-muted" />
+                      <CheckIcon size={14} className="mt-0.5 shrink-0 text-muted" />
                     )}
                   </button>
                 ))}
 
                 {filtered.length === 0 && (
-                  <p className="px-2 py-8 text-center text-[12px] text-muted">没有匹配的文件夹</p>
+                  <p className="px-3 py-10 text-center text-[13px] text-muted">没有匹配的文件夹</p>
                 )}
               </div>
             </div>

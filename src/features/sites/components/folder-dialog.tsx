@@ -65,28 +65,28 @@ export function FolderDialog({
   return (
     <Modal
       labelledBy={titleId}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-ink/25 px-4 backdrop-blur-[2px]"
+      className="modal-backdrop"
     >
-      <div className="w-full max-w-[23rem] rounded-card border border-border bg-surface p-5 shadow-float">
+      <div className="modal-panel sheet-in max-w-[25rem]">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id={titleId} className="text-[15px] font-semibold tracking-[-0.01em]">
+            <h2 id={titleId} className="modal-title">
               {mode === "create" ? "新建文件夹" : "重命名文件夹"}
             </h2>
-            {hint && <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{hint}</p>}
+            {hint && <p className="modal-hint">{hint}</p>}
           </div>
           <button
             type="button"
             onClick={onCancel}
             disabled={submitting}
             aria-label="关闭"
-            className="grid size-7 shrink-0 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink disabled:opacity-50"
+            className="icon-button -mr-1 -mt-1"
           >
-            <CloseIcon size={12} />
+            <CloseIcon size={16} />
           </button>
         </div>
 
-        <label htmlFor="folder-name" className="mt-4 mb-1.5 block text-[11.5px] font-medium text-muted">
+        <label htmlFor="folder-name" className="form-label mt-6">
           文件夹名称
         </label>
         <input
@@ -107,23 +107,23 @@ export function FolderDialog({
             }
           }}
           className={cn(
-            "w-full rounded-control border bg-bg px-3 py-2 text-[13px] outline-none transition-colors placeholder:text-muted/55",
-            error ? "border-accent/60" : "border-border focus:border-ink/30",
+            "field",
+            error && "border-accent/70",
           )}
         />
-        <div className="mt-1.5 flex items-center justify-between gap-3">
-          <p className={cn("text-[11px]", error ? "text-accent" : "text-muted")}>
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <p className={cn("text-[12px]", error ? "text-accent" : "text-muted")}>
             {error ?? "1–24 个字符，同级不可重名"}
           </p>
-          <span className="shrink-0 font-mono text-[10px] text-muted/70">{name.length}/24</span>
+          <span className="shrink-0 font-mono text-[11px] text-muted/70">{name.length}/24</span>
         </div>
 
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-6 flex justify-end gap-2 border-t border-border pt-5">
           <button
             type="button"
             onClick={onCancel}
             disabled={submitting}
-            className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink disabled:opacity-50"
+            className="btn btn-secondary"
           >
             取消
           </button>
@@ -131,7 +131,7 @@ export function FolderDialog({
             type="button"
             onClick={() => void submit()}
             disabled={submitting}
-            className="h-8 rounded-control bg-ink px-3.5 text-[12.5px] font-medium text-bg transition-opacity disabled:opacity-60"
+            className="btn btn-primary"
           >
             {submitting ? "保存中" : mode === "create" ? "创建" : "保存"}
           </button>

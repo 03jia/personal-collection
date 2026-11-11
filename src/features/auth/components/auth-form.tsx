@@ -9,11 +9,11 @@ const initial: AuthState = { error: null };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const FIELD =
-  "mt-1.5 w-full rounded-control border border-border bg-bg px-3 py-2.5 text-[14px] outline-none transition-colors placeholder:text-muted/55 focus:border-ink/35";
+  "field mt-2";
 const FIELD_WITH_TOGGLE = `${FIELD} pr-11`;
-const LABEL = "block text-[12px] font-medium text-muted";
+const LABEL = "block text-[12.5px] font-medium tracking-[0.01em] text-muted";
 const SUBMIT =
-  "mt-6 w-full rounded-control bg-ink px-4 py-2.5 text-[14px] font-medium text-bg transition-transform duration-150 hover:-translate-y-px active:translate-y-0 disabled:opacity-60";
+  "btn btn-primary mt-7 h-11 w-full disabled:opacity-60";
 
 function PasswordField({
   id,
@@ -133,7 +133,7 @@ export function AuthForm() {
   return (
     <div>
       <div className="flex items-baseline justify-between">
-        <h2 className="text-[22px] font-semibold tracking-[-0.02em]">
+        <h2 className="font-display text-[28px] font-medium leading-tight tracking-[-0.025em]">
           {mode === "login" ? "登录" : "创建账号"}
         </h2>
         <button
@@ -144,7 +144,7 @@ export function AuthForm() {
           {mode === "login" ? "有邀请码？注册" : "已有账号？登录"}
         </button>
       </div>
-      <p className="mt-2 text-[13px] leading-relaxed text-muted">
+      <p className="mt-3 text-[14px] leading-relaxed text-muted">
         {mode === "login" ? "用你的邮箱继续。" : "需要邀请码才能创建账号。"}
       </p>
 
@@ -152,7 +152,7 @@ export function AuthForm() {
         action={mode === "login" ? login : register}
         onSubmit={handleSubmit}
         noValidate
-        className="mt-7"
+        className="mt-8"
       >
         <label className={LABEL} htmlFor="email">
           邮箱
@@ -227,7 +227,7 @@ export function AuthForm() {
         )}
 
         {(clientError || error) && (
-          <p role="alert" className="mt-4 rounded-control bg-accent/10 px-3 py-2 text-[12.5px] text-accent">
+          <p role="alert" className="mt-4 rounded-control border border-accent/20 bg-accent/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-accent">
             {clientError ?? error}
           </p>
         )}
@@ -237,7 +237,7 @@ export function AuthForm() {
         </button>
       </form>
 
-      <p className="mt-8 border-t border-border pt-5 font-mono text-[10.5px] leading-relaxed text-muted">
+      <p className="mt-9 border-t border-border pt-5 font-mono text-[10.5px] leading-[1.8] text-muted">
         会话保存在 httpOnly Cookie 中，30 天有效。
         <br />
         忘记密码请联系站点主人重置。

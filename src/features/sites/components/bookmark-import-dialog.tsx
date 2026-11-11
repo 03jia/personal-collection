@@ -57,7 +57,7 @@ const META_BATCH_CONCURRENCY = 2;
 const META_TOTAL_DEADLINE_MS = 60_000;
 const META_RETRY_DEADLINE_MS = 45_000;
 
-const STAT = "rounded-control border border-border bg-bg/40 px-3 py-2.5";
+const STAT = "rounded-[12px] border border-border bg-bg/45 px-3.5 py-3";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -462,18 +462,18 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       labelledBy={titleId}
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-ink/25 backdrop-blur-[2px] sm:items-center sm:px-4"
+      className="modal-backdrop"
     >
       <div
-        className="max-h-[92vh] w-full max-w-[33rem] overflow-y-auto rounded-t-card border border-border bg-surface p-5 shadow-float sm:rounded-card"
+        className="modal-panel sheet-in max-w-[33rem] p-6 sm:p-7"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id={titleId} className="text-[16px] font-semibold tracking-[-0.015em]">
+            <h2 id={titleId} className="modal-title">
               导入浏览器书签
             </h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-muted">
+            <p className="modal-hint">
               读取本机 Chrome / Edge 书签，或导入导出的 HTML / JSON 文件，保留文件夹层级。
             </p>
           </div>
@@ -482,35 +482,35 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             onClick={closeDialog}
             disabled={closeDisabled}
             aria-label="关闭"
-            className="grid size-7 shrink-0 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink disabled:opacity-50"
+            className="icon-button shrink-0 disabled:opacity-50"
           >
-            <CloseIcon size={13} />
+            <CloseIcon size={17} />
           </button>
         </div>
 
         {phase === "done" && summary ? (
           <div className="mt-5">
-            <div className="flex items-center gap-2 text-[13px] font-medium">
-              <span className="grid size-6 place-items-center rounded-full bg-ink text-bg">
-                <CheckIcon size={11} />
+            <div className="flex items-center gap-2.5 text-[15px] font-medium">
+              <span className="grid size-7 place-items-center rounded-full bg-ink text-bg">
+                <CheckIcon size={13} />
               </span>
               {summary.stopped ? "导入已停止" : "导入完成"}
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2">
               <div className={STAT}>
-                <p className="font-mono text-[18px] tabular-nums">{summary.created}</p>
-                <p className="mt-0.5 text-[10.5px] text-muted">新增</p>
+                <p className="font-mono text-[22px] tabular-nums">{summary.created}</p>
+                <p className="mt-1 text-[11.5px] text-muted">新增</p>
               </div>
               <div className={STAT}>
-                <p className="font-mono text-[18px] tabular-nums">{summary.skipped}</p>
-                <p className="mt-0.5 text-[10.5px] text-muted">跳过</p>
+                <p className="font-mono text-[22px] tabular-nums">{summary.skipped}</p>
+                <p className="mt-1 text-[11.5px] text-muted">跳过</p>
               </div>
               <div className={STAT}>
-                <p className="font-mono text-[18px] tabular-nums">{summary.foldersCreated}</p>
-                <p className="mt-0.5 text-[10.5px] text-muted">新建文件夹</p>
+                <p className="font-mono text-[22px] tabular-nums">{summary.foldersCreated}</p>
+                <p className="mt-1 text-[11.5px] text-muted">新建文件夹</p>
               </div>
             </div>
-            <p className="mt-4 text-[11.5px] leading-relaxed text-muted">
+            <p className="mt-4 text-[12.5px] leading-[1.7] text-muted">
               {summary.stopped
                 ? `已处理 ${summary.written} 条，未写入的条目不会丢失；重新导入同一文件即可继续。`
                 : "文件夹按浏览器层级创建，重复网址与无效链接已跳过。"}
@@ -522,14 +522,14 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={reset}
-                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink"
+                className="btn btn-secondary btn-sm"
               >
                 再导入一份
               </button>
               <button
                 type="button"
                 onClick={closeDialog}
-                className="h-8 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg"
+                className="btn btn-primary btn-sm"
               >
                 完成
               </button>
@@ -537,34 +537,34 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           </div>
         ) : confirmPanel ? (
           <div className="mt-5">
-            <div className="rounded-control border border-border bg-bg/40 px-3 py-2.5">
-              <p className="text-[12.5px] font-medium">页面信息读取完成</p>
-              <p className="mt-0.5 text-[11px] text-muted">
+            <div className="rounded-[12px] border border-border bg-bg/45 px-4 py-3">
+              <p className="text-[14px] font-medium">页面信息读取完成</p>
+              <p className="mt-1 text-[12px] text-muted">
                 成功 {preview.entries.length - failedUrls.length} 条
                 {failedUrls.length > 0 ? `，失败 ${failedUrls.length} 条` : ""}
               </p>
             </div>
 
             {failedUrls.length > 0 && (
-              <div className="mt-3 rounded-control border border-border">
-                <div className="border-b border-border px-3 py-2 text-[11.5px] font-medium">
+              <div className="mt-3 overflow-hidden rounded-[12px] border border-border">
+                <div className="border-b border-border bg-bg/45 px-4 py-2.5 text-[12.5px] font-medium">
                   未获取到页面信息
                 </div>
                 <div className="max-h-36 overflow-y-auto">
                   {failedEntries.slice(0, 5).map((entry) => (
                     <div
                       key={entry.url}
-                      className="border-b border-border px-3 py-2 last:border-b-0"
+                      className="border-b border-border px-4 py-2.5 last:border-b-0"
                     >
-                      <p className="truncate text-[11.5px]">{entry.title}</p>
-                      <p className="mt-0.5 truncate font-mono text-[10px] text-muted">
+                      <p className="truncate text-[12.5px]">{entry.title}</p>
+                      <p className="mt-0.5 truncate font-mono text-[10.5px] text-muted">
                         {entry.url}
                       </p>
                     </div>
                   ))}
                 </div>
                 {failedEntries.length > 5 && (
-                  <p className="border-t border-border px-3 py-1.5 text-[10.5px] text-muted">
+                  <p className="border-t border-border px-4 py-2 text-[11px] text-muted">
                     另有 {failedEntries.length - 5} 条
                   </p>
                 )}
@@ -572,7 +572,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             )}
 
             {failedUrls.length > 0 && (
-              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              <p className="mt-2.5 text-[12px] leading-[1.7] text-muted">
                 {retried
                   ? "重试后仍有部分链接无法读取。你可以先按标题和链接导入，再在列表中编辑补全摘要与封面；也可以稍后再次重试。"
                   : "这些链接可能超时、拒绝抓取或需要登录。可以先重试，仍失败时再按标题和链接导入。"}
@@ -591,7 +591,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                     }}
                   />
                 </div>
-                <p className="mt-1.5 font-mono text-[10.5px] text-muted">
+                <p className="mt-1.5 font-mono text-[11px] text-muted">
                   正在重试 {retryProgress.completed}/{retryProgress.total} 条
                 </p>
               </div>
@@ -605,7 +605,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                   setRetryProgress(null);
                 }}
                 disabled={Boolean(retryProgress)}
-                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink disabled:opacity-50"
+                className="btn btn-secondary btn-sm disabled:opacity-50"
               >
                 返回预览
               </button>
@@ -614,7 +614,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={() => void handleRetry()}
                   disabled={Boolean(retryProgress)}
-                  className="h-8 rounded-control border border-border px-3 text-[12.5px] text-ink transition-colors hover:bg-subtle disabled:opacity-50"
+                  className="btn btn-secondary btn-sm disabled:opacity-50"
                 >
                   {retryProgress ? "重试中" : retried ? "再次重试" : "重试失败项"}
                 </button>
@@ -623,7 +623,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                 type="button"
                 onClick={() => void startWriting()}
                 disabled={Boolean(retryProgress)}
-                className="h-8 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg transition-opacity disabled:opacity-50"
+                className="btn btn-primary btn-sm disabled:opacity-50"
               >
                 确认导入 {preview.entries.length} 条
               </button>
@@ -631,10 +631,10 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           </div>
         ) : filePanel ? (
           <div className="mt-5">
-            <div className="flex items-center justify-between gap-3 rounded-control border border-border bg-bg/40 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-[12px] border border-border bg-bg/45 px-4 py-3">
               <div className="min-w-0">
-                <p className="truncate text-[12.5px] font-medium">{fileName}</p>
-                <p className="mt-0.5 font-mono text-[10.5px] text-muted">
+                <p className="truncate text-[13.5px] font-medium">{fileName}</p>
+                <p className="mt-0.5 font-mono text-[11px] text-muted">
                   {formatBytes(fileSize)}
                 </p>
               </div>
@@ -642,7 +642,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                 type="button"
                 onClick={reset}
                 disabled={phase === "meta"}
-                className="shrink-0 text-[11.5px] text-muted underline-offset-2 hover:text-ink hover:underline disabled:opacity-50"
+                className="shrink-0 text-[12px] text-muted underline-offset-4 transition-colors hover:text-ink hover:underline disabled:opacity-50"
               >
                 重新选择
               </button>
@@ -656,26 +656,26 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                 ["文件夹", preview.folders],
               ].map(([label, value]) => (
                 <div key={label} className={STAT}>
-                  <p className="font-mono text-[16px] tabular-nums">{value}</p>
-                  <p className="mt-0.5 text-[10.5px] text-muted">{label}</p>
+                  <p className="font-mono text-[19px] tabular-nums">{value}</p>
+                  <p className="mt-1 text-[11.5px] text-muted">{label}</p>
                 </div>
               ))}
             </div>
             {existing > 0 && (
-              <p className="mt-2 text-[11px] text-muted">
+              <p className="mt-2 text-[12px] text-muted">
                 其中 {existing} 条已存在于当前收藏，已自动剔除。
               </p>
             )}
 
             {preview.entries.length > 0 && (
-              <div className="mt-3 overflow-hidden rounded-control border border-border">
+              <div className="mt-3 overflow-hidden rounded-[12px] border border-border">
                 {preview.entries.slice(0, 3).map((entry) => (
                   <div
                     key={entry.url}
-                    className="flex items-center gap-2 border-b border-border px-3 py-2 last:border-b-0"
+                    className="flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-b-0"
                   >
-                    <span className="min-w-0 flex-1 truncate text-[12px]">{entry.title}</span>
-                    <span className="max-w-[9rem] shrink-0 truncate font-mono text-[10px] text-muted">
+                    <span className="min-w-0 flex-1 truncate text-[12.5px]">{entry.title}</span>
+                    <span className="max-w-[9rem] shrink-0 truncate font-mono text-[10.5px] text-muted">
                       {entry.folderPath.join(" / ") || "未归档"}
                     </span>
                   </div>
@@ -684,7 +684,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             )}
 
             {phase === "preview" && (
-              <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-control border border-border bg-bg/40 px-3 py-2.5">
+              <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-border bg-bg/45 px-4 py-3 transition-colors hover:border-ink/20">
                 <input
                   type="checkbox"
                   checked={fetchMeta}
@@ -692,8 +692,8 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                   className="mt-0.5 size-3.5 accent-[var(--ink)]"
                 />
                 <span className="min-w-0">
-                  <span className="block text-[12px] font-medium">读取页面信息</span>
-                  <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                  <span className="block text-[13px] font-medium">读取页面信息</span>
+                  <span className="mt-0.5 block text-[11.5px] leading-[1.65] text-muted">
                     批量抓取标题、摘要与图标。抓取完成后可以先检查结果，再决定是否导入。
                   </span>
                 </span>
@@ -701,7 +701,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             )}
 
             {phase === "preview" && (
-              <p className="mt-3 text-[11px] leading-relaxed text-muted">
+              <p className="mt-3 text-[12px] leading-[1.7] text-muted">
                 预览不会写入数据。确认后最多导入 {MAX_IMPORT_ENTRIES} 条，重复网址会自动跳过。
               </p>
             )}
@@ -718,7 +718,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                     }}
                   />
                 </div>
-                <p className="mt-1.5 flex justify-between gap-3 font-mono text-[10.5px] text-muted">
+                <p className="mt-1.5 flex justify-between gap-3 font-mono text-[11px] text-muted">
                   <span>
                     已完成 {metaProgress.completed}/{metaProgress.total} 条 · 批次{" "}
                     {metaProgress.batchesDone}/{metaProgress.batchesTotal}
@@ -727,7 +727,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                     {Math.round((metaProgress.completed / metaProgress.total) * 100)}%
                   </span>
                 </p>
-                <p className="mt-1 text-[11px] text-muted">
+                <p className="mt-1 text-[11.5px] text-muted">
                   正在获取页面信息，还没有写入数据库。可以随时取消。
                 </p>
               </div>
@@ -737,7 +737,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={phase === "meta" ? cancelMeta : closeDialog}
-                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink"
+                className="btn btn-secondary btn-sm"
               >
                 {phase === "meta" ? "取消获取" : "取消"}
               </button>
@@ -746,12 +746,12 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={handlePrimary}
                   disabled={importable === 0}
-                  className="h-8 rounded-control bg-ink px-3 text-[12.5px] font-medium text-bg transition-opacity disabled:opacity-50"
+                  className="btn btn-primary btn-sm disabled:opacity-50"
                 >
                   {fetchMeta ? `获取 ${importable} 条页面信息` : `导入 ${importable} 条`}
                 </button>
               ) : (
-                <span className="inline-flex h-8 items-center px-1 font-mono text-[11px] text-muted">
+                <span className="inline-flex h-8 items-center px-1 font-mono text-[11.5px] text-muted">
                   获取中…
                 </span>
               )}
@@ -759,9 +759,9 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           </div>
         ) : phase === "writing" ? (
           <div className="mt-5">
-            <div className="rounded-control border border-border bg-bg/40 px-3 py-2.5">
-              <p className="text-[12.5px] font-medium">正在写入收藏</p>
-              <p className="mt-0.5 text-[11px] text-muted">
+            <div className="rounded-[12px] border border-border bg-bg/45 px-4 py-3">
+              <p className="text-[14px] font-medium">正在写入收藏</p>
+              <p className="mt-1 text-[12px] text-muted">
                 停止后当前批次会完成，已写入的数据会保留。
               </p>
             </div>
@@ -774,7 +774,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                   }}
                 />
               </div>
-              <p className="mt-1.5 flex justify-between gap-3 font-mono text-[10.5px] text-muted">
+              <p className="mt-1.5 flex justify-between gap-3 font-mono text-[11px] text-muted">
                 <span>{step}</span>
                 <span className="tabular-nums">
                   {writingDone}/{writingTotal}
@@ -788,7 +788,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                   cancelledRef.current = true;
                   setStep("正在停止…");
                 }}
-                className="h-8 rounded-control border border-border px-3 text-[12.5px] text-muted transition-colors hover:text-ink"
+                className="btn btn-secondary btn-sm"
               >
                 停止导入
               </button>
@@ -808,7 +808,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               <div
                 role="tablist"
                 aria-label="书签来源"
-                className="mb-3 inline-flex items-center gap-0.5 rounded-control border border-border bg-bg/40 p-0.5"
+                className="segmented mb-4"
               >
                 {(
                   [
@@ -822,12 +822,8 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                     role="tab"
                     aria-selected={tab === key}
                     onClick={() => setTab(key)}
-                    className={cn(
-                      "h-7 rounded-[6px] px-2.5 text-[11.5px] transition-colors",
-                      tab === key
-                        ? "bg-surface font-medium text-ink shadow-card"
-                        : "text-muted hover:text-ink",
-                    )}
+                    data-active={tab === key}
+                    className="px-3.5 text-[12.5px]"
                   >
                     {label}
                   </button>
@@ -836,28 +832,28 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             )}
 
             {tab === "local" && sources.length > 0 ? (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {sources.map((source) => (
                   <button
                     key={source.id}
                     type="button"
                     disabled={reading}
                     onClick={() => void handleLocal(source)}
-                    className="flex w-full items-center gap-2.5 rounded-control border border-border bg-bg/30 px-3 py-2.5 text-left transition-colors hover:border-ink/25 hover:bg-subtle/40 disabled:opacity-60"
+                    className="flex w-full items-center gap-3 rounded-[12px] border border-border bg-bg/35 px-4 py-3 text-left transition-colors hover:border-ink/25 hover:bg-subtle/40 disabled:opacity-60"
                   >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-subtle text-muted">
-                      <FolderIcon size={14} />
+                    <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-subtle text-muted">
+                      <FolderIcon size={16} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[12.5px] font-medium">{source.browser}</span>
-                      <span className="mt-0.5 block font-mono text-[10.5px] text-muted">
+                      <span className="block text-[13.5px] font-medium">{source.browser}</span>
+                      <span className="mt-0.5 block font-mono text-[11px] text-muted">
                         {source.profile}
                       </span>
                     </span>
-                    <span className="shrink-0 text-[11px] text-muted">读取</span>
+                    <span className="shrink-0 text-[11.5px] text-muted">读取</span>
                   </button>
                 ))}
-                <p className="pt-1 text-[11px] leading-relaxed text-muted">
+                <p className="pt-1 text-[11.5px] leading-[1.7] text-muted">
                   仅在本地开发时可用；部署到 Vercel 后无法读取你电脑上的书签文件，请改用导出文件。
                 </p>
               </div>
@@ -879,24 +875,24 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                     void handleFile(event.dataTransfer.files[0] ?? null);
                   }}
                   className={cn(
-                    "flex w-full flex-col items-center justify-center rounded-card border border-dashed px-6 py-12 text-center transition-colors",
+                    "flex w-full flex-col items-center justify-center rounded-[16px] border border-dashed px-6 py-14 text-center transition-colors",
                     dragging
                       ? "border-ink/40 bg-subtle/70"
                       : "border-border bg-bg/30 hover:border-ink/30 hover:bg-subtle/40",
                     reading && "opacity-60",
                   )}
                 >
-                  <span className="grid size-10 place-items-center rounded-[10px] bg-subtle text-muted">
-                    <UploadIcon size={16} />
+                  <span className="grid size-12 place-items-center rounded-[13px] bg-subtle text-muted">
+                    <UploadIcon size={19} />
                   </span>
-                  <span className="mt-3 text-[13px] font-medium">
+                  <span className="mt-4 text-[14.5px] font-medium">
                     {reading ? "正在解析…" : "选择文件或拖到这里"}
                   </span>
-                  <span className="mt-1.5 text-[11.5px] text-muted">
+                  <span className="mt-1.5 text-[12px] text-muted">
                     HTML、JSON 或 Chromium Bookmarks，最大 5MB / 5000 条
                   </span>
                 </button>
-                <p className="mt-3 text-[11px] leading-relaxed text-muted">
+                <p className="mt-3.5 text-[11.5px] leading-[1.75] text-muted">
                   浏览器书签导出：Chrome / Edge 在「书签管理器 → 导出书签」，Safari 在「文件 → 导出 → 书签」。
                   Chromium 的 Bookmarks 文件没有扩展名，也可以直接选择。文件只在当前浏览器解析，确认前不会上传或写入数据库。
                 </p>

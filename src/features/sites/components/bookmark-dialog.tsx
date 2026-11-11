@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
+import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
@@ -15,9 +16,9 @@ import {
 } from "../actions";
 import { FolderPicker } from "./folder-picker";
 
-const FIELD =
-  "w-full rounded-control border border-border bg-bg px-3 py-2 text-[13px] outline-none transition-colors placeholder:text-muted/55 focus:border-ink/30";
-const LABEL = "mb-1.5 block text-[11.5px] font-medium text-muted";
+const FIELD = "field";
+const TEXTAREA = "field h-auto resize-none py-3 leading-relaxed";
+const LABEL = "form-label";
 
 export function BookmarkDialog({
   kind,
@@ -130,19 +131,23 @@ export function BookmarkDialog({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/25 px-0 backdrop-blur-[2px] sm:items-center sm:px-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
-      }}
+    <Modal
+      labelledBy="bookmark-dialog-title"
+      className="modal-backdrop"
     >
-      <div className="max-h-[92vh] w-full max-w-[30rem] overflow-y-auto rounded-t-card border border-border bg-surface p-5 shadow-float sm:rounded-card">
-        <div className="flex items-start justify-between">
+      <div
+        className="flex h-full w-full items-end justify-center sm:items-center"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !saving) onClose();
+        }}
+      >
+      <div className="modal-panel sheet-in max-w-[34rem]">
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-[16px] font-semibold tracking-[-0.015em]">
+            <h2 id="bookmark-dialog-title" className="modal-title">
               {editing ? "编辑收藏" : "新增收藏"}
             </h2>
-            <p className="mt-1 text-[12px] text-muted">
+            <p className="modal-hint">
               {editing ? "修改标题、备注与归类。" : "粘贴链接后自动读取页面信息。"}
             </p>
           </div>
@@ -150,17 +155,17 @@ export function BookmarkDialog({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="grid size-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink"
+            className="icon-button -mr-1 -mt-1"
           >
-            <CloseIcon size={13} />
+            <CloseIcon size={16} />
           </button>
         </div>
 
-        <div className="mt-5">
+        <div className="mt-6">
           <label className={LABEL} htmlFor="url">
             链接
           </label>
-          <div className="flex gap-1.5">
+          <div className="flex gap-2">
             <input
               id="url"
               value={url}
@@ -173,7 +178,7 @@ export function BookmarkDialog({
               type="button"
               onClick={handleFetch}
               disabled={fetching}
-              className="shrink-0 rounded-control border border-border px-3 text-[12px] text-muted transition-colors hover:border-ink/30 hover:text-ink disabled:opacity-50"
+              className="btn btn-secondary shrink-0"
             >
               {fetching ? "读取中" : "读取"}
             </button>
@@ -203,7 +208,7 @@ export function BookmarkDialog({
             onChange={(event) => setSummary(event.target.value)}
             rows={2}
             maxLength={500}
-            className={cn(FIELD, "resize-none leading-relaxed")}
+            className={TEXTAREA}
           />
         </div>
 
@@ -218,7 +223,7 @@ export function BookmarkDialog({
             rows={2}
             maxLength={2000}
             placeholder="为什么值得收藏？"
-            className={cn(FIELD, "resize-none leading-relaxed")}
+            className={TEXTAREA}
           />
         </div>
 
@@ -241,7 +246,7 @@ export function BookmarkDialog({
               <button
                 type="button"
                 onClick={handleCreateFolder}
-                className="shrink-0 rounded-control bg-ink px-3 text-[12px] text-bg"
+                className="btn btn-primary shrink-0"
               >
                 创建
               </button>
@@ -260,9 +265,9 @@ export function BookmarkDialog({
                 type="button"
                 onClick={() => setCreatingFolder(true)}
                 aria-label="新建文件夹"
-                className="grid w-9 shrink-0 place-items-center rounded-control border border-border text-muted transition-colors hover:text-ink"
+                className="icon-button h-[42px] w-[42px] border border-border"
               >
-                <PlusIcon size={12} />
+                <PlusIcon size={15} />
               </button>
             </div>
           )}
@@ -270,22 +275,22 @@ export function BookmarkDialog({
 
         <div className="mt-4">
           <label className={LABEL} htmlFor="tags">
-            标签 <span className="font-normal opacity-60">最多 8 个</span>
+            标签 <span className="font-normal opacity-60">· 最多 8 个</span>
           </label>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-bg px-2 font-mono text-[11px]"
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-bg px-2.5 font-mono text-[12px]"
               >
                 {tag}
                 <button
                   type="button"
                   onClick={() => setTags(tags.filter((item) => item !== tag))}
                   aria-label={`移除标签 ${tag}`}
-                  className="text-muted hover:text-ink"
+                  className="text-muted transition-colors hover:text-ink"
                 >
-                  <CloseIcon size={9} />
+                  <CloseIcon size={11} />
                 </button>
               </span>
             ))}
@@ -307,10 +312,10 @@ export function BookmarkDialog({
             }}
             placeholder={tags.length >= 8 ? "已达上限" : "输入后回车"}
             disabled={tags.length >= 8}
-            className={cn(FIELD, "mt-1.5")}
+            className={cn(FIELD, "mt-2")}
           />
           {tagSuggestions.length > 0 && tags.length < 8 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {tagSuggestions
                 .filter((tag) => !tags.includes(tag))
                 .slice(0, 8)
@@ -319,7 +324,7 @@ export function BookmarkDialog({
                     key={tag}
                     type="button"
                     onClick={() => addTag(tag)}
-                    className="rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted transition-colors hover:border-ink/30 hover:text-ink"
+                    className="chip h-7 px-2.5 font-mono text-[11px]"
                   >
                     + {tag}
                   </button>
@@ -328,11 +333,11 @@ export function BookmarkDialog({
           )}
         </div>
 
-        <div className="mt-6 flex justify-end gap-2 border-t border-border pt-4">
+        <div className="modal-actions mt-7 flex justify-end gap-2 border-t border-border pt-5">
           <button
             type="button"
             onClick={onClose}
-            className="h-8 rounded-control border border-border px-3.5 text-[12.5px] text-muted transition-colors hover:text-ink"
+            className="btn btn-secondary"
           >
             取消
           </button>
@@ -340,12 +345,13 @@ export function BookmarkDialog({
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="h-8 rounded-control bg-ink px-4 text-[12.5px] font-medium text-bg transition-transform duration-150 hover:-translate-y-px active:translate-y-0 disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? "保存中" : editing ? "保存" : "收藏"}
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </Modal>
   );
 }

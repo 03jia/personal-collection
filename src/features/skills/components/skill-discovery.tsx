@@ -80,57 +80,67 @@ export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
   }
 
   return (
-    <section className="enter rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-[8px] bg-subtle text-muted">
-            <SparklesIcon size={14} />
-          </span>
-          <div>
-            <h2 className="text-[14px] font-semibold">发现 skills.sh</h2>
-            <p className="mt-0.5 text-[11px] text-muted">搜索后保存安装命令、仓库与 SKILL.md 快照</p>
-          </div>
+    <section className="discovery-panel enter">
+      <div className="discovery-intro">
+        <span className="empty-plate size-12 rounded-[15px]">
+          <SparklesIcon size={21} />
+        </span>
+        <div className="min-w-0">
+          <p className="section-label">skills.sh registry</p>
+          <h2 className="discovery-title mt-2">从一个关键词开始</h2>
+          <p className="mt-2 max-w-[32rem] text-[15px] leading-[1.7] text-muted">
+            搜索公开技能，保存安装命令、仓库与 SKILL.md 快照。
+          </p>
         </div>
-        <span className="hidden font-mono text-[10px] text-muted/70 sm:block">最多 100 条</span>
+        <span className="ml-auto hidden shrink-0 self-start rounded-full border border-border px-3 py-1.5 font-mono text-[10.5px] tracking-[0.08em] text-muted md:block">
+          最多 100 条
+        </span>
       </div>
 
-      <form onSubmit={handleSearch} className="mt-4 flex items-center gap-2">
-        <div className="relative flex-1">
+      <form onSubmit={handleSearch} className="discovery-search">
+        <div className="relative min-w-0 flex-1">
           <SearchIcon
-            size={13}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted/70"
+            size={18}
+            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted"
           />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="输入技能关键词，例如 brainstorming"
             aria-label="搜索 skills.sh"
-            className="h-9 w-full rounded-control border border-border bg-bg/40 pl-8 pr-3 text-[12.5px] outline-none transition-colors placeholder:text-muted/60 focus:border-ink/30"
+            className="discovery-input"
           />
         </div>
         <button
           type="submit"
           disabled={loading || query.trim().length < 2}
-          className="h-9 shrink-0 rounded-control bg-ink px-3 text-[12px] font-medium text-bg transition-transform hover:-translate-y-px active:translate-y-0 disabled:opacity-50"
+          className="btn btn-primary discovery-submit"
         >
           {loading ? "搜索中…" : "搜索"}
         </button>
       </form>
 
-      <p className="mt-2 text-[11px] text-muted/70">
-        回车或点击「搜索」后才会请求 skills.sh，输入过程中不会重复请求。
-      </p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12.5px] leading-relaxed text-muted/80">
+          回车或点击「搜索」后才会请求 skills.sh，输入过程中不会重复请求。
+        </p>
+        <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted/55">
+          Press Enter
+        </span>
+      </div>
 
       {history.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="shrink-0 font-mono text-[10px] tracking-[0.12em] text-muted/70">最近</span>
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-muted/60">
+            最近
+          </span>
           {history.map((keyword) => (
             <button
               key={keyword}
               type="button"
               disabled={loading}
               onClick={() => void runSearch(keyword)}
-              className="h-6 max-w-[160px] truncate rounded-full border border-border bg-surface px-2 text-[10.5px] text-muted transition-colors hover:border-ink/30 hover:text-ink disabled:opacity-50"
+              className="chip max-w-[190px] truncate"
             >
               {keyword}
             </button>
@@ -141,7 +151,7 @@ export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
               setHistory([]);
               writeHistory([]);
             }}
-            className="text-[10px] text-muted/70 underline-offset-2 transition-colors hover:text-ink hover:underline"
+            className="ml-1 text-[11.5px] text-muted/70 underline-offset-4 transition-colors hover:text-ink hover:underline"
           >
             清空
           </button>
@@ -149,56 +159,64 @@ export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
       )}
 
       {error && (
-        <p role="alert" className="mt-3 rounded-control border border-accent/25 bg-accent/5 px-3 py-2 text-[11.5px] text-accent">
+        <p
+          role="alert"
+          className="mt-5 rounded-[14px] border border-accent/25 bg-accent/5 px-4 py-3 text-[13px] text-accent"
+        >
           {error}
         </p>
       )}
 
       {!error && searchedKeyword && (
-        <div className="mt-4 flex items-center justify-between gap-3 border-b border-border pb-2">
-          <p className="truncate text-[11.5px] text-muted">「{searchedKeyword}」的结果</p>
-          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted/60">
+        <div className="mt-8 flex items-end justify-between gap-4 border-b border-border pb-3">
+          <div>
+            <p className="section-label">Results</p>
+            <p className="mt-1 truncate text-[15px] text-muted">「{searchedKeyword}」的结果</p>
+          </div>
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted/60">
             {results.length} 条
           </span>
         </div>
       )}
 
       {!loading && searchedKeyword && !error && results.length === 0 && (
-        <p className="mt-3 text-[11.5px] text-muted">没有找到相关技能，换个关键词试试。</p>
+        <div className="discovery-empty">
+          <p className="text-[16px] font-medium">没有找到相关技能</p>
+          <p className="mt-1.5 text-[13.5px] text-muted">换一个更短或更常见的英文关键词试试。</p>
+        </div>
       )}
 
       {results.length > 0 && (
-        <ul className="mt-1 max-h-[calc(100vh-22rem)] min-h-[160px] overflow-y-auto">
+        <ul className="discovery-results mt-3 max-h-[calc(100vh-24rem)] min-h-[180px] overflow-y-auto">
           {results.map((result, index) => {
             const key = `${result.source}/${result.skillId}`;
             const saved = savedIds.has(key);
             return (
-              <li
-                key={result.id}
-                className="group flex items-center gap-3 border-b border-border/60 px-1 py-2.5 transition-colors last:border-b-0 hover:bg-subtle/40"
-              >
-                <span className="w-6 shrink-0 font-mono text-[10px] tabular-nums text-muted/60">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
+              <li key={result.id} className="discovery-row group">
+                <span className="discovery-index">{String(index + 1).padStart(2, "0")}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-medium">{result.name}</p>
-                  <p className="truncate font-mono text-[10.5px] text-muted">{result.source}</p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate text-[15px] font-medium tracking-[-0.01em]">
+                      {result.name}
+                    </p>
+                    {saved && (
+                      <span className="hidden shrink-0 rounded-full border border-border bg-subtle px-2 py-0.5 text-[10px] text-muted sm:inline">
+                        已在库中
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-muted">{result.source}</p>
                 </div>
-                {saved && (
-                  <span className="hidden shrink-0 rounded-full border border-border bg-subtle px-1.5 py-0.5 text-[9.5px] text-muted sm:inline">
-                    已在库中
-                  </span>
-                )}
-                <span className="w-14 shrink-0 text-right font-mono text-[10.5px] tabular-nums text-muted">
+                <span className="hidden w-16 shrink-0 text-right font-mono text-[11.5px] tabular-nums text-muted sm:block">
                   {formatCount(result.installs)}
                 </span>
                 <button
                   type="button"
                   disabled={loadingKey === key}
                   onClick={() => onOpen(result)}
-                  className="h-6 shrink-0 rounded-[5px] border border-border px-2 text-[10.5px] text-muted transition-colors hover:border-ink/30 hover:text-ink disabled:opacity-50"
+                  className="btn btn-secondary btn-sm shrink-0 disabled:opacity-50"
                 >
-                  {loadingKey === key ? "读取中…" : "详情"}
+                  {loadingKey === key ? "读取中…" : "查看详情"}
                 </button>
               </li>
             );

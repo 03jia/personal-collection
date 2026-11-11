@@ -76,9 +76,9 @@ export function folderRowsInTreeOrder(folders: FolderOption[]) {
 }
 
 const ROW =
-  "group/row flex h-8 items-center gap-1.5 rounded-[6px] pr-1 text-[12.5px] transition-colors";
+  "folder-tree-row group/row";
 const ICON_BUTTON =
-  "grid size-5 shrink-0 place-items-center rounded-[4px] text-muted opacity-0 transition-all hover:bg-surface hover:text-ink group-hover/row:opacity-100 focus-visible:opacity-100 max-md:opacity-100";
+  "icon-button icon-button-sm opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 max-md:opacity-100";
 
 export function FolderRail({
   kind,
@@ -161,23 +161,25 @@ export function FolderRail({
               type="button"
               onClick={() => onSelect(folder.id)}
               className={cn(
-                "flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left",
+                "flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-[12.5px]",
                 active ? "font-medium text-ink" : "text-muted hover:text-ink",
               )}
             >
-              <FolderIcon size={12} className="shrink-0 opacity-70" />
+              <FolderIcon size={14} className="shrink-0 opacity-70" />
               <span className="truncate">{folder.name}</span>
             </button>
 
-            <span className="font-mono text-[10px] text-muted/70">{folder.count}</span>
-            <div className="flex">
+            <span className="font-mono text-[10px] tabular-nums text-muted/70">
+              {folder.count}
+            </span>
+            <div className="row-actions">
               <button
                 type="button"
                 aria-label={`在「${folder.name}」中新建子文件夹`}
                 onClick={() => setCreating({ parentId: folder.id })}
                 className={ICON_BUTTON}
               >
-                <PlusIcon size={10} />
+                <PlusIcon size={12} />
               </button>
               <button
                 type="button"
@@ -185,7 +187,7 @@ export function FolderRail({
                 onClick={() => setRenaming(folder)}
                 className={ICON_BUTTON}
               >
-                <PenIcon size={10} />
+                <PenIcon size={12} />
               </button>
               <button
                 type="button"
@@ -193,7 +195,7 @@ export function FolderRail({
                 onClick={() => setConfirming(folder)}
                 className={ICON_BUTTON}
               >
-                <TrashIcon size={10} />
+                <TrashIcon size={12} />
               </button>
             </div>
           </div>
@@ -205,17 +207,19 @@ export function FolderRail({
   }
 
   return (
-    <div>
-      {renderRows(null, 0)}
-
+    <div className="flex h-full min-h-0 flex-col">
       <button
         type="button"
         onClick={() => setCreating({ parentId: null })}
-        className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-muted transition-colors hover:bg-subtle/60 hover:text-ink"
+        className="folder-create shrink-0"
       >
-        <PlusIcon size={11} />
+        <PlusIcon size={13} />
         新建文件夹
       </button>
+
+      <div className="rail-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-1">
+        {renderRows(null, 0)}
+      </div>
 
       {creating && (
         <FolderDialog
