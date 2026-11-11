@@ -1,0 +1,189 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireUser } from "@/server/auth/session";
+import {
+  createBookmark,
+  createFolder,
+  deleteBookmarks,
+  deleteFolder,
+  findBookmarkByUrl,
+  renameFolder,
+  setArchived,
+  updateBookmark,
+} from "@/server/db/bookmarks";
+import { normalizeUrl, toHttpUrl } from "@/lib/validation";
+import { fetchSitePreview, PreviewError } from "./preview";
+
+export type ActionResult<T = undefined> =
+  | ({ ok: true } & (T extends undefined ? object : T))
+  | { ok: false; message: string };
+
+const tagsSchema = z.array(z.string().trim().min(1).max(20)).max(8).default([]);
+const folderIdSchema = z.string().uuid().nullable().default(null);
+const noteSchema = z.string().trim().max(2000).default("");
+
+const saveSchema = z.object({
+  url: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  summary: z.string().trim().max(500).nullable().default(null),
+  note: noteSchema,
+  folderId: folderIdSchema,
+  tags: tagsSchema,
+  siteName: z.string().trim().max(80).nullable().default(null),
+  faviconUrl: z.string().url().nullable().default(null),
+  coverUrl: z.string().url().nullable().default(null),
+});
+
+function revalidateSites() {
+  revalidatePath("/");
+}
+
+async function guard<T>(run: () => Promise<T>): Promise<T | { ok: false; message: string }> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+      return { ok: false, message: "登录状态已失效，请重新登录" };
+    }
+    if (error instanceof Error && error.message.includes("folders_user_parent_name_unique")) {
+      return { ok: false, message: "已存在同名文件夹" };
+    }
+    return { ok: false, message: "操作失败，请稍后重试" };
+  }
+}
+
+export async function previewSiteAction(rawUrl: string) {
+  try {
+    const preview = await fetchSitePreview(rawUrl);
+    return { ok: true as const, preview };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message: error instanceof PreviewError ? error.message : "抓取失败，请手动填写",
+    };
+  }
+}
+
+export async function createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = saveSchema.safeParse(input);
+    if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
+
+    const normalized = normalizeUrl(parsed.data.url);
+    if (!normalized) return { ok: false as const, message: "链接格式不正确" };
+
+    const existing = await findBookmarkByUrl(user.id, normalized);
+    if (existing) {
+      return { ok: false as const, message: "这个链接已经收藏过了", id: existing.id };
+    }
+
+    const bookmark = await createBookmark({
+      userId: user.id,
+      folderId: parsed.data.folderId,
+      url: normalized,
+      title: parsed.data.title,
+      summary: parsed.data.summary,
+      note: parsed.data.note || null,
+      tags: parsed.data.tags,
+      siteName: parsed.data.siteName,
+      faviconUrl: parsed.data.faviconUrl,
+      coverUrl: parsed.data.coverUrl,
+    });
+
+    revalidateSites();
+    return { ok: true as const, id: bookmark.id };
+  });
+}
+
+export async function updateBookmarkAction(
+  id: string,
+  input: unknown,
+): Promise<ActionResult> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = saveSchema.safeParse(input);
+    if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
+
+    const updated = await updateBookmark(user.id, id, {
+      folderId: parsed.data.folderId,
+      title: parsed.data.title,
+      summary: parsed.data.summary,
+      note: parsed.data.note || null,
+      tags: parsed.data.tags,
+      siteName: parsed.data.siteName,
+      faviconUrl: parsed.data.faviconUrl,
+      coverUrl: parsed.data.coverUrl,
+    });
+    if (!updated) return { ok: false as const, message: "条目不存在" };
+
+    revalidateSites();
+    return { ok: true as const };
+  });
+}
+
+export async function setArchivedAction(id: string, archived: boolean): Promise<ActionResult> {
+  return guard(async () => {
+    const user = await requireUser();
+    await setArchived(user.id, id, archived);
+    revalidateSites();
+    return { ok: true as const };
+  });
+}
+
+export async function deleteBookmarksAction(ids: string[]): Promise<ActionResult> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = z.array(z.string().uuid()).min(1).max(500).safeParse(ids);
+    if (!parsed.success) return { ok: false as const, message: "请选择要删除的条目" };
+
+    await deleteBookmarks(user.id, parsed.data);
+    revalidateSites();
+    return { ok: true as const };
+  });
+}
+
+export async function createFolderAction(
+  rawName: string,
+  parentId: string | null,
+): Promise<ActionResult<{ id: string }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = z.string().trim().min(1).max(24).safeParse(rawName);
+    if (!parsed.success) return { ok: false as const, message: "文件夹名称需为 1–24 个字符" };
+    if (parentId && !z.string().uuid().safeParse(parentId).success) {
+      return { ok: false as const, message: "父文件夹不存在" };
+    }
+
+    const id = await createFolder(user.id, parsed.data, parentId);
+    revalidateSites();
+    return { ok: true as const, id };
+  });
+}
+
+export async function renameFolderAction(id: string, rawName: string): Promise<ActionResult> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = z.string().trim().min(1).max(24).safeParse(rawName);
+    if (!parsed.success) return { ok: false as const, message: "文件夹名称需为 1–24 个字符" };
+
+    await renameFolder(user.id, id, parsed.data);
+    revalidateSites();
+    return { ok: true as const };
+  });
+}
+
+export async function deleteFolderAction(id: string): Promise<ActionResult> {
+  return guard(async () => {
+    const user = await requireUser();
+    await deleteFolder(user.id, id);
+    revalidateSites();
+    return { ok: true as const };
+  });
+}
+
+export async function normalizeInputUrl(raw: string): Promise<string | null> {
+  return toHttpUrl(raw);
+}
