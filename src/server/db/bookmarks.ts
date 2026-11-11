@@ -221,6 +221,30 @@ export async function findBookmarkByExternalId(
   return rows[0] ? toBookmark(rows[0]) : null;
 }
 
+export async function findExistingUrls(
+  userId: string,
+  kind: CollectionKind,
+  urls: string[],
+): Promise<string[]> {
+  if (urls.length === 0) return [];
+  const unique = [...new Set(urls)];
+  const existing: string[] = [];
+  for (let index = 0; index < unique.length; index += 1000) {
+    const rows = await getDb()
+      .select({ url: bookmarks.url })
+      .from(bookmarks)
+      .where(
+        and(
+          eq(bookmarks.userId, userId),
+          eq(bookmarks.kind, kind),
+          inArray(bookmarks.url, unique.slice(index, index + 1000)),
+        ),
+      );
+    existing.push(...rows.map((row) => row.url));
+  }
+  return existing;
+}
+
 export async function getBookmark(userId: string, id: string): Promise<Bookmark | null> {
   const rows = await getDb()
     .select()
@@ -289,6 +313,27 @@ export async function deleteBookmarks(userId: string, ids: string[]): Promise<nu
   const rows = await getDb()
     .delete(bookmarks)
     .where(and(eq(bookmarks.userId, userId), inArray(bookmarks.id, ids)))
+    .returning({ id: bookmarks.id });
+  return rows.length;
+}
+
+export async function moveBookmarks(
+  userId: string,
+  kind: CollectionKind,
+  ids: string[],
+  folderId: string | null,
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const rows = await getDb()
+    .update(bookmarks)
+    .set({ folderId, updatedAt: new Date() })
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        inArray(bookmarks.id, ids),
+      ),
+    )
     .returning({ id: bookmarks.id });
   return rows.length;
 }
@@ -367,6 +412,10 @@ export async function importBookmarks(input: {
     folderPath: string[];
     title: string;
     url: string;
+    summary?: string | null;
+    siteName?: string | null;
+    faviconUrl?: string | null;
+    coverUrl?: string | null;
   }[];
 }): Promise<{ created: number; skipped: number; foldersCreated: number }> {
   const db = getDb();
@@ -530,12 +579,12 @@ export async function importBookmarks(input: {
         folderId,
         url: entry.url,
         title: entry.title,
-        summary: null,
+        summary: entry.summary ?? null,
         note: null,
         tags: [],
-        siteName: null,
-        faviconUrl: null,
-        coverUrl: null,
+        siteName: entry.siteName ?? null,
+        faviconUrl: entry.faviconUrl ?? null,
+        coverUrl: entry.coverUrl ?? null,
         meta: {},
         archived: false,
       });

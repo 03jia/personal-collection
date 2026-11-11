@@ -36,13 +36,13 @@ describe("FolderRail", () => {
     render(<FolderRail kind="site" folders={[]} selected={null} onSelect={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: "新建文件夹" }));
-    const input = screen.getByPlaceholderText("文件夹名称");
+    const input = screen.getByRole("textbox", { name: "文件夹名称" });
     await user.type(input, "设计");
     await user.keyboard("{Enter}{Enter}{Enter}");
 
     expect(mocks.createFolderAction).toHaveBeenCalledTimes(1);
     expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "设计", null);
-    expect(input).toBeDisabled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("does not create a folder when Escape cancels the draft", async () => {
@@ -52,12 +52,31 @@ describe("FolderRail", () => {
     render(<FolderRail kind="site" folders={[]} selected={null} onSelect={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: "新建文件夹" }));
-    const input = screen.getByPlaceholderText("文件夹名称");
+    const input = screen.getByRole("textbox", { name: "文件夹名称" });
     await user.type(input, "设计");
     await user.keyboard("{Escape}");
-    await user.tab();
 
-    expect(screen.queryByPlaceholderText("文件夹名称")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "文件夹名称" })).not.toBeInTheDocument();
     expect(mocks.createFolderAction).not.toHaveBeenCalled();
+  });
+
+  it("creates a subfolder from a folder row", async () => {
+    mocks.createFolderAction.mockResolvedValue({ ok: true, id: "folder-2" });
+    const user = userEvent.setup();
+
+    render(
+      <FolderRail
+        kind="site"
+        folders={[{ id: "folder-1", name: "设计", parentId: null, count: 0 }]}
+        selected={null}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "在「设计」中新建子文件夹" }));
+    await user.type(screen.getByRole("textbox", { name: "文件夹名称" }), "灵感");
+    await user.keyboard("{Enter}");
+
+    expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "灵感", "folder-1");
   });
 });

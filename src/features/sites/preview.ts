@@ -36,37 +36,30 @@ async function assertPublicUrl(url: URL): Promise<void> {
   }
 }
 
-async function request(url: URL, redirectsLeft: number): Promise<Response> {
+async function request(
+  url: URL,
+  redirectsLeft: number,
+  signal: AbortSignal,
+): Promise<Response> {
   await assertPublicUrl(url);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const response = await fetch(url, {
+    redirect: "manual",
+    signal,
+    headers: {
+      accept: "text/html,application/xhtml+xml",
+      "user-agent": "PersonalCollection/0.1 (+bookmark metadata fetcher)",
+    },
+  });
 
-  try {
-    const response = await fetch(url, {
-      redirect: "manual",
-      signal: controller.signal,
-      headers: {
-        accept: "text/html,application/xhtml+xml",
-        "user-agent": "PersonalCollection/0.1 (+bookmark metadata fetcher)",
-      },
-    });
-
-    if (response.status >= 300 && response.status < 400) {
-      if (redirectsLeft <= 0) throw new PreviewError("重定向次数过多");
-      const location = response.headers.get("location");
-      if (!location) throw new PreviewError("重定向缺少目标地址");
-      return request(new URL(location, url), redirectsLeft - 1);
-    }
-
-    return response;
-  } catch (error) {
-    if (error instanceof PreviewError) throw error;
-    if (error instanceof Error && error.name === "AbortError") throw new PreviewError("抓取超时");
-    throw new PreviewError("无法访问该链接");
-  } finally {
-    clearTimeout(timer);
+  if (response.status >= 300 && response.status < 400) {
+    if (redirectsLeft <= 0) throw new PreviewError("重定向次数过多");
+    const location = response.headers.get("location");
+    if (!location) throw new PreviewError("重定向缺少目标地址");
+    return request(new URL(location, url), redirectsLeft - 1, signal);
   }
+
+  return response;
 }
 
 async function readLimited(response: Response): Promise<string> {
@@ -108,48 +101,65 @@ function clamp(value: string | null, max: number): string | null {
   if (!value) return null;
   const trimmed = value.replace(/\s+/g, " ").trim();
   if (!trimmed) return null;
-  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
+  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
-export async function fetchSitePreview(rawUrl: string): Promise<SitePreview> {
+export async function fetchSitePreview(
+  rawUrl: string,
+  options: { deadline?: number } = {},
+): Promise<SitePreview> {
   const normalized = normalizeUrl(rawUrl);
   if (!normalized) throw new PreviewError("链接格式不正确");
 
-  const response = await request(new URL(normalized), MAX_REDIRECTS);
-  if (!response.ok) throw new PreviewError(`目标站点返回 ${response.status}`);
+  const remaining = options.deadline ? options.deadline - Date.now() : TIMEOUT_MS;
+  if (remaining <= 0) throw new PreviewError("抓取超时");
 
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType && !contentType.includes("html") && !contentType.includes("text/plain")) {
-    throw new PreviewError("该链接不是网页");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(TIMEOUT_MS, remaining));
+
+  try {
+    const response = await request(new URL(normalized), MAX_REDIRECTS, controller.signal);
+    if (!response.ok) throw new PreviewError(`目标站点返回 ${response.status}`);
+
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType && !contentType.includes("html") && !contentType.includes("text/plain")) {
+      throw new PreviewError("该链接不是网页");
+    }
+
+    const html = await readLimited(response);
+    const finalUrl = response.url || normalized;
+    const $ = cheerio.load(html);
+    const origin = new URL(finalUrl);
+
+    const description =
+      metaContent($, 'meta[property="og:description"]') ??
+      metaContent($, 'meta[name="description"]') ??
+      metaContent($, 'meta[name="twitter:description"]');
+
+    const title =
+      clamp(metaContent($, 'meta[property="og:title"]'), 200) ??
+      clamp($("title").first().text(), 200) ??
+      origin.hostname.replace(/^www\./, "");
+
+    return {
+      url: normalizeUrl(finalUrl) ?? finalUrl,
+      title,
+      summary: clamp(description, 500),
+      siteName:
+        clamp(metaContent($, 'meta[property="og:site_name"]'), 80) ??
+        origin.hostname.replace(/^www\./, ""),
+      faviconUrl:
+        resolveUrl($('link[rel~="icon"]').first().attr("href"), finalUrl) ??
+        resolveUrl("/favicon.ico", finalUrl),
+      coverUrl:
+        resolveUrl(metaContent($, 'meta[property="og:image"]') ?? undefined, finalUrl) ??
+        resolveUrl(metaContent($, 'meta[name="twitter:image"]') ?? undefined, finalUrl),
+    };
+  } catch (error) {
+    if (error instanceof PreviewError) throw error;
+    if (error instanceof Error && error.name === "AbortError") throw new PreviewError("抓取超时");
+    throw new PreviewError("无法访问该链接");
+  } finally {
+    clearTimeout(timer);
   }
-
-  const html = await readLimited(response);
-  const finalUrl = response.url || normalized;
-  const $ = cheerio.load(html);
-  const origin = new URL(finalUrl);
-
-  const description =
-    metaContent($, 'meta[property="og:description"]') ??
-    metaContent($, 'meta[name="description"]') ??
-    metaContent($, 'meta[name="twitter:description"]');
-
-  const title =
-    clamp(metaContent($, 'meta[property="og:title"]'), 200) ??
-    clamp($("title").first().text(), 200) ??
-    origin.hostname.replace(/^www\./, "");
-
-  return {
-    url: normalizeUrl(finalUrl) ?? finalUrl,
-    title,
-    summary: clamp(description, 500),
-    siteName:
-      clamp(metaContent($, 'meta[property="og:site_name"]'), 80) ??
-      origin.hostname.replace(/^www\./, ""),
-    faviconUrl:
-      resolveUrl($('link[rel~="icon"]').first().attr("href"), finalUrl) ??
-      resolveUrl("/favicon.ico", finalUrl),
-    coverUrl:
-      resolveUrl(metaContent($, 'meta[property="og:image"]') ?? undefined, finalUrl) ??
-      resolveUrl(metaContent($, 'meta[name="twitter:image"]') ?? undefined, finalUrl),
-  };
 }

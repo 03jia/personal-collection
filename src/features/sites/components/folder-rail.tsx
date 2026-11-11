@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronIcon, FolderIcon, PenIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -9,6 +9,7 @@ import type { CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
 import { createFolderAction, deleteFolderAction, renameFolderAction } from "../actions";
 import { Confirm } from "./collection-view";
+import { FolderDialog } from "./folder-dialog";
 
 export const UNFILED = "__unfiled";
 
@@ -83,57 +84,28 @@ export function FolderRail({
   const router = useRouter();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [creating, setCreating] = useState<{ parentId: string | null } | null>(null);
-  const [draft, setDraft] = useState("");
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
+  const [renaming, setRenaming] = useState<FolderOption | null>(null);
   const [confirming, setConfirming] = useState<FolderOption | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const submittingRef = useRef(false);
 
   const children = useMemo(() => groupByParent(folders), [folders]);
 
-  async function submitCreate(parentId: string | null) {
-    if (submittingRef.current) return;
-    const name = draft.trim();
-    if (!name) {
-      setCreating(null);
-      setDraft("");
-      return;
-    }
-    submittingRef.current = true;
-    setSubmitting(true);
-    try {
-      const result = await createFolderAction(kind, name, parentId);
-      if (!result.ok) return toast.error(result.message);
-      setCreating(null);
-      setDraft("");
-      if (parentId) setExpanded((prev) => new Set(prev).add(parentId));
-      onSelect(result.id);
-      router.refresh();
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
+  async function submitCreate(name: string) {
+    const parentId = creating?.parentId ?? null;
+    const result = await createFolderAction(kind, name, parentId);
+    if (!result.ok) return result;
+    setCreating(null);
+    if (parentId) setExpanded((prev) => new Set(prev).add(parentId));
+    onSelect(result.id);
+    router.refresh();
+    return result;
   }
 
-  async function submitRename(id: string) {
-    if (submittingRef.current) return;
-    const name = renameDraft.trim();
-    if (!name) {
-      setRenaming(null);
-      return;
-    }
-    submittingRef.current = true;
-    setSubmitting(true);
-    try {
-      const result = await renameFolderAction(id, name);
-      if (!result.ok) return toast.error(result.message);
-      setRenaming(null);
-      router.refresh();
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
+  async function submitRename(folder: FolderOption, name: string) {
+    const result = await renameFolderAction(folder.id, name);
+    if (!result.ok) return result;
+    setRenaming(null);
+    router.refresh();
+    return result;
   }
 
   async function submitDelete(folder: FolderOption) {
@@ -175,43 +147,32 @@ export function FolderRail({
               <ChevronIcon size={10} />
             </button>
 
-            {renaming === folder.id ? (
-              <input
-                autoFocus
-                value={renameDraft}
-                disabled={submitting}
-                onChange={(event) => setRenameDraft(event.target.value)}
-                onBlur={() => submitRename(folder.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") submitRename(folder.id);
-                  if (event.key === "Escape") setRenaming(null);
-                }}
-                maxLength={24}
-                className="h-6 min-w-0 flex-1 rounded-[4px] border border-border bg-surface px-1.5 text-[12.5px] outline-none"
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => onSelect(folder.id)}
-                className={cn(
-                  "flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left",
-                  active ? "font-medium text-ink" : "text-muted hover:text-ink",
-                )}
-              >
-                <FolderIcon size={12} className="shrink-0 opacity-70" />
-                <span className="truncate">{folder.name}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onSelect(folder.id)}
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left",
+                active ? "font-medium text-ink" : "text-muted hover:text-ink",
+              )}
+            >
+              <FolderIcon size={12} className="shrink-0 opacity-70" />
+              <span className="truncate">{folder.name}</span>
+            </button>
 
             <span className="font-mono text-[10px] text-muted/70">{folder.count}</span>
             <div className="flex">
               <button
                 type="button"
+                aria-label={`在「${folder.name}」中新建子文件夹`}
+                onClick={() => setCreating({ parentId: folder.id })}
+                className={ICON_BUTTON}
+              >
+                <PlusIcon size={10} />
+              </button>
+              <button
+                type="button"
                 aria-label="重命名"
-                onClick={() => {
-                  setRenaming(folder.id);
-                  setRenameDraft(folder.name);
-                }}
+                onClick={() => setRenaming(folder)}
                 className={ICON_BUTTON}
               >
                 <PenIcon size={10} />
@@ -228,26 +189,6 @@ export function FolderRail({
           </div>
 
           {open && kids.length > 0 && renderRows(folder.id, depth + 1)}
-
-          {creating?.parentId === folder.id && (
-            <input
-              autoFocus
-              value={draft}
-              disabled={submitting}
-              onChange={(event) => setDraft(event.target.value)}
-              onBlur={() => submitCreate(folder.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") submitCreate(folder.id);
-                if (event.key === "Escape") {
-                  setCreating(null);
-                  setDraft("");
-                }
-              }}
-              maxLength={24}
-              placeholder="文件夹名称"
-              className="ml-6 mt-1 h-7 w-[calc(100%-1.5rem)] rounded-[5px] border border-border bg-surface px-2 text-[12px] outline-none placeholder:text-muted/60"
-            />
-          )}
         </div>
       );
     });
@@ -257,37 +198,36 @@ export function FolderRail({
     <div>
       {renderRows(null, 0)}
 
-      {creating?.parentId === null && (
-        <input
-          autoFocus
-          value={draft}
-          disabled={submitting}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={() => submitCreate(null)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submitCreate(null);
-            if (event.key === "Escape") {
-              setCreating(null);
-              setDraft("");
-            }
-          }}
-          maxLength={24}
-          placeholder="文件夹名称"
-          className="mt-1 h-7 w-full rounded-[5px] border border-border bg-surface px-2 text-[12px] outline-none placeholder:text-muted/60"
-        />
-      )}
-
       <button
         type="button"
-        onClick={() => {
-          setCreating({ parentId: null });
-          setDraft("");
-        }}
+        onClick={() => setCreating({ parentId: null })}
         className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-muted transition-colors hover:bg-subtle/60 hover:text-ink"
       >
         <PlusIcon size={11} />
         新建文件夹
       </button>
+
+      {creating && (
+        <FolderDialog
+          mode="create"
+          hint={
+            creating.parentId
+              ? `将创建在「${folders.find((item) => item.id === creating.parentId)?.name ?? ""}」下`
+              : "创建在根目录"
+          }
+          onCancel={() => setCreating(null)}
+          onSubmit={submitCreate}
+        />
+      )}
+
+      {renaming && (
+        <FolderDialog
+          mode="rename"
+          initialName={renaming.name}
+          onCancel={() => setRenaming(null)}
+          onSubmit={(name) => submitRename(renaming, name)}
+        />
+      )}
 
       {confirming && (
         <Confirm

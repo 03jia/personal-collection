@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   ChevronIcon,
+  FolderIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
@@ -18,12 +19,12 @@ import { cn } from "@/lib/utils";
 import { Modal } from "@/components/modal";
 import { collectionKindMeta, type CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
-import { deleteBookmarksAction, setArchivedAction } from "../actions";
+import { deleteBookmarksAction, moveBookmarksAction, setArchivedAction } from "../actions";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { CollectionSidebar } from "./collection-sidebar";
-import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
+import { UNFILED, collectSubtreeIds, folderPathOf, folderRowsInTreeOrder } from "./folder-rail";
 
 type Props = {
   kind: CollectionKind;
@@ -53,9 +54,14 @@ export function CollectionView(props: Props) {
   );
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirmDelete, setConfirmDelete] = useState<Bookmark | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; title: string } | null>(
+    null,
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [unfiledExpanded, setUnfiledExpanded] = useState(false);
+  const [moving, setMoving] = useState(false);
 
   const source = showArchived ? archived : bookmarks;
   const folderIds = useMemo(
@@ -107,14 +113,52 @@ export function CollectionView(props: Props) {
     });
   }, [source, folder, folderIds, tag, query, sort]);
 
+  const rootMode = !showArchived && folder === null && !query.trim() && !tag;
   const showFolders = !showArchived && !query.trim() && !tag && (folder === null || childFolders.length > 0);
   const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
-  const visible =
-    showFolders && foldersHere.length > 0
+  const itemsByFolder = useMemo(() => {
+    const map = new Map<string | null, Bookmark[]>();
+    for (const item of filtered) {
+      const list = map.get(item.folderId) ?? [];
+      list.push(item);
+      map.set(item.folderId, list);
+    }
+    return map;
+  }, [filtered]);
+  const unfiledItems = useMemo(() => itemsByFolder.get(null) ?? [], [itemsByFolder]);
+  const foldersByParent = useMemo(() => {
+    const map = new Map<string | null, Folder[]>();
+    for (const item of folders) {
+      const list = map.get(item.parentId) ?? [];
+      list.push(item);
+      map.set(item.parentId, list);
+    }
+    return map;
+  }, [folders]);
+  const rootVisible = useMemo(() => {
+    const result: Bookmark[] = [];
+    if (unfiledExpanded) result.push(...unfiledItems);
+    function visit(parentId: string | null) {
+      for (const item of foldersByParent.get(parentId) ?? []) {
+        if (!expanded.has(item.id)) continue;
+        result.push(...(itemsByFolder.get(item.id) ?? []));
+        visit(item.id);
+      }
+    }
+    visit(null);
+    return result;
+  }, [foldersByParent, itemsByFolder, expanded, unfiledExpanded, unfiledItems]);
+  const visible = rootMode
+    ? view === "list"
+      ? rootVisible
+      : []
+    : showFolders && foldersHere.length > 0
       ? folder === null
         ? filtered
         : filtered.filter((item) => item.folderId === folder)
       : filtered;
+  const allSelected = visible.length > 0 && visible.every((item) => selected.has(item.id));
+  const folderOptions = useMemo(() => folderRowsInTreeOrder(folders), [folders]);
 
   const heading = showArchived
     ? "归档"
@@ -123,6 +167,11 @@ export function CollectionView(props: Props) {
       : folder
         ? path[path.length - 1]?.name ?? "收藏"
         : "全部收藏";
+  const headingCount =
+    rootMode && view === "grid"
+      ? foldersHere.length + (unfiledItems.length > 0 ? 1 : 0)
+      : filtered.length;
+  const headingUnit = rootMode && view === "grid" ? "个文件夹" : "条";
 
   function toggleSelect(id: string) {
     setSelected((prev) => {
@@ -141,12 +190,135 @@ export function CollectionView(props: Props) {
   }
 
   async function handleDelete(ids: string[]) {
-    const result = await deleteBookmarksAction(ids);
     setConfirmDelete(null);
     setSelected(new Set());
-    if (!result.ok) return toast.error(result.message);
-    toast.success(ids.length > 1 ? `已删除 ${ids.length} 条` : "已删除");
+    let deleted = 0;
+    for (let index = 0; index < ids.length; index += 500) {
+      const chunk = ids.slice(index, index + 500);
+      const result = await deleteBookmarksAction(chunk);
+      if (!result.ok) {
+        toast.error(
+          deleted > 0
+            ? `已删除 ${deleted} 条，后续删除失败：${result.message}`
+            : result.message,
+        );
+        router.refresh();
+        return;
+      }
+      deleted += chunk.length;
+    }
+    toast.success(deleted > 1 ? `已删除 ${deleted} 条` : "已删除");
     router.refresh();
+  }
+
+  async function handleMove(folderId: string | null) {
+    if (moving || selected.size === 0) return;
+    setMoving(true);
+    const ids = [...selected];
+    let moved = 0;
+    for (let index = 0; index < ids.length; index += 500) {
+      const result = await moveBookmarksAction(kind, ids.slice(index, index + 500), folderId);
+      if (!result.ok) {
+        setMoving(false);
+        toast.error(
+          moved > 0 ? `已移动 ${moved} 条，后续移动失败：${result.message}` : result.message,
+        );
+        setSelected(new Set());
+        router.refresh();
+        return;
+      }
+      moved += result.moved;
+    }
+    setMoving(false);
+    toast.success(
+      folderId
+        ? `已移动 ${moved} 条到「${folders.find((item) => item.id === folderId)?.name ?? "文件夹"}」`
+        : `已移动 ${moved} 条到未归档`,
+    );
+    setSelected(new Set());
+    router.refresh();
+  }
+
+  function toggleExpanded(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected(allSelected ? new Set() : new Set(visible.map((item) => item.id)));
+  }
+
+  function startSelecting() {
+    if (rootMode && view === "grid") {
+      setView("list");
+      setExpanded(new Set(folders.map((item) => item.id)));
+      setUnfiledExpanded(true);
+    }
+    setSelecting((prev) => !prev);
+    setSelected(new Set());
+  }
+
+  function renderTreeRows(parentId: string | null, depth: number): React.ReactNode {
+    return (foldersByParent.get(parentId) ?? []).map((item) => {
+      const kids = foldersByParent.get(item.id) ?? [];
+      const items = itemsByFolder.get(item.id) ?? [];
+      const open = expanded.has(item.id);
+      const canExpand = kids.length > 0 || items.length > 0;
+
+      return (
+        <div key={item.id}>
+          <div className="flex h-10 items-center gap-1 border-b border-border/70 pr-3 transition-colors hover:bg-subtle/35">
+            <button
+              type="button"
+              aria-label={open ? `收起 ${item.name}` : `展开 ${item.name}`}
+              disabled={!canExpand}
+              onClick={() => toggleExpanded(item.id)}
+              style={{ marginLeft: 8 + depth * 18 }}
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-[4px] text-muted transition-transform",
+                !canExpand && "invisible",
+                open && "rotate-90",
+              )}
+            >
+              <ChevronIcon size={10} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setFolder(item.id)}
+              className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
+            >
+              <FolderIcon size={14} className="shrink-0 text-muted" />
+              <span className="truncate text-[12.5px] font-medium">{item.name}</span>
+            </button>
+            <span className="shrink-0 font-mono text-[10.5px] text-muted/70">{item.count} 条</span>
+          </div>
+
+          {open && (
+            <>
+              {renderTreeRows(item.id, depth + 1)}
+              {items.map((bookmark) => (
+                <div key={bookmark.id} style={{ paddingLeft: (depth + 1) * 18 }}>
+                  <BookmarkRow
+                    item={bookmark}
+                    archivedView={showArchived}
+                    selecting={selecting}
+                    selected={selected.has(bookmark.id)}
+                    onToggleSelect={toggleSelect}
+                    onEdit={() => setDialog({ mode: "edit", item: bookmark })}
+                    onArchive={() => handleArchive(bookmark)}
+                    onDelete={() => setConfirmDelete({ ids: [bookmark.id], title: bookmark.title })}
+                  />
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      );
+    });
   }
 
   return (
@@ -285,7 +457,7 @@ export function CollectionView(props: Props) {
                 {heading}
               </h1>
               <p className="mt-1.5 font-mono text-[11px] text-muted">
-                {filtered.length} 条
+                {headingCount} {headingUnit}
                 {!showArchived && stats.thisWeek > 0 && ` · 本周新增 ${stats.thisWeek}`}
               </p>
             </div>
@@ -324,10 +496,7 @@ export function CollectionView(props: Props) {
               {(visible.length > 0 || filtered.length > 0) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelecting((prev) => !prev);
-                    setSelected(new Set());
-                  }}
+                  onClick={startSelecting}
                   className={cn(
                     "h-8 rounded-control border px-2.5 text-[12px] transition-colors",
                     selecting
@@ -341,13 +510,52 @@ export function CollectionView(props: Props) {
             </div>
           </div>
 
-          {selecting && selected.size > 0 && (
-            <div className="mt-4 flex items-center gap-2 rounded-control border border-border bg-surface px-3 py-2">
+          {selecting && (
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface px-3 py-2">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={toggleAll}
+                  className="size-3.5 accent-[var(--ink)]"
+                />
+                全选当前可见结果
+              </label>
               <span className="text-[12.5px]">已选 {selected.size} 条</span>
+              {selected.size > 0 && (
+                <select
+                  value=""
+                  disabled={moving}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!value) return;
+                    void handleMove(value === UNFILED ? null : value);
+                  }}
+                  aria-label="移动到文件夹"
+                  className="ml-auto h-7 rounded-[6px] border border-border bg-surface px-2 text-[11.5px] text-muted outline-none transition-colors hover:text-ink focus:border-ink/30 disabled:opacity-50"
+                >
+                  <option value="">{moving ? "移动中…" : "移动到…"}</option>
+                  <option value={UNFILED}>未归档</option>
+                  {folderOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {`${"　".repeat(option.depth)}${option.name}`}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
-                onClick={() => handleDelete([...selected])}
-                className="ml-auto flex h-7 items-center gap-1 rounded-[6px] bg-accent px-2.5 text-[12px] text-accent-ink"
+                disabled={selected.size === 0}
+                onClick={() =>
+                  setConfirmDelete({
+                    ids: [...selected],
+                    title: `${selected.size} 条收藏`,
+                  })
+                }
+                className={cn(
+                  "flex h-7 items-center gap-1 rounded-[6px] bg-accent px-2.5 text-[12px] text-accent-ink",
+                  selected.size === 0 && "opacity-40",
+                )}
               >
                 <TrashIcon size={11} />
                 删除
@@ -355,7 +563,110 @@ export function CollectionView(props: Props) {
             </div>
           )}
 
-          {showFolders && foldersHere.length > 0 && (
+          {rootMode ? (
+            view === "grid" ? (
+              <>
+              <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                {foldersHere.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setFolder(item.id)}
+                    className="group flex items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-card"
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-subtle text-muted transition-colors group-hover:text-ink">
+                      <FolderGlyph />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium">{item.name}</span>
+                      <span className="font-mono text-[10.5px] text-muted">{item.count} 条</span>
+                    </span>
+                  </button>
+                ))}
+                {unfiledItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFolder(UNFILED)}
+                    className="group flex items-center gap-2.5 rounded-card border border-dashed border-border px-3 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-card"
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-subtle text-muted transition-colors group-hover:text-ink">
+                      <InboxIcon size={14} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium">未归档</span>
+                      <span className="font-mono text-[10.5px] text-muted">
+                        {unfiledItems.length} 条
+                      </span>
+                    </span>
+                  </button>
+                )}
+              </div>
+              {foldersHere.length === 0 && unfiledItems.length === 0 && (
+                <Empty
+                  archived={false}
+                  filtered={false}
+                  onCreate={() => setDialog({ mode: "create" })}
+                />
+              )}
+              </>
+            ) : (
+              <div className="mt-6 overflow-hidden rounded-card border border-border bg-surface">
+                {renderTreeRows(null, 0)}
+                {unfiledItems.length > 0 && (
+                  <div>
+                    <div className="flex h-10 items-center gap-1 border-t border-border pr-3 transition-colors hover:bg-subtle/35">
+                      <button
+                        type="button"
+                        aria-label={unfiledExpanded ? "收起 未归档" : "展开 未归档"}
+                        onClick={() => setUnfiledExpanded((value) => !value)}
+                        className={cn(
+                          "ml-2 grid size-5 shrink-0 place-items-center rounded-[4px] text-muted transition-transform",
+                          unfiledExpanded && "rotate-90",
+                        )}
+                      >
+                        <ChevronIcon size={10} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFolder(UNFILED)}
+                        className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
+                      >
+                        <InboxIcon size={13} className="shrink-0 text-muted" />
+                        <span className="text-[12.5px] text-muted">未归档</span>
+                      </button>
+                      <span className="shrink-0 font-mono text-[10.5px] text-muted/70">
+                        {unfiledItems.length} 条
+                      </span>
+                    </div>
+                    {unfiledExpanded &&
+                      unfiledItems.map((bookmark) => (
+                        <div key={bookmark.id} style={{ paddingLeft: 18 }}>
+                          <BookmarkRow
+                            item={bookmark}
+                            archivedView={showArchived}
+                            selecting={selecting}
+                            selected={selected.has(bookmark.id)}
+                            onToggleSelect={toggleSelect}
+                            onEdit={() => setDialog({ mode: "edit", item: bookmark })}
+                            onArchive={() => handleArchive(bookmark)}
+                            onDelete={() =>
+                              setConfirmDelete({ ids: [bookmark.id], title: bookmark.title })
+                            }
+                          />
+                        </div>
+                      ))}
+                  </div>
+                )}
+                {foldersHere.length === 0 && unfiledItems.length === 0 && (
+                  <p className="px-3 py-6 text-center text-[12px] text-muted">
+                    还没有文件夹，可在左侧新建。
+                  </p>
+                )}
+              </div>
+            )
+          ) : (
+            <>
+              {showFolders && foldersHere.length > 0 && (
             <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {foldersHere.map((item) => (
                 <button
@@ -374,46 +685,48 @@ export function CollectionView(props: Props) {
                 </button>
               ))}
             </div>
-          )}
+              )}
 
-          {filtered.length === 0 ? (
-            <Empty
-              archived={showArchived}
-              filtered={Boolean(query || tag || folder)}
-              onCreate={() => setDialog({ mode: "create" })}
-            />
-          ) : view === "grid" ? (
-            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {visible.map((item) => (
-                <BookmarkCard
-                  key={item.id}
-                  item={item}
-                  archivedView={showArchived}
-                  selecting={selecting}
-                  selected={selected.has(item.id)}
-                  onToggleSelect={toggleSelect}
-                  onEdit={() => setDialog({ mode: "edit", item })}
-                  onArchive={() => handleArchive(item)}
-                  onDelete={() => setConfirmDelete(item)}
+              {filtered.length === 0 ? (
+                <Empty
+                  archived={showArchived}
+                  filtered={Boolean(query || tag || folder)}
+                  onCreate={() => setDialog({ mode: "create" })}
                 />
-              ))}
-            </div>
-          ) : (
-            <div className="mt-6 overflow-hidden rounded-card border border-border bg-surface">
-              {visible.map((item) => (
-                <BookmarkRow
-                  key={item.id}
-                  item={item}
-                  archivedView={showArchived}
-                  selecting={selecting}
-                  selected={selected.has(item.id)}
-                  onToggleSelect={toggleSelect}
-                  onEdit={() => setDialog({ mode: "edit", item })}
-                  onArchive={() => handleArchive(item)}
-                  onDelete={() => setConfirmDelete(item)}
-                />
-              ))}
-            </div>
+              ) : view === "grid" ? (
+                <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {visible.map((item) => (
+                    <BookmarkCard
+                      key={item.id}
+                      item={item}
+                      archivedView={showArchived}
+                      selecting={selecting}
+                      selected={selected.has(item.id)}
+                      onToggleSelect={toggleSelect}
+                      onEdit={() => setDialog({ mode: "edit", item })}
+                      onArchive={() => handleArchive(item)}
+                      onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-6 overflow-hidden rounded-card border border-border bg-surface">
+                  {visible.map((item) => (
+                    <BookmarkRow
+                      key={item.id}
+                      item={item}
+                      archivedView={showArchived}
+                      selecting={selecting}
+                      selected={selected.has(item.id)}
+                      onToggleSelect={toggleSelect}
+                      onEdit={() => setDialog({ mode: "edit", item })}
+                      onArchive={() => handleArchive(item)}
+                      onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       </main>
@@ -432,10 +745,14 @@ export function CollectionView(props: Props) {
 
       {confirmDelete && (
         <Confirm
-          title="删除收藏"
-          message={`「${confirmDelete.title}」将被永久删除，无法恢复。`}
+          title={confirmDelete.ids.length > 1 ? "批量删除收藏" : "删除收藏"}
+          message={
+            confirmDelete.ids.length > 1
+              ? `将永久删除 ${confirmDelete.ids.length} 条收藏，无法恢复。`
+              : `「${confirmDelete.title}」将被永久删除，无法恢复。`
+          }
           onCancel={() => setConfirmDelete(null)}
-          onConfirm={() => handleDelete([confirmDelete.id])}
+          onConfirm={() => handleDelete(confirmDelete.ids)}
         />
       )}
     </div>

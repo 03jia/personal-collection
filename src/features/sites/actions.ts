@@ -9,14 +9,17 @@ import {
   deleteBookmarks,
   deleteFolder,
   findBookmarkByUrl,
+  findExistingUrls,
   folderBelongsTo,
   importBookmarks,
+  moveBookmarks,
   renameFolder,
   setArchived,
   updateBookmark,
 } from "@/server/db/bookmarks";
 import { normalizeUrl, toHttpUrl } from "@/lib/validation";
 import type { CollectionKind } from "@/lib/kinds";
+import { listLocalBookmarkSources, readLocalBookmarks } from "./local-bookmarks";
 import { fetchSitePreview, PreviewError } from "./preview";
 
 export type ActionResult<T = undefined> =
@@ -168,6 +171,28 @@ export async function deleteBookmarksAction(ids: string[]): Promise<ActionResult
   });
 }
 
+export async function moveBookmarksAction(
+  kind: CollectionKind,
+  ids: string[],
+  folderId: string | null,
+): Promise<ActionResult<{ moved: number }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    if (kind !== "site" && kind !== "skill") {
+      return { ok: false as const, message: "收藏类型不正确" };
+    }
+    const parsed = z.array(z.string().uuid()).min(1).max(500).safeParse(ids);
+    if (!parsed.success) return { ok: false as const, message: "请选择要移动的条目" };
+    if (folderId && !(await folderBelongsTo(user.id, kind, folderId))) {
+      return { ok: false as const, message: "文件夹不存在" };
+    }
+
+    const moved = await moveBookmarks(user.id, kind, parsed.data, folderId);
+    revalidateCollection();
+    return { ok: true as const, moved };
+  });
+}
+
 export async function createFolderAction(
   kind: CollectionKind,
   rawName: string,
@@ -215,6 +240,10 @@ const importEntrySchema = z.object({
   folderPath: z.array(z.string().trim().min(1).max(24)).max(8),
   title: z.string().trim().min(1).max(200),
   url: z.string().min(1),
+  summary: z.string().trim().max(500).nullable().optional(),
+  siteName: z.string().trim().max(80).nullable().optional(),
+  faviconUrl: z.string().url().nullable().optional(),
+  coverUrl: z.string().url().nullable().optional(),
 });
 
 export async function importBookmarksAction(
@@ -225,7 +254,15 @@ export async function importBookmarksAction(
     const parsed = z.array(importEntrySchema).min(1).max(200).safeParse(rawEntries);
     if (!parsed.success) return { ok: false as const, message: "导入内容不完整" };
 
-    const entries: { folderPath: string[]; title: string; url: string }[] = [];
+    const entries: {
+      folderPath: string[];
+      title: string;
+      url: string;
+      summary?: string | null;
+      siteName?: string | null;
+      faviconUrl?: string | null;
+      coverUrl?: string | null;
+    }[] = [];
     for (const entry of parsed.data) {
       const normalized = normalizeUrl(entry.url);
       if (!normalized) continue;
@@ -233,6 +270,10 @@ export async function importBookmarksAction(
         folderPath: entry.folderPath.map((name) => name.trim().slice(0, 24) || "未命名文件夹"),
         title: entry.title.trim().slice(0, 200) || new URL(normalized).hostname,
         url: normalized,
+        summary: entry.summary ?? null,
+        siteName: entry.siteName ?? null,
+        faviconUrl: entry.faviconUrl ?? null,
+        coverUrl: entry.coverUrl ?? null,
       });
     }
     if (entries.length === 0) return { ok: false as const, message: "没有有效的链接" };
@@ -240,6 +281,122 @@ export async function importBookmarksAction(
     const result = await importBookmarks({ userId: user.id, kind: "site", entries });
     if (result.created > 0 || result.foldersCreated > 0) revalidateCollection();
     return { ok: true as const, ...result };
+  });
+}
+
+export async function checkExistingUrlsAction(
+  rawUrls: string[],
+): Promise<ActionResult<{ existing: string[] }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = z.array(z.string()).max(5000).safeParse(rawUrls);
+    if (!parsed.success) return { ok: false as const, message: "链接列表不正确" };
+
+    const urls = parsed.data
+      .map((url) => normalizeUrl(url))
+      .filter((url): url is string => Boolean(url));
+    const existing = await findExistingUrls(user.id, "site", urls);
+    return { ok: true as const, existing };
+  });
+}
+
+const META_BATCH_SIZE = 25;
+const META_CONCURRENCY = 4;
+const META_DEADLINE_MS = 8000;
+
+export type ImportMetaResult = {
+  url: string;
+  title: string;
+  summary: string | null;
+  siteName: string | null;
+  faviconUrl: string | null;
+  coverUrl: string | null;
+  failed: boolean;
+};
+
+export async function fetchImportMetaAction(
+  rawEntries: { url: string; title: string }[],
+): Promise<ActionResult<{ results: ImportMetaResult[] }>> {
+  return guard(async () => {
+    await requireUser();
+    const parsed = z
+      .array(z.object({ url: z.string().min(1), title: z.string().max(200).default("") }))
+      .min(1)
+      .max(META_BATCH_SIZE)
+      .safeParse(rawEntries);
+    if (!parsed.success) return { ok: false as const, message: "链接列表不正确" };
+
+    const entries = parsed.data;
+    const results: ImportMetaResult[] = new Array(entries.length);
+    const deadline = Date.now() + META_DEADLINE_MS;
+    let cursor = 0;
+
+    async function worker() {
+      while (cursor < entries.length) {
+        const index = cursor++;
+        const entry = entries[index];
+        const fallback = entry.title.trim();
+        try {
+          const preview = await fetchSitePreview(entry.url, { deadline });
+          results[index] = {
+            url: entry.url,
+            title: preview.title || fallback,
+            summary: preview.summary,
+            siteName: preview.siteName,
+            faviconUrl: preview.faviconUrl,
+            coverUrl: preview.coverUrl,
+            failed: false,
+          };
+        } catch {
+          results[index] = {
+            url: entry.url,
+            title: fallback,
+            summary: null,
+            siteName: null,
+            faviconUrl: null,
+            coverUrl: null,
+            failed: true,
+          };
+        }
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: Math.min(META_CONCURRENCY, entries.length) }, () => worker()),
+    );
+    return { ok: true as const, results };
+  });
+}
+
+export async function listLocalBookmarkSourcesAction(): Promise<
+  ActionResult<{ sources: { id: string; browser: string; profile: string }[] }>
+> {
+  return guard(async () => {
+    await requireUser();
+    return { ok: true as const, sources: listLocalBookmarkSources() };
+  });
+}
+
+export async function readLocalBookmarksAction(
+  id: string,
+): Promise<ActionResult<{ name: string; text: string }>> {
+  return guard(async () => {
+    await requireUser();
+    const parsed = z.string().min(1).max(200).safeParse(id);
+    if (!parsed.success) return { ok: false as const, message: "书签来源不正确" };
+
+    try {
+      const text = readLocalBookmarks(parsed.data);
+      return { ok: true as const, name: `${parsed.data.replace("|", " · ")} · Bookmarks`, text };
+    } catch (error) {
+      return {
+        ok: false as const,
+        message:
+          error instanceof Error
+            ? error.message
+            : "读取本机书签失败，请改用导出的 HTML 文件",
+      };
+    }
   });
 }
 

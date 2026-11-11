@@ -21,10 +21,19 @@ import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { collectionKindMeta, parseSkillMeta } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
-import { deleteBookmarksAction, setArchivedAction } from "@/features/sites/actions";
+import {
+  deleteBookmarksAction,
+  moveBookmarksAction,
+  setArchivedAction,
+} from "@/features/sites/actions";
 import { CollectionSidebar } from "@/features/sites/components/collection-sidebar";
 import { Confirm } from "@/features/sites/components/collection-view";
-import { UNFILED, collectSubtreeIds, folderPathOf } from "@/features/sites/components/folder-rail";
+import {
+  UNFILED,
+  collectSubtreeIds,
+  folderPathOf,
+  folderRowsInTreeOrder,
+} from "@/features/sites/components/folder-rail";
 import {
   loadSkillDetailAction,
   refreshSkillAction,
@@ -106,6 +115,7 @@ export function SkillsView(props: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; title: string } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
 
   const source = showArchived ? archived : bookmarks;
   const folderIds = useMemo(
@@ -192,6 +202,8 @@ export function SkillsView(props: Props) {
   const showFolders = !showArchived && !query.trim() && !tag && childFolders.length > 0;
   const visible =
     showFolders && folder ? filtered.filter((item) => item.folderId === folder) : filtered;
+  const allSelected = visible.length > 0 && visible.every((item) => selected.has(item.id));
+  const folderOptions = useMemo(() => folderRowsInTreeOrder(folders), [folders]);
 
   const heading = showArchived
     ? "归档"
@@ -319,15 +331,25 @@ export function SkillsView(props: Props) {
   }
 
   async function handleDelete(ids: string[]) {
-    const result = await deleteBookmarksAction(ids);
     setConfirmDelete(null);
     setSelected(new Set());
     setSelecting(false);
-    if (!result.ok) {
-      toast.error(result.message);
-      return;
+    let deleted = 0;
+    for (let index = 0; index < ids.length; index += 500) {
+      const chunk = ids.slice(index, index + 500);
+      const result = await deleteBookmarksAction(chunk);
+      if (!result.ok) {
+        toast.error(
+          deleted > 0
+            ? `已删除 ${deleted} 条，后续删除失败：${result.message}`
+            : result.message,
+        );
+        router.refresh();
+        return;
+      }
+      deleted += chunk.length;
     }
-    toast.success(ids.length > 1 ? `已删除 ${ids.length} 条` : "已删除");
+    toast.success(deleted > 1 ? `已删除 ${deleted} 条` : "已删除");
     router.refresh();
   }
 
@@ -338,6 +360,34 @@ export function SkillsView(props: Props) {
       else next.add(id);
       return next;
     });
+  }
+
+  async function handleMove(folderId: string | null) {
+    if (moving || selected.size === 0) return;
+    setMoving(true);
+    const ids = [...selected];
+    let moved = 0;
+    for (let index = 0; index < ids.length; index += 500) {
+      const result = await moveBookmarksAction("skill", ids.slice(index, index + 500), folderId);
+      if (!result.ok) {
+        setMoving(false);
+        toast.error(
+          moved > 0 ? `已移动 ${moved} 条，后续移动失败：${result.message}` : result.message,
+        );
+        setSelected(new Set());
+        router.refresh();
+        return;
+      }
+      moved += result.moved;
+    }
+    setMoving(false);
+    toast.success(
+      folderId
+        ? `已移动 ${moved} 条到「${folders.find((item) => item.id === folderId)?.name ?? "文件夹"}」`
+        : `已移动 ${moved} 条到未归档`,
+    );
+    setSelected(new Set());
+    router.refresh();
   }
 
   function openDiscover() {
@@ -608,18 +658,56 @@ export function SkillsView(props: Props) {
                 </div>
               )}
 
-              {selecting && selected.size > 0 && (
-                <div className="mt-3 flex items-center gap-2 rounded-control border border-border bg-surface px-3 py-2">
+              {selecting && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface px-3 py-2">
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-muted">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={() =>
+                        setSelected(
+                          allSelected ? new Set() : new Set(visible.map((item) => item.id)),
+                        )
+                      }
+                      className="size-3.5 accent-[var(--ink)]"
+                    />
+                    全选当前结果
+                  </label>
                   <span className="text-[12.5px]">已选 {selected.size} 条</span>
+                  {selected.size > 0 && (
+                    <select
+                      value=""
+                      disabled={moving}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (!value) return;
+                        void handleMove(value === UNFILED ? null : value);
+                      }}
+                      aria-label="移动到文件夹"
+                      className="ml-auto h-7 rounded-[6px] border border-border bg-surface px-2 text-[11.5px] text-muted outline-none transition-colors hover:text-ink focus:border-ink/30 disabled:opacity-50"
+                    >
+                      <option value="">{moving ? "移动中…" : "移动到…"}</option>
+                      <option value={UNFILED}>未归档</option>
+                      {folderOptions.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {`${"　".repeat(option.depth)}${option.name}`}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
+                    disabled={selected.size === 0}
                     onClick={() =>
                       setConfirmDelete({
                         ids: [...selected],
                         title: `${selected.size} 个 Skills`,
                       })
                     }
-                    className="ml-auto flex h-7 items-center gap-1 rounded-[6px] bg-accent px-2.5 text-[12px] text-accent-ink"
+                    className={cn(
+                      "flex h-7 items-center gap-1 rounded-[6px] bg-accent px-2.5 text-[12px] text-accent-ink",
+                      selected.size === 0 && "opacity-40",
+                    )}
                   >
                     <TrashIcon size={11} />
                     删除
