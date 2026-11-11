@@ -69,6 +69,9 @@ src/features/sites
   preview.ts              # 元信息抓取与 SSRF 防护
   components/
     collection-view.tsx   # 网站收藏页容器与筛选状态
+    collection-shell.tsx  # 侧栏、移动端菜单与顶栏
+    collection-parts.tsx  # 页头、文件夹卡片、选择栏与空状态
+    use-collection.ts     # 文件夹导航、选择与批量操作 Hook
     collection-sidebar.tsx
     folder-rail.tsx
     bookmark-card.tsx
@@ -99,6 +102,7 @@ src/lib
 
 src/components
   icons.tsx               # 共享 SVG 图标
+  confirm.tsx             # 通用删除确认框
 ```
 
 依赖方向：

@@ -118,7 +118,7 @@ src/features/skills             # Skills 搜索/抓取、Server Actions 与页�
 src/server/auth                 # scrypt 密码哈希、Session
 src/server/db                   # Drizzle schema、连接池、数据访问
 src/lib                         # 分类定义、URL 归一化、私有地址判断、格式化工具
-src/components                  # 共享图标
+src/components                  # 共享图标与确认框
 scripts                         # 迁移、用户管理脚本
 drizzle                         # SQL 迁移与 Drizzle 元数据
 docs                            # 产品、架构、数据库、接口、设计文档

@@ -4,11 +4,11 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronIcon, FolderIcon, PenIcon, PlusIcon, TrashIcon } from "@/components/icons";
+import { Confirm } from "@/components/confirm";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
 import { createFolderAction, deleteFolderAction, renameFolderAction } from "../actions";
-import { Confirm } from "./collection-view";
 import { FolderDialog } from "./folder-dialog";
 
 export const UNFILED = "__unfiled";

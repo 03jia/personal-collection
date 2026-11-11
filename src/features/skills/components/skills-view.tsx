@@ -6,34 +6,29 @@ import { toast } from "sonner";
 import {
   ArchiveIcon,
   ArrowUpRightIcon,
-  ChevronIcon,
   CopyIcon,
-  FolderIcon,
   InboxIcon,
-  MenuIcon,
   RefreshIcon,
   SearchIcon,
   SparklesIcon,
-  TrashIcon,
 } from "@/components/icons";
-import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { parseSkillMeta } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
+import { Confirm } from "@/components/confirm";
 import {
-  deleteBookmarksAction,
-  moveBookmarksAction,
-  setArchivedAction,
-} from "@/features/sites/actions";
-import { CollectionSidebar } from "@/features/sites/components/collection-sidebar";
-import { Confirm } from "@/features/sites/components/collection-view";
-import { FolderPicker } from "@/features/sites/components/folder-picker";
+  CollectionMasthead,
+  EmptyState,
+  FolderBand,
+  SelectionBar,
+} from "@/features/sites/components/collection-parts";
+import { CollectionShell } from "@/features/sites/components/collection-shell";
+import { UNFILED } from "@/features/sites/components/folder-rail";
 import {
-  UNFILED,
-  collectSubtreeIds,
-  folderPathOf,
-} from "@/features/sites/components/folder-rail";
+  useBookmarkSelection,
+  useFolderNavigation,
+} from "@/features/sites/components/use-collection";
 import {
   loadSkillDetailAction,
   refreshSkillAction,
@@ -99,7 +94,6 @@ export function SkillsView(props: Props) {
 
   const [tab, setTab] = useState<TabKey>(bookmarks.length > 0 ? "library" : "discover");
   const [query, setQuery] = useState("");
-  const [folder, setFolder] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("updated");
   const [showArchived, setShowArchived] = useState(false);
@@ -108,39 +102,39 @@ export function SkillsView(props: Props) {
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
-  const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; title: string } | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [moving, setMoving] = useState(false);
+
+  const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
+  const {
+    selecting,
+    setSelecting,
+    selected,
+    setSelected,
+    confirmDelete,
+    setConfirmDelete,
+    moving,
+    toggleSelect,
+    toggleAll,
+    toggleSelecting,
+    handleArchive,
+    handleDelete,
+    handleMove,
+  } = useBookmarkSelection({
+    kind: "skill",
+    showArchived,
+    folders,
+    clearSelectingOnDelete: true,
+  });
 
   const source = showArchived ? archived : bookmarks;
-  const folderIds = useMemo(
-    () => (folder && folder !== UNFILED ? collectSubtreeIds(folders, folder) : null),
-    [folder, folders],
-  );
-  const path = useMemo(
-    () => (folder && folder !== UNFILED ? folderPathOf(folders, folder) : []),
-    [folder, folders],
-  );
-  const childFolders = useMemo(
-    () => (folder && folder !== UNFILED ? folders.filter((item) => item.parentId === folder) : []),
-    [folder, folders],
-  );
   const savedIds = useMemo(
     () => new Set(bookmarks.map(externalKey).filter((key): key is string => Boolean(key))),
     [bookmarks],
   );
 
   useEffect(() => {
-    if (folder && folder !== UNFILED && !folders.some((item) => item.id === folder)) setFolder(null);
-  }, [folder, folders]);
-
-  useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, showArchived, query, tag, tab]);
+  }, [folder, showArchived, query, tag, tab, setSelected, setSelecting]);
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -306,16 +300,6 @@ export function SkillsView(props: Props) {
     router.refresh();
   }
 
-  async function handleArchive(item: Bookmark) {
-    const result = await setArchivedAction(item.id, !showArchived);
-    if (!result.ok) {
-      toast.error(result.message);
-      return;
-    }
-    toast.success(showArchived ? "已恢复" : "已归档");
-    router.refresh();
-  }
-
   async function handleRefreshAll() {
     if (batchRefreshing || filtered.length === 0) return;
     setBatchRefreshing(true);
@@ -337,215 +321,93 @@ export function SkillsView(props: Props) {
     router.refresh();
   }
 
-  async function handleDelete(ids: string[]) {
-    setConfirmDelete(null);
-    setSelected(new Set());
-    setSelecting(false);
-    let deleted = 0;
-    for (let index = 0; index < ids.length; index += 500) {
-      const chunk = ids.slice(index, index + 500);
-      const result = await deleteBookmarksAction(chunk);
-      if (!result.ok) {
-        toast.error(
-          deleted > 0
-            ? `已删除 ${deleted} 条，后续删除失败：${result.message}`
-            : result.message,
-        );
-        router.refresh();
-        return;
-      }
-      deleted += chunk.length;
-    }
-    toast.success(deleted > 1 ? `已删除 ${deleted} 条` : "已删除");
-    router.refresh();
-  }
-
-  function toggleSelect(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  async function handleMove(folderId: string | null) {
-    if (moving || selected.size === 0) return;
-    setMoving(true);
-    const ids = [...selected];
-    let moved = 0;
-    for (let index = 0; index < ids.length; index += 500) {
-      const result = await moveBookmarksAction("skill", ids.slice(index, index + 500), folderId);
-      if (!result.ok) {
-        setMoving(false);
-        toast.error(
-          moved > 0 ? `已移动 ${moved} 条，后续移动失败：${result.message}` : result.message,
-        );
-        setSelected(new Set());
-        router.refresh();
-        return;
-      }
-      moved += result.moved;
-    }
-    setMoving(false);
-    toast.success(
-      folderId
-        ? `已移动 ${moved} 条到「${folders.find((item) => item.id === folderId)?.name ?? "文件夹"}」`
-        : `已移动 ${moved} 条到未归档`,
-    );
-    setSelected(new Set());
-    router.refresh();
-  }
-
   function openDiscover() {
     setTab("discover");
-    setMenuOpen(false);
-  }
-
-  function renderSidebar(collapsed?: boolean) {
-    return (
-      <CollectionSidebar
-        kind="skill"
-        email={email}
-        folders={folders}
-        tags={tags}
-        folder={folder}
-        showArchived={showArchived}
-        tag={tag}
-        stats={stats}
-        unfiledCount={unfiledCount}
-        archivedCount={archivedCount}
-        actionLabel="搜索 Skills"
-        onCreate={openDiscover}
-        onFolder={(id) => {
-          setFolder(id);
-          setShowArchived(false);
-          setTab("library");
-        }}
-        onArchived={() => {
-          setShowArchived(true);
-          setFolder(null);
-          setTab("library");
-        }}
-        onTag={setTag}
-        onNavigate={() => setMenuOpen(false)}
-        collapsed={collapsed}
-        onToggleCollapsed={
-          collapsed === undefined ? undefined : () => setSidebarCollapsed((current) => !current)
-        }
-      />
-    );
   }
 
   return (
-    <div className="app-bg flex min-h-screen" data-sidebar={sidebarCollapsed ? "collapsed" : "open"}>
-      <aside
-        className={cn(
-          "app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex",
-          sidebarCollapsed && "is-collapsed",
-        )}
-      >
-        {renderSidebar(sidebarCollapsed)}
-      </aside>
+    <CollectionShell
+      sidebar={{
+        kind: "skill",
+        email,
+        folders,
+        tags,
+        folder,
+        showArchived,
+        tag,
+        stats,
+        unfiledCount,
+        archivedCount,
+        actionLabel: "搜索 Skills",
+        onCreate: openDiscover,
+        onFolder: (id) => {
+          setFolder(id);
+          setShowArchived(false);
+          setTab("library");
+        },
+        onArchived: () => {
+          setShowArchived(true);
+          setFolder(null);
+          setTab("library");
+        },
+        onTag: setTag,
+      }}
+      path={path}
+      showArchived={showArchived}
+      onRoot={goToRoot}
+      onPathFolder={setFolder}
+      actions={
+        <button
+          type="button"
+          onClick={openDiscover}
+          className="btn btn-primary btn-sm sm:h-10 sm:px-4 sm:text-[13.5px]"
+        >
+          <SparklesIcon size={14} />
+          搜索 Skills
+        </button>
+      }
+      overlay={
+        <>
+          {drawer && (
+            <SkillDrawer
+              detail={drawer.detail}
+              folders={folders}
+              suggestions={tags.map((item) => item.name)}
+              existing={drawer.existing}
+              onClose={() => setDrawer(null)}
+              onSaved={() => setTab("library")}
+            />
+          )}
 
-      {menuOpen && (
-        <div className="fade-in fixed inset-0 z-50 md:hidden">
-          <button
-            type="button"
-            aria-label="关闭菜单"
-            onClick={() => setMenuOpen(false)}
-            className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
-          />
-          <div className="menu-in absolute inset-y-0 left-0 flex w-[min(20rem,88vw)] flex-col border-r border-border bg-surface px-5 py-6 shadow-float">
-            {renderSidebar()}
-          </div>
-        </div>
-      )}
-
-      <main className="min-w-0 flex-1">
-        <Topbar>
-          <div className="topbar-inner">
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="打开菜单"
-              className="icon-button -ml-1.5 md:hidden"
-            >
-              <MenuIcon size={18} />
-            </button>
-
-            <div className="breadcrumb">
-              <button
-                type="button"
-                onClick={goToRoot}
-                className="shrink-0"
-              >
-                全部收藏
-              </button>
-              {path.map((item) => (
-                <span key={item.id} className="flex min-w-0 items-center gap-1.5">
-                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                  <button
-                    type="button"
-                    onClick={() => setFolder(item.id)}
-                    className="max-w-[10rem] truncate"
-                  >
-                    {item.name}
-                  </button>
-                </span>
-              ))}
-              {showArchived && (
-                <span className="flex items-center gap-1.5">
-                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                  归档
-                </span>
-              )}
-            </div>
-
-            <div className="ml-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openDiscover}
-                className="btn btn-primary btn-sm sm:h-10 sm:px-4 sm:text-[13.5px]"
-              >
-                <SparklesIcon size={14} />
-                搜索 Skills
-              </button>
-            </div>
-          </div>
-        </Topbar>
-
-        <div className="page-content">
-          <section className="masthead">
-            <div>
-              <p className="section-label">
-                {tab === "discover" ? "Discover" : showArchived ? "Archive" : "Skills"}
-              </p>
-              <h1 className="page-title mt-3">{tab === "discover" ? "发现 Skills" : heading}</h1>
-              <p className="page-description">
-                {tab === "discover"
-                  ? "搜索 skills.sh，把安装命令、仓库和 SKILL.md 快照收进自己的库。"
-                  : showArchived
-                    ? "归档的 Skills 会保留在这里，随时可以恢复。"
-                    : "按文件夹、标签和更新时间整理你的技能库。"}
-              </p>
-            </div>
-
-            <div className="stat-block">
-              <span className="stat-number">
-                {tab === "discover" ? "100" : filtered.length}
-              </span>
-              <span className="stat-unit">
-                {tab === "discover" ? "条上限" : "条"}
-                {tab === "library" && !showArchived && stats.thisWeek > 0 && (
-                  <>
-                    <br />
-                    本周 +{stats.thisWeek}
-                  </>
-                )}
-              </span>
-            </div>
-          </section>
+          {confirmDelete && (
+            <Confirm
+              title="删除 Skills"
+              message={`「${confirmDelete.title}」将从收藏中永久删除，无法恢复。`}
+              onCancel={() => setConfirmDelete(null)}
+              onConfirm={() => handleDelete(confirmDelete.ids)}
+            />
+          )}
+        </>
+      }
+    >
+      <CollectionMasthead
+        label={tab === "discover" ? "Discover" : showArchived ? "Archive" : "Skills"}
+        title={tab === "discover" ? "发现 Skills" : heading}
+        description={
+          tab === "discover"
+            ? "搜索 skills.sh，把安装命令、仓库和 SKILL.md 快照收进自己的库。"
+            : showArchived
+              ? "归档的 Skills 会保留在这里，随时可以恢复。"
+              : "按文件夹、标签和更新时间整理你的技能库。"
+        }
+        count={tab === "discover" ? "100" : filtered.length}
+        unit={tab === "discover" ? "条上限" : "条"}
+        note={
+          tab === "library" && !showArchived && stats.thisWeek > 0
+            ? `本周 +${stats.thisWeek}`
+            : null
+        }
+      />
 
           <div className="skill-switcher">
             <div role="tablist" aria-label="Skills 视图" className="skill-tabs">
@@ -635,10 +497,7 @@ export function SkillsView(props: Props) {
                   {filtered.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelecting((prev) => !prev);
-                        setSelected(new Set());
-                      }}
+                      onClick={toggleSelecting}
                       className={cn(
                         "btn btn-sm command-spacer",
                         selecting ? "btn-primary" : "btn-secondary",
@@ -683,114 +542,59 @@ export function SkillsView(props: Props) {
               )}
 
               {selecting && (
-                <div className="selection-bar fade-in">
-                  <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={() =>
-                        setSelected(
-                          allSelected ? new Set() : new Set(visible.map((item) => item.id)),
-                        )
-                      }
-                      className="size-4 accent-[var(--ink)]"
-                    />
-                    全选当前结果
-                  </label>
-                  <span className="font-mono text-[12px] tabular-nums text-muted">
-                    已选 {selected.size} 条
-                  </span>
-                  {selected.size > 0 && (
-                    <div className="ml-auto w-[12rem]">
-                      <FolderPicker
-                        folders={folders}
-                        onChange={(id) => void handleMove(id)}
-                        disabled={moving}
-                        placeholder={moving ? "移动中…" : "移动到…"}
-                        ariaLabel="移动到文件夹"
-                        triggerClassName="h-7 text-[11.5px]"
-                      />
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    disabled={selected.size === 0}
-                    onClick={() =>
-                      setConfirmDelete({
-                        ids: [...selected],
-                        title: `${selected.size} 个 Skills`,
-                      })
-                    }
-                    className={cn("btn btn-sm btn-danger", selected.size === 0 && "opacity-40")}
-                  >
-                    <TrashIcon size={13} />
-                    删除
-                  </button>
-                </div>
+                <SelectionBar
+                  selected={selected}
+                  allSelected={allSelected}
+                  onToggleAll={() => toggleAll(visible)}
+                  folders={folders}
+                  moving={moving}
+                  onMove={(id) => void handleMove(id)}
+                  onDelete={() =>
+                    setConfirmDelete({
+                      ids: [...selected],
+                      title: `${selected.size} 个 Skills`,
+                    })
+                  }
+                  selectAllLabel="全选当前结果"
+                />
               )}
 
               {!showArchived && !query.trim() && !tag && childFolders.length > 0 && (
-                <div className="folder-band">
-                  <div className="folder-band-head">
-                    <h2 className="section-label">子文件夹</h2>
-                    <span className="folder-band-count">{childFolders.length}</span>
-                  </div>
-                  <div className="folder-grid stagger">
-                    {childFolders.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setFolder(item.id)}
-                        className="folder-tile group"
-                      >
-                        <span className="folder-plate">
-                          <FolderIcon size={17} />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="folder-name">{item.name}</span>
-                          <span className="folder-meta mt-1">
-                            <span className="folder-count">{item.count} 条</span>
-                          </span>
-                        </span>
-                        <span className="folder-arrow">
-                          <ChevronIcon size={13} />
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <FolderBand
+                  title="子文件夹"
+                  folders={childFolders}
+                  onSelect={setFolder}
+                />
               )}
 
               {visible.length === 0 && !showFolders ? (
-                <div className="empty-state enter enter-2 mt-8">
-                  <span className="empty-plate">
-                    <SparklesIcon size={22} />
-                  </span>
-                  <p className="mt-5 text-[17px] font-medium tracking-[-0.01em]">
-                    {showArchived
+                <EmptyState
+                  className="mt-8"
+                  icon={<SparklesIcon size={22} />}
+                  title={
+                    showArchived
                       ? "归档是空的"
                       : source.length === 0
                         ? "我的 Skills 还是空的"
-                        : "没有匹配的 Skills"}
-                  </p>
-                  <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
-                    {showArchived
+                        : "没有匹配的 Skills"
+                  }
+                  description={
+                    showArchived
                       ? "归档的 Skills 会保留在这里，随时可以恢复。"
                       : source.length === 0
                         ? "切换到「搜索 Skills」，找到技能后打开详情保存，就能在这里按文件夹和标签管理。"
-                        : "换个关键词，或清除文件夹、标签与信息完整性筛选。"}
-                  </p>
-                  {!showArchived && source.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTab("discover")}
-                      className="btn btn-primary mt-6"
-                    >
-                      <SparklesIcon size={14} />
-                      去搜索技能
-                    </button>
-                  )}
-                </div>
+                        : "换个关键词，或清除文件夹、标签与信息完整性筛选。"
+                  }
+                  action={
+                    !showArchived && source.length === 0
+                      ? {
+                          label: "去搜索技能",
+                          icon: <SparklesIcon size={14} />,
+                          onClick: () => setTab("discover"),
+                        }
+                      : undefined
+                  }
+                />
               ) : visible.length > 0 ? (
                 <div className="skill-table enter enter-2 mt-7">
                   <div className="skill-head">
@@ -911,28 +715,6 @@ export function SkillsView(props: Props) {
               ) : null}
             </>
           )}
-        </div>
-      </main>
-
-      {drawer && (
-        <SkillDrawer
-          detail={drawer.detail}
-          folders={folders}
-          suggestions={tags.map((item) => item.name)}
-          existing={drawer.existing}
-          onClose={() => setDrawer(null)}
-          onSaved={() => setTab("library")}
-        />
-      )}
-
-      {confirmDelete && (
-        <Confirm
-          title="删除 Skills"
-          message={`「${confirmDelete.title}」将从收藏中永久删除，无法恢复。`}
-          onCancel={() => setConfirmDelete(null)}
-          onConfirm={() => handleDelete(confirmDelete.ids)}
-        />
-      )}
-    </div>
+    </CollectionShell>
   );
 }

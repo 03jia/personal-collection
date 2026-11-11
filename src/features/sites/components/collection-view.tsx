@@ -1,31 +1,26 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChevronIcon,
   FolderIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
-  MenuIcon,
   PlusIcon,
   SearchIcon,
-  TrashIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
-import { Modal } from "@/components/modal";
-import { Topbar } from "@/components/topbar";
+import { Confirm } from "@/components/confirm";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
-import { deleteBookmarksAction, moveBookmarksAction, setArchivedAction } from "../actions";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
-import { CollectionSidebar } from "./collection-sidebar";
-import { FolderPicker } from "./folder-picker";
-import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
+import { CollectionMasthead, EmptyState, FolderBand, SelectionBar } from "./collection-parts";
+import { CollectionShell } from "./collection-shell";
+import { UNFILED } from "./folder-rail";
+import { useBookmarkSelection, useFolderNavigation } from "./use-collection";
 
 type Props = {
   kind: CollectionKind;
@@ -42,10 +37,8 @@ type Props = {
 export function CollectionView(props: Props) {
   const { kind, email, bookmarks, archived, folders, tags, unfiledCount, archivedCount, stats } =
     props;
-  const router = useRouter();
 
   const [query, setQuery] = useState("");
-  const [folder, setFolder] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("recent");
   const [view, setView] = useState<"grid" | "list">("grid");
@@ -53,41 +46,34 @@ export function CollectionView(props: Props) {
   const [dialog, setDialog] = useState<{ mode: "create" } | { mode: "edit"; item: Bookmark } | null>(
     null,
   );
-  const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; title: string } | null>(
-    null,
-  );
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [unfiledExpanded, setUnfiledExpanded] = useState(false);
-  const [moving, setMoving] = useState(false);
+
+  const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
+  const {
+    selecting,
+    setSelecting,
+    selected,
+    setSelected,
+    confirmDelete,
+    setConfirmDelete,
+    moving,
+    toggleSelect,
+    toggleAll,
+    toggleSelecting,
+    handleArchive,
+    handleDelete,
+    handleMove,
+  } = useBookmarkSelection({ kind, showArchived, folders });
 
   const source = showArchived ? archived : bookmarks;
-  const folderIds = useMemo(
-    () => (folder && folder !== UNFILED ? collectSubtreeIds(folders, folder) : null),
-    [folder, folders],
-  );
-  const path = useMemo(
-    () => (folder && folder !== UNFILED ? folderPathOf(folders, folder) : []),
-    [folder, folders],
-  );
-  const childFolders = useMemo(
-    () => (folder && folder !== UNFILED ? folders.filter((item) => item.parentId === folder) : []),
-    [folder, folders],
-  );
   const rootFolders = useMemo(() => folders.filter((item) => item.parentId === null), [folders]);
-
-  useEffect(() => {
-    if (folder && folder !== UNFILED && !folders.some((item) => item.id === folder)) setFolder(null);
-  }, [folder, folders]);
 
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, showArchived, query, tag]);
+  }, [folder, showArchived, query, tag, setSelected, setSelecting]);
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -173,72 +159,6 @@ export function CollectionView(props: Props) {
       : filtered.length;
   const headingUnit = rootMode && view === "grid" ? "个文件夹" : "条";
 
-  function toggleSelect(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  async function handleArchive(item: Bookmark) {
-    const result = await setArchivedAction(item.id, !showArchived);
-    if (!result.ok) return toast.error(result.message);
-    toast.success(showArchived ? "已恢复" : "已归档");
-    router.refresh();
-  }
-
-  async function handleDelete(ids: string[]) {
-    setConfirmDelete(null);
-    setSelected(new Set());
-    let deleted = 0;
-    for (let index = 0; index < ids.length; index += 500) {
-      const chunk = ids.slice(index, index + 500);
-      const result = await deleteBookmarksAction(chunk);
-      if (!result.ok) {
-        toast.error(
-          deleted > 0
-            ? `已删除 ${deleted} 条，后续删除失败：${result.message}`
-            : result.message,
-        );
-        router.refresh();
-        return;
-      }
-      deleted += chunk.length;
-    }
-    toast.success(deleted > 1 ? `已删除 ${deleted} 条` : "已删除");
-    router.refresh();
-  }
-
-  async function handleMove(folderId: string | null) {
-    if (moving || selected.size === 0) return;
-    setMoving(true);
-    const ids = [...selected];
-    let moved = 0;
-    for (let index = 0; index < ids.length; index += 500) {
-      const result = await moveBookmarksAction(kind, ids.slice(index, index + 500), folderId);
-      if (!result.ok) {
-        setMoving(false);
-        toast.error(
-          moved > 0 ? `已移动 ${moved} 条，后续移动失败：${result.message}` : result.message,
-        );
-        setSelected(new Set());
-        router.refresh();
-        return;
-      }
-      moved += result.moved;
-    }
-    setMoving(false);
-    toast.success(
-      folderId
-        ? `已移动 ${moved} 条到「${folders.find((item) => item.id === folderId)?.name ?? "文件夹"}」`
-        : `已移动 ${moved} 条到未归档`,
-    );
-    setSelected(new Set());
-    router.refresh();
-  }
-
   function toggleExpanded(id: string) {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -248,18 +168,13 @@ export function CollectionView(props: Props) {
     });
   }
 
-  function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(visible.map((item) => item.id)));
-  }
-
   function startSelecting() {
     if (rootMode && view === "grid") {
       setView("list");
       setExpanded(new Set(folders.map((item) => item.id)));
       setUnfiledExpanded(true);
     }
-    setSelecting((prev) => !prev);
-    setSelected(new Set());
+    toggleSelecting();
   }
 
   function goToRoot() {
@@ -331,167 +246,97 @@ export function CollectionView(props: Props) {
   }
 
   return (
-    <div className="app-bg flex min-h-screen" data-sidebar={sidebarCollapsed ? "collapsed" : "open"}>
-      <aside
-        className={cn(
-          "app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex",
-          sidebarCollapsed && "is-collapsed",
-        )}
-      >
-        <CollectionSidebar
-          kind={kind}
-          email={email}
-          folders={folders}
-          tags={tags}
-          folder={folder}
-          showArchived={showArchived}
-          tag={tag}
-          stats={stats}
-          unfiledCount={unfiledCount}
-          archivedCount={archivedCount}
-          onCreate={() => setDialog({ mode: "create" })}
-          onImport={kind === "site" ? () => setImportOpen(true) : undefined}
-          onFolder={(id) => {
-            setFolder(id);
-            setShowArchived(false);
-          }}
-          onArchived={() => {
-            setShowArchived(true);
-            setFolder(null);
-          }}
-          onTag={setTag}
-          collapsed={sidebarCollapsed}
-          onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
-        />
-      </aside>
-
-      {menuOpen && (
-        <div className="fade-in fixed inset-0 z-50 md:hidden">
+    <CollectionShell
+      sidebar={{
+        kind,
+        email,
+        folders,
+        tags,
+        folder,
+        showArchived,
+        tag,
+        stats,
+        unfiledCount,
+        archivedCount,
+        onCreate: () => setDialog({ mode: "create" }),
+        onImport: kind === "site" ? () => setImportOpen(true) : undefined,
+        onFolder: (id) => {
+          setFolder(id);
+          setShowArchived(false);
+        },
+        onArchived: () => {
+          setShowArchived(true);
+          setFolder(null);
+        },
+        onTag: setTag,
+      }}
+      path={path}
+      showArchived={showArchived}
+      onRoot={goToRoot}
+      onPathFolder={setFolder}
+      actions={
+        <>
           <button
             type="button"
-            aria-label="关闭菜单"
-            onClick={() => setMenuOpen(false)}
-            className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
-          />
-          <div className="menu-in absolute inset-y-0 left-0 flex w-[min(20rem,88vw)] flex-col border-r border-border bg-surface px-5 py-6 shadow-float">
-            <CollectionSidebar
+            onClick={() => setDialog({ mode: "create" })}
+            aria-label="新增收藏"
+            className="icon-button bg-ink text-bg sm:hidden"
+          >
+            <PlusIcon size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog({ mode: "create" })}
+            className="btn btn-primary hidden sm:inline-flex"
+          >
+            <PlusIcon size={14} />
+            新增收藏
+          </button>
+        </>
+      }
+      overlay={
+        <>
+          {dialog && (
+            <BookmarkDialog
               kind={kind}
-              email={email}
               folders={folders}
-              tags={tags}
-              folder={folder}
-              showArchived={showArchived}
-              tag={tag}
-              stats={stats}
-              unfiledCount={unfiledCount}
-              archivedCount={archivedCount}
-              onCreate={() => setDialog({ mode: "create" })}
-              onImport={kind === "site" ? () => setImportOpen(true) : undefined}
-              onFolder={(id) => {
-                setFolder(id);
-                setShowArchived(false);
-              }}
-              onArchived={() => {
-                setShowArchived(true);
-                setFolder(null);
-              }}
-              onTag={setTag}
-              onNavigate={() => setMenuOpen(false)}
+              tagSuggestions={tags.map((item) => item.name)}
+              editing={dialog.mode === "edit" ? dialog.item : null}
+              onClose={() => setDialog(null)}
             />
-          </div>
-        </div>
-      )}
+          )}
 
-      <main className="min-w-0 flex-1">
-        <Topbar>
-          <div className="topbar-inner">
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="打开菜单"
-              className="icon-button -ml-1.5 md:hidden"
-            >
-              <MenuIcon size={18} />
-            </button>
+          {importOpen && <BookmarkImportDialog onClose={() => setImportOpen(false)} />}
 
-            <div className="breadcrumb">
-              <button
-                type="button"
-                onClick={goToRoot}
-                className="shrink-0"
-              >
-                全部收藏
-              </button>
-              {path.map((item) => (
-                <span key={item.id} className="flex min-w-0 items-center gap-1.5">
-                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                  <button
-                    type="button"
-                    onClick={() => setFolder(item.id)}
-                    className="max-w-[10rem] truncate"
-                  >
-                    {item.name}
-                  </button>
-                </span>
-              ))}
-              {showArchived && (
-                <span className="flex items-center gap-1.5">
-                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                  归档
-                </span>
-              )}
-            </div>
-
-            <div className="ml-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setDialog({ mode: "create" })}
-                aria-label="新增收藏"
-                className="icon-button bg-ink text-bg sm:hidden"
-              >
-                <PlusIcon size={15} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDialog({ mode: "create" })}
-                className="btn btn-primary hidden sm:inline-flex"
-              >
-                <PlusIcon size={14} />
-                新增收藏
-              </button>
-            </div>
-          </div>
-        </Topbar>
-
-        <div className="page-content">
-          <section className="masthead">
-            <div>
-              <p className="section-label">
-                {showArchived ? "Archive" : folder ? "Collection" : "Library"}
-              </p>
-              <h1 className="page-title mt-3">{heading}</h1>
-              <p className="page-description">
-                {showArchived
-                  ? "归档的条目会保留在这里，随时可以恢复。"
-                  : folder
-                    ? "这个文件夹里的收藏，按你的节奏整理。"
-                    : "值得回看的网页，收在一处。"}
-              </p>
-            </div>
-
-            <div className="stat-block">
-              <span className="stat-number">{headingCount}</span>
-              <span className="stat-unit">
-                {headingUnit}
-                {!showArchived && stats.thisWeek > 0 && (
-                  <>
-                    <br />
-                    本周 +{stats.thisWeek}
-                  </>
-                )}
-              </span>
-            </div>
-          </section>
+          {confirmDelete && (
+            <Confirm
+              title={confirmDelete.ids.length > 1 ? "批量删除收藏" : "删除收藏"}
+              message={
+                confirmDelete.ids.length > 1
+                  ? `将永久删除 ${confirmDelete.ids.length} 条收藏，无法恢复。`
+                  : `「${confirmDelete.title}」将被永久删除，无法恢复。`
+              }
+              onCancel={() => setConfirmDelete(null)}
+              onConfirm={() => handleDelete(confirmDelete.ids)}
+            />
+          )}
+        </>
+      }
+    >
+      <CollectionMasthead
+        label={showArchived ? "Archive" : folder ? "Collection" : "Library"}
+        title={heading}
+        description={
+          showArchived
+            ? "归档的条目会保留在这里，随时可以恢复。"
+            : folder
+              ? "这个文件夹里的收藏，按你的节奏整理。"
+              : "值得回看的网页，收在一处。"
+        }
+        count={headingCount}
+        unit={headingUnit}
+        note={!showArchived && stats.thisWeek > 0 ? `本周 +${stats.thisWeek}` : null}
+      />
 
           <div className="command-deck">
             <div className="command-search">
@@ -552,111 +397,42 @@ export function CollectionView(props: Props) {
           </div>
 
           {selecting && (
-            <div className="selection-bar fade-in">
-              <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  onChange={toggleAll}
-                  className="size-4 accent-[var(--ink)]"
-                />
-                全选当前可见结果
-              </label>
-              <span className="font-mono text-[12px] tabular-nums text-muted">
-                已选 {selected.size} 条
-              </span>
-              {selected.size > 0 && (
-                <div className="ml-auto w-[12rem]">
-                  <FolderPicker
-                    folders={folders}
-                    onChange={(id) => void handleMove(id)}
-                    disabled={moving}
-                    placeholder={moving ? "移动中…" : "移动到…"}
-                    ariaLabel="移动到文件夹"
-                    triggerClassName="h-7 text-[11.5px]"
-                  />
-                </div>
-              )}
-              <button
-                type="button"
-                disabled={selected.size === 0}
-                onClick={() =>
-                  setConfirmDelete({
-                    ids: [...selected],
-                    title: `${selected.size} 条收藏`,
-                  })
-                }
-                className={cn("btn btn-sm btn-danger", selected.size === 0 && "opacity-40")}
-              >
-                <TrashIcon size={13} />
-                删除
-              </button>
-            </div>
+            <SelectionBar
+              selected={selected}
+              allSelected={allSelected}
+              onToggleAll={() => toggleAll(visible)}
+              folders={folders}
+              moving={moving}
+              onMove={(id) => void handleMove(id)}
+              onDelete={() =>
+                setConfirmDelete({
+                  ids: [...selected],
+                  title: `${selected.size} 条收藏`,
+                })
+              }
+              selectAllLabel="全选当前可见结果"
+            />
           )}
 
           {rootMode ? (
             view === "grid" ? (
               <>
-              <div className="folder-band">
-                <div className="folder-band-head">
-                  <h2 className="section-label">文件夹索引</h2>
-                  <span className="folder-band-count">
-                    {foldersHere.length + (unfiledItems.length > 0 ? 1 : 0)}
-                  </span>
-                </div>
-                <div className="folder-grid stagger">
-                  {foldersHere.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setFolder(item.id)}
-                      className="folder-tile group"
-                    >
-                      <span className="folder-plate">
-                        <FolderIcon size={17} />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="folder-name">
-                          {item.name}
-                        </span>
-                        <span className="folder-meta mt-1">
-                          <span className="folder-count">{item.count} 条</span>
-                        </span>
-                      </span>
-                      <span className="folder-arrow">
-                        <ChevronIcon size={13} />
-                      </span>
-                    </button>
-                  ))}
-                  {unfiledItems.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setFolder(UNFILED)}
-                      className="folder-tile group is-unfiled"
-                    >
-                      <span className="folder-plate">
-                        <InboxIcon size={17} />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="folder-name">
-                          未归档
-                        </span>
-                        <span className="folder-meta mt-1">
-                          <span className="folder-count">{unfiledItems.length} 条</span>
-                        </span>
-                      </span>
-                      <span className="folder-arrow">
-                        <ChevronIcon size={13} />
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
+              <FolderBand
+                title="文件夹索引"
+                folders={foldersHere}
+                unfiledCount={unfiledItems.length}
+                onSelect={setFolder}
+              />
               {foldersHere.length === 0 && unfiledItems.length === 0 && (
-                <Empty
-                  archived={false}
-                  filtered={false}
-                  onCreate={() => setDialog({ mode: "create" })}
+                <EmptyState
+                  icon={<InboxIcon size={22} />}
+                  title="还没有收藏"
+                  description="粘贴一个网址，自动读取标题、摘要与封面。"
+                  action={{
+                    label: "新增第一条",
+                    icon: <PlusIcon size={14} />,
+                    onClick: () => setDialog({ mode: "create" }),
+                  }}
                 />
               )}
               </>
@@ -718,42 +494,39 @@ export function CollectionView(props: Props) {
           ) : (
             <>
               {showFolders && foldersHere.length > 0 && (
-                <div className="folder-band">
-                  <div className="folder-band-head">
-                    <h2 className="section-label">子文件夹</h2>
-                    <span className="folder-band-count">{foldersHere.length}</span>
-                  </div>
-                  <div className="folder-grid stagger">
-                    {foldersHere.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setFolder(item.id)}
-                        className="folder-tile group"
-                      >
-                        <span className="folder-plate">
-                          <FolderIcon size={17} />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="folder-name">{item.name}</span>
-                          <span className="folder-meta mt-1">
-                            <span className="folder-count">{item.count} 条</span>
-                          </span>
-                        </span>
-                        <span className="folder-arrow">
-                          <ChevronIcon size={13} />
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <FolderBand
+                  title="子文件夹"
+                  folders={foldersHere}
+                  onSelect={setFolder}
+                />
               )}
 
               {filtered.length === 0 ? (
-                <Empty
-                  archived={showArchived}
-                  filtered={Boolean(query || tag || folder)}
-                  onCreate={() => setDialog({ mode: "create" })}
+                <EmptyState
+                  icon={<InboxIcon size={22} />}
+                  title={
+                    showArchived
+                      ? "归档是空的"
+                      : query || tag || folder
+                        ? "没有匹配的收藏"
+                        : "还没有收藏"
+                  }
+                  description={
+                    showArchived
+                      ? "归档的条目会保留在这里，随时可以恢复。"
+                      : query || tag || folder
+                        ? "换个关键词，或清除文件夹与标签筛选。"
+                        : "粘贴一个网址，自动读取标题、摘要与封面。"
+                  }
+                  action={
+                    !showArchived && !query && !tag && !folder
+                      ? {
+                          label: "新增第一条",
+                          icon: <PlusIcon size={14} />,
+                          onClick: () => setDialog({ mode: "create" }),
+                        }
+                      : undefined
+                  }
                 />
               ) : view === "grid" ? (
                 <div className="card-grid stagger mt-8">
@@ -790,123 +563,6 @@ export function CollectionView(props: Props) {
               )}
             </>
           )}
-        </div>
-      </main>
-
-      {dialog && (
-        <BookmarkDialog
-          kind={kind}
-          folders={folders}
-          tagSuggestions={tags.map((item) => item.name)}
-          editing={dialog.mode === "edit" ? dialog.item : null}
-          onClose={() => setDialog(null)}
-        />
-      )}
-
-      {importOpen && <BookmarkImportDialog onClose={() => setImportOpen(false)} />}
-
-      {confirmDelete && (
-        <Confirm
-          title={confirmDelete.ids.length > 1 ? "批量删除收藏" : "删除收藏"}
-          message={
-            confirmDelete.ids.length > 1
-              ? `将永久删除 ${confirmDelete.ids.length} 条收藏，无法恢复。`
-              : `「${confirmDelete.title}」将被永久删除，无法恢复。`
-          }
-          onCancel={() => setConfirmDelete(null)}
-          onConfirm={() => handleDelete(confirmDelete.ids)}
-        />
-      )}
-    </div>
-  );
-}
-
-function Empty({
-  archived,
-  filtered,
-  onCreate,
-}: {
-  archived: boolean;
-  filtered: boolean;
-  onCreate: () => void;
-}) {
-  return (
-    <div className="empty-state enter enter-2 mt-10">
-      <span className="empty-plate">
-        <InboxIcon size={22} />
-      </span>
-      <p className="mt-5 text-[17px] font-medium tracking-[-0.01em]">
-        {archived ? "归档是空的" : filtered ? "没有匹配的收藏" : "还没有收藏"}
-      </p>
-      <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
-        {archived
-          ? "归档的条目会保留在这里，随时可以恢复。"
-          : filtered
-            ? "换个关键词，或清除文件夹与标签筛选。"
-            : "粘贴一个网址，自动读取标题、摘要与封面。"}
-      </p>
-      {!archived && !filtered && (
-        <button
-          type="button"
-          onClick={onCreate}
-          className="btn btn-primary mt-6"
-        >
-          <PlusIcon size={14} />
-          新增第一条
-        </button>
-      )}
-    </div>
-  );
-}
-
-export function Confirm({
-  title,
-  message,
-  onCancel,
-  onConfirm,
-}: {
-  title: string;
-  message: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const titleId = useId();
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onCancel();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-
-  return (
-    <Modal
-      labelledBy={titleId}
-      className="modal-backdrop"
-    >
-      <div className="modal-panel sheet-in max-w-[23rem]">
-        <h3 id={titleId} className="modal-title">
-          {title}
-        </h3>
-        <p className="modal-hint">{message}</p>
-        <div className="mt-6 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="btn btn-secondary"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="btn btn-danger"
-          >
-            删除
-          </button>
-        </div>
-      </div>
-    </Modal>
+    </CollectionShell>
   );
 }

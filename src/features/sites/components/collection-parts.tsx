@@ -1,0 +1,204 @@
+"use client";
+
+import { ChevronIcon, FolderIcon, InboxIcon, TrashIcon } from "@/components/icons";
+import { cn } from "@/lib/utils";
+import type { Folder } from "@/server/db/bookmarks";
+import { FolderPicker } from "./folder-picker";
+import { UNFILED } from "./folder-rail";
+
+export function CollectionMasthead({
+  label,
+  title,
+  description,
+  count,
+  unit,
+  note,
+}: {
+  label: string;
+  title: React.ReactNode;
+  description: string;
+  count: React.ReactNode;
+  unit: string;
+  note?: string | null;
+}) {
+  return (
+    <section className="masthead">
+      <div>
+        <p className="section-label">{label}</p>
+        <h1 className="page-title mt-3">{title}</h1>
+        <p className="page-description">{description}</p>
+      </div>
+
+      <div className="stat-block">
+        <span className="stat-number">{count}</span>
+        <span className="stat-unit">
+          {unit}
+          {note && (
+            <>
+              <br />
+              {note}
+            </>
+          )}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+export function FolderBand({
+  title,
+  folders,
+  unfiledCount = 0,
+  onSelect,
+}: {
+  title: string;
+  folders: Folder[];
+  unfiledCount?: number;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="folder-band">
+      <div className="folder-band-head">
+        <h2 className="section-label">{title}</h2>
+        <span className="folder-band-count">
+          {folders.length + (unfiledCount > 0 ? 1 : 0)}
+        </span>
+      </div>
+      <div className="folder-grid stagger">
+        {folders.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelect(item.id)}
+            className="folder-tile group"
+          >
+            <span className="folder-plate">
+              <FolderIcon size={17} />
+            </span>
+            <span className="min-w-0">
+              <span className="folder-name">{item.name}</span>
+              <span className="folder-meta mt-1">
+                <span className="folder-count">{item.count} 条</span>
+              </span>
+            </span>
+            <span className="folder-arrow">
+              <ChevronIcon size={13} />
+            </span>
+          </button>
+        ))}
+        {unfiledCount > 0 && (
+          <button
+            type="button"
+            onClick={() => onSelect(UNFILED)}
+            className="folder-tile group is-unfiled"
+          >
+            <span className="folder-plate">
+              <InboxIcon size={17} />
+            </span>
+            <span className="min-w-0">
+              <span className="folder-name">未归档</span>
+              <span className="folder-meta mt-1">
+                <span className="folder-count">{unfiledCount} 条</span>
+              </span>
+            </span>
+            <span className="folder-arrow">
+              <ChevronIcon size={13} />
+            </span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SelectionBar({
+  selected,
+  allSelected,
+  onToggleAll,
+  folders,
+  moving,
+  onMove,
+  onDelete,
+  selectAllLabel,
+}: {
+  selected: Set<string>;
+  allSelected: boolean;
+  onToggleAll: () => void;
+  folders: Folder[];
+  moving: boolean;
+  onMove: (folderId: string | null) => void;
+  onDelete: () => void;
+  selectAllLabel: string;
+}) {
+  return (
+    <div className="selection-bar fade-in">
+      <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted">
+        <input
+          type="checkbox"
+          checked={allSelected}
+          onChange={onToggleAll}
+          className="size-4 accent-[var(--ink)]"
+        />
+        {selectAllLabel}
+      </label>
+      <span className="font-mono text-[12px] tabular-nums text-muted">
+        已选 {selected.size} 条
+      </span>
+      {selected.size > 0 && (
+        <div className="ml-auto w-[12rem]">
+          <FolderPicker
+            folders={folders}
+            onChange={onMove}
+            disabled={moving}
+            placeholder={moving ? "移动中…" : "移动到…"}
+            ariaLabel="移动到文件夹"
+            triggerClassName="h-7 text-[11.5px]"
+          />
+        </div>
+      )}
+      <button
+        type="button"
+        disabled={selected.size === 0}
+        onClick={onDelete}
+        className={cn("btn btn-sm btn-danger", selected.size === 0 && "opacity-40")}
+      >
+        <TrashIcon size={13} />
+        删除
+      </button>
+    </div>
+  );
+}
+
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  className,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  action?: { label: string; icon: React.ReactNode; onClick: () => void };
+  className?: string;
+}) {
+  return (
+    <div className={cn("empty-state enter enter-2", className ?? "mt-10")}>
+      <span className="empty-plate">{icon}</span>
+      <p className="mt-5 text-[17px] font-medium tracking-[-0.01em]">{title}</p>
+      <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
+        {description}
+      </p>
+      {action && (
+        <button
+          type="button"
+          onClick={action.onClick}
+          className="btn btn-primary mt-6"
+        >
+          {action.icon}
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
