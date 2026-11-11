@@ -10,6 +10,7 @@ import {
   deleteFolder,
   findBookmarkByUrl,
   folderBelongsTo,
+  importBookmarks,
   renameFolder,
   setArchived,
   updateBookmark,
@@ -203,6 +204,38 @@ export async function deleteFolderAction(id: string): Promise<ActionResult> {
     await deleteFolder(user.id, id);
     revalidateCollection();
     return { ok: true as const };
+  });
+}
+
+const importEntrySchema = z.object({
+  folderPath: z.array(z.string().trim().min(1).max(24)).max(8),
+  title: z.string().trim().min(1).max(200),
+  url: z.string().min(1),
+});
+
+export async function importBookmarksAction(
+  rawEntries: unknown,
+): Promise<ActionResult<{ created: number; skipped: number; foldersCreated: number }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = z.array(importEntrySchema).min(1).max(200).safeParse(rawEntries);
+    if (!parsed.success) return { ok: false as const, message: "导入内容不完整" };
+
+    const entries: { folderPath: string[]; title: string; url: string }[] = [];
+    for (const entry of parsed.data) {
+      const normalized = normalizeUrl(entry.url);
+      if (!normalized) continue;
+      entries.push({
+        folderPath: entry.folderPath.map((name) => name.trim().slice(0, 24) || "未命名文件夹"),
+        title: entry.title.trim().slice(0, 200) || new URL(normalized).hostname,
+        url: normalized,
+      });
+    }
+    if (entries.length === 0) return { ok: false as const, message: "没有有效的链接" };
+
+    const result = await importBookmarks({ userId: user.id, kind: "site", entries });
+    if (result.created > 0 || result.foldersCreated > 0) revalidateCollection();
+    return { ok: true as const, ...result };
   });
 }
 

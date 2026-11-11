@@ -188,3 +188,11 @@ export function RefreshIcon({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+export function UploadIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M8 10.4V2.8M5.2 5.4 8 2.6l2.8 2.8M3 10.2v2.6h10v-2.6" />
+    </svg>
+  );
+}

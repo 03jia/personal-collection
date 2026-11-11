@@ -1,6 +1,6 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.1
+- 版本：v1.2
 - 日期：2026-11-11
 - 状态：与当前 Server Actions 实现一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
@@ -375,6 +375,65 @@ normalizeInputUrl(raw: string): Promise<string | null>
 - 返回归一化 URL 或 `null`。
 - 当前客户端没有调用该函数，保留为后续输入框实时预览使用。
 
+### 3.10 `importBookmarksAction`
+
+批量导入一批网站收藏。客户端先在浏览器解析书签文件，再按每批 200 条调用。
+
+```ts
+importBookmarksAction(rawEntries: unknown): Promise<
+  | { ok: true; created: number; skipped: number; foldersCreated: number }
+  | { ok: false; message: string }
+>
+```
+
+输入：
+
+```ts
+Array<{
+  folderPath: string[];
+  title: string;
+  url: string;
+}>
+```
+
+校验：
+
+| 字段 | 规则 |
+| --- | --- |
+| 数组长度 | 1–200 |
+| `folderPath` | 最多 8 段，每段 trim 后 1–24 字符 |
+| `title` | trim 后 1–200 字符 |
+| `url` | 归一化后必须是 `http` / `https` |
+
+行为：
+
+1. 调用 `requireUser()`，数据只写入当前用户、`kind = "site"`。
+2. 对每个 URL 重新执行 `normalizeUrl`，无效条目跳过。
+3. 事务内查询库中已存在的同用户、同分类 URL，过滤重复。
+4. 按层级批量创建缺失文件夹；同名同父级复用，根级也由应用层去重。
+5. 每 200 条插入一次 `bookmarks`，使用 `onConflictDoNothing` 兜底并发重复。
+6. 至少新增一条时 `revalidatePath("/sites")` 与 `/skills`。
+
+返回：
+
+- `created`：实际插入的收藏数。
+- `skipped`：文件内重复、库中已存在、URL 无效的条目数。
+- `foldersCreated`：本次新建的文件夹数。
+
+错误：
+
+| 条件 | `message` |
+| --- | --- |
+| 数组为空、超过 200 条或字段不合规 | `导入内容不完整` |
+| 所有 URL 都无效 | `没有有效的链接` |
+| 未登录 | `登录状态已失效，请重新登录` |
+
+说明：
+
+- 该 Action 不接收文件，也不解析 HTML/JSON；解析在浏览器完成，避免 Server Action 请求体上限。
+- 不抓取网页元信息，只写入标题与 URL。
+- 客户端分批调用，某批失败时不会回滚之前已成功的批次。
+
 ## 4. Skills 接口
 
 Skills 相关 Action 均位于 `src/features/skills/actions.ts`，全部要求登录。外部请求固定指向 skills.sh 与 raw.githubusercontent.com，不接受客户端传入任意抓取地址。
@@ -558,7 +617,6 @@ refreshSkillsAction(
 | --- | --- | --- |
 | P1 | 注册/登录限流 | 在 Action 入口按 IP、邮箱或用户维度限流 |
 | P1 | 抓取频率限制 | 为 `previewSiteAction`、Skills 搜索与刷新增加按用户/IP 的限流 |
-| P1 | 书签导入 | 上传 `bookmarks.html`，解析文件夹树并按 URL 去重 |
 | P1 | Bookmarklet 保存 | 提供预填链接的落点页 |
 | P1 | 元信息刷新 | 对已有收藏重新抓取标题、摘要、封面与图标 |
 | P1 | 服务端分页与检索 | 列表接口接受 `page`、`pageSize`、`q`、`tag`、`folderId` |

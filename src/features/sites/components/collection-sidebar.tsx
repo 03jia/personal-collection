@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArchiveIcon, InboxIcon, LogoutIcon, PlusIcon } from "@/components/icons";
+import { ArchiveIcon, InboxIcon, LogoutIcon, PlusIcon, UploadIcon } from "@/components/icons";
 import { logoutAction } from "@/features/auth/actions";
 import { cn } from "@/lib/utils";
 import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
@@ -23,6 +23,7 @@ export type SidebarProps = {
   unfiledCount: number;
   archivedCount: number;
   onCreate: () => void;
+  onImport?: () => void;
   onFolder: (id: string | null) => void;
   onArchived: () => void;
   onTag: (name: string | null) => void;
@@ -69,6 +70,20 @@ export function CollectionSidebar(props: SidebarProps) {
         <PlusIcon size={13} />
         {props.actionLabel ?? "新增收藏"}
       </button>
+
+      {props.onImport && (
+        <button
+          type="button"
+          onClick={() => {
+            props.onImport?.();
+            props.onNavigate?.();
+          }}
+          className="mt-1.5 flex h-9 items-center justify-center gap-1.5 rounded-control border border-border bg-surface text-[12px] text-muted transition-colors hover:border-ink/25 hover:text-ink"
+        >
+          <UploadIcon size={12} />
+          导入书签
+        </button>
+      )}
 
       <nav aria-label="收藏分类" className="mt-6 space-y-0.5">
         {collectionKinds.map((item) => (

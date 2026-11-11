@@ -20,6 +20,7 @@ import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, setArchivedAction } from "../actions";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
+import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { CollectionSidebar } from "./collection-sidebar";
 import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
 
@@ -53,6 +54,7 @@ export function CollectionView(props: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<Bookmark | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const source = showArchived ? archived : bookmarks;
   const folderIds = useMemo(
@@ -161,6 +163,7 @@ export function CollectionView(props: Props) {
           unfiledCount={unfiledCount}
           archivedCount={archivedCount}
           onCreate={() => setDialog({ mode: "create" })}
+          onImport={kind === "site" ? () => setImportOpen(true) : undefined}
           onFolder={(id) => {
             setFolder(id);
             setShowArchived(false);
@@ -194,6 +197,7 @@ export function CollectionView(props: Props) {
               unfiledCount={unfiledCount}
               archivedCount={archivedCount}
               onCreate={() => setDialog({ mode: "create" })}
+              onImport={kind === "site" ? () => setImportOpen(true) : undefined}
               onFolder={(id) => {
                 setFolder(id);
                 setShowArchived(false);
@@ -422,6 +426,8 @@ export function CollectionView(props: Props) {
           onClose={() => setDialog(null)}
         />
       )}
+
+      {importOpen && <BookmarkImportDialog onClose={() => setImportOpen(false)} />}
 
       {confirmDelete && (
         <Confirm

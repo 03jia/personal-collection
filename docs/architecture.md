@@ -1,6 +1,6 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.1
+- 版本：v1.2
 - 日期：2026-11-11
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
@@ -250,6 +250,39 @@ components/icons ← 任意层
 
 `deleteFolder` 先读取该账号全部文件夹，在内存中构建子树，再一次性删除这些 id。由于 `bookmarks.folder_id` 是 `ON DELETE SET NULL`，树内收藏不会被删除，而是变为未归档。
 
+### 5.6 浏览器书签导入
+
+```text
+选择文件
+  → 浏览器读取 File.text()
+  → parseBookmarkFile（Netscape HTML 或 Chromium JSON）
+      → 限制 5MB / 5000 条 / 1000 个文件夹 / 8 层
+      → 展平为 { folderPath, title, url }
+      → normalizeUrl、文件内去重、统计文件夹
+  → 预览（不写库）
+  → 用户确认
+  → 每 200 条调用 importBookmarksAction
+      → requireUser + zod 校验
+      → 再次 normalizeUrl，不信任客户端
+      → 事务内查询库中已有 URL，过滤重复
+      → 按层级批量创建缺失文件夹（同名同父级复用）
+      → 分批 insert bookmarks，onConflictDoNothing
+      → 返回 created / skipped / foldersCreated
+  → 全部批次完成后 router.refresh()
+```
+
+选择在浏览器解析而不是把文件上传给 Server Action，原因：
+
+- Next.js Server Actions 默认请求体上限为 1MB，5MB 书签文件会被框架直接拒绝。
+- Vercel Serverless 无法读取用户本机浏览器书签目录，只支持上传文件。
+- 解析结果分块提交，避免单个请求携带数千条记录与长时间占用函数。
+
+`importBookmarksAction` 每批最多 200 条，客户端按顺序调用；任一批失败时保留已成功批次并提示错误，不自动回滚前面的批次。
+
+导入不抓取网页元信息。`previewSiteAction` 的 SSRF 防护只适用于单条、用户主动触发的抓取；批量抓取会显著增加超时、限流与滥用风险，后续如需补全应单独设计后台任务与配额。
+
+文件夹创建在事务内按深度批量插入；`folders_user_kind_parent_name_unique` 对根级 `NULL` 不生效，因此代码用 `(parentId, name)` 映射在应用层去重。
+
 ## 6. 数据访问约定
 
 - 每个方法第一个参数是 `userId`，不接受由客户端直接决定的归属。
@@ -308,7 +341,7 @@ npm run build    # 生产构建
 
 1. **P1 数据层**：服务端分页、检索与计数；修复根级文件夹同名问题。
 2. **P1 安全**：注册与登录限流、失败延迟。
-3. **P1 迁移能力**：浏览器书签导入、bookmarklet、元信息刷新。
+3. **P1 迁移能力**：bookmarklet、元信息刷新。
 4. **P2 新分类**：AI 模型收藏（`kind = "model"`），复用统一表与分类导航。
 5. **P2 体验**：仪表盘、标签管理、数据导出、密码自助重置。
 
