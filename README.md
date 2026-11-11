@@ -90,13 +90,14 @@ npm run start                            # 启动构建产物
 npm run lint                             # ESLint
 npm run typecheck                        # tsc --noEmit
 npm run check                            # lint + typecheck
+npm test                                 # Vitest 回归测试
 npm run db:generate                      # 修改 schema 后生成迁移
 npm run db:migrate -- drizzle/xxx.sql    # 手动执行指定迁移
 npm run user:reset -- <email> <新密码>    # 重置密码
 npm run user:delete -- <email>           # 删除账号及其全部数据
 ```
 
-当前没有自动化测试。认证、数据隔离、URL 归一化和抓取逻辑的改动需要手工验证。
+自动化测试覆盖文件夹创建提交锁与删除确认框的 portal 结构。认证、数据隔离、URL 归一化和抓取逻辑的改动仍需手工验证。
 
 ## 部署到 Vercel
 

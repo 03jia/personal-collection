@@ -89,7 +89,8 @@ create unique index folders_user_kind_parent_name_unique
 行为与已知限制：
 
 - 非根级文件夹由 `folders_user_kind_parent_name_unique` 保证同一用户、同一分类、同一父级下不重名。
-- **根级文件夹同名不会被该索引阻止。** 在 Postgres 的唯一索引中，`NULL` 彼此不相等，因此 `(user_id, kind, NULL, name)` 可以重复。应用层目前也没有额外的根级重名检查。这是已知缺陷，修复方式见 §6。
+- **根级文件夹同名不会被该索引阻止。** 在 Postgres 的唯一索引中，`NULL` 彼此不相等，因此 `(user_id, kind, NULL, name)` 可以重复。`createFolder` 与 `renameFolder` 在写入前按 `(user_id, kind, parent_id, name)` 做应用层检查，命中时返回“已存在同名文件夹”。
+- 应用层检查存在并发窗口：两个请求同时通过检查时仍可能写入同名根级文件夹。要彻底消除，需要按 §6 增加根级部分唯一索引并先清理重复数据。
 - 删除父文件夹会级联删除整棵子文件夹树。
 - 不同分类可以有同名文件夹；网站收藏的文件夹不会出现在 Skills 页面。
 - `position` 只用于同级排序；当前没有拖拽排序接口。
@@ -268,9 +269,9 @@ npm run user:delete -- user@example.com
 
 删除账号不可恢复。执行前应确认目标邮箱，并对生产数据库做好备份。
 
-### 修复根级同名文件夹
+### 加固根级同名文件夹（可选）
 
-若确认要禁止根级重名，可新增迁移：
+当前应用层已阻止常规的根级重名。若要在数据库层彻底消除并发窗口，可新增迁移：
 
 ```sql
 create unique index folders_user_root_name_unique

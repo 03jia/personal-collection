@@ -81,7 +81,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - Session token 为 32 字节随机值，数据库只保存 SHA-256；Cookie 名 `collection_session`，30 天，`httpOnly`、`SameSite=Lax`、生产环境 `secure`。
 - 邀请码来自 `SIGNUP_INVITE_CODE`，所有受邀用户共用一个码；未配置时关闭注册，登录仍可用。
 - 同一用户、同一分类下 URL 唯一；Skills 另以 `(userId, kind, externalId)` 去重。URL 创建后不可修改。
-- 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹同名是已知限制，修复前不要声称已保证。
+- 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹由 `createFolder` / `renameFolder` 的应用层检查保证同名不重复。数据库唯一索引仍不覆盖 `parent_id IS NULL`，不要把应用层检查说成数据库约束。
 - 删除文件夹会删除整棵子树，树内收藏 `folder_id` 置空，不删除收藏。
 - 修改 schema 后运行 `npm run db:generate` 生成迁移；迁移需人工审阅，不自动对生产库执行。
 
@@ -110,12 +110,12 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 
 ## 8. 验证
 
-项目当前没有自动化测试。不要声称跑过不存在的测试。
+自动化测试使用 Vitest + jsdom + Testing Library，测试文件与被测组件同目录，命名为 `*.test.tsx`。覆盖交互边界（如重复提交、弹窗挂载位置）；认证、数据隔离与抓取仍需手工验证。不要声称跑过不存在的测试。
 
 | 改动 | 至少执行 |
 | --- | --- |
 | 文档、文案、样式小改 | `npm run check` |
-| TypeScript、React、Server Action、数据访问 | `npm run check` |
+| TypeScript、React、Server Action、数据访问 | `npm run check` + `npm test` |
 | 路由、数据库 schema、Next 配置、部署相关 | `npm run check` + `npm run build` |
 | 认证、Session、数据隔离 | 上述检查 + 手工验证注册、登录、退出、跨账号不可见 |
 | URL 归一化、抓取、SSRF | 上述检查 + 手工验证合法 URL、非法协议、私有地址、重定向 |
