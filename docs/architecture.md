@@ -265,11 +265,12 @@ components/icons ← 任意层
       → normalizeUrl、文件内去重、统计文件夹
   → checkExistingUrlsAction（按当前账号、kind = "site" 查重，服务端每 1000 条分块）
   → 预览（不写库）
-  → 用户确认
-  → 可选：每 25 条调用 fetchImportMetaAction
+  → 用户点击“获取页面信息”
+  → 可选：每 25 条调用 fetchImportMetaAction，客户端 2 批并发
       → 并发 4，单批共享 8 秒截止时间
-      → 失败条目自动重试一次
-      → 仍失败则保留原标题并计入 failedMeta
+      → 进度按已完成条目数显示，可取消
+  → 确认页：展示成功/失败数量，可只重试失败 URL
+  → 用户确认导入
   → 每 200 条调用 importBookmarksAction
       → requireUser + zod 校验
       → 再次 normalizeUrl，不信任客户端
@@ -288,9 +289,11 @@ components/icons ← 任意层
 
 `importBookmarksAction` 每批最多 200 条，客户端按顺序调用；任一批失败时保留已成功批次并提示错误，不自动回滚前面的批次。
 
-元数据抓取是可选项，默认开启。`fetchImportMetaAction` 每批最多 25 条、并发 4，并为整批设置 8 秒总截止时间；`fetchSitePreview` 每次请求的超时取 `min(8s, 剩余时间)`，超时后整批剩余条目按失败处理。客户端为整个抓取阶段设置 60 秒总时限，超出后不再发起新批次，剩余条目按失败处理。这样把单次 Server Action 的耗时限制在 Vercel 函数时长边界内，代价是大批量导入需要多次往返，明显慢于关闭元数据抓取。
+元数据抓取是可选项，默认开启。`fetchImportMetaAction` 每批最多 25 条、服务端并发 4，并为整批设置 8 秒总截止时间；`fetchSitePreview` 每次请求的超时取 `min(8s, 剩余时间)`，超时后整批剩余条目按失败处理。客户端同时运行 2 个批次，并为整个抓取阶段设置 60 秒总时限，超出后不再发起新批次，剩余条目按失败处理。这样把单次 Server Action 的耗时限制在 Vercel 函数时长边界内，同时把网络等待重叠起来。
 
-批量抓取复用 `previewSiteAction` 的 SSRF 校验：只允许 `http/https`、逐跳校验重定向、拒绝私有地址、限制响应体大小。失败条目不会阻塞导入；客户端重试一次，仍失败时提示数量并按原标题写入。当前仍没有按用户/IP 限流，新增批量抓取入口时必须评估配额与滥用风险。
+批量抓取复用 `previewSiteAction` 的 SSRF 校验：只允许 `http/https`、逐跳校验重定向、拒绝私有地址、限制响应体大小。抓取完成后不直接写库，而是进入确认页；用户可只重试失败 URL，重试后仍失败时提示按标题与 URL 导入并稍后手动补全。当前仍没有按用户/IP 限流，新增批量抓取入口时必须评估配额与滥用风险。
+
+抓取到的 `faviconUrl` 与 `coverUrl` 只保存 URL 字符串，不下载图片，也不写入 Supabase Storage；页面直接从原站加载图片。
 
 `findExistingUrls` 对 URL 先去重，再按每 1000 条分块查询，避免单条 SQL 的 `IN` 参数过多。
 
