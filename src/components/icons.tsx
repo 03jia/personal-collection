@@ -119,6 +119,14 @@ export function ListIcon({ size = 14, className }: IconProps) {
   );
 }
 
+export function MenuIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M2.6 4.2h10.8M2.6 8h10.8M2.6 11.8h10.8" />
+    </svg>
+  );
+}
+
 export function LogoutIcon({ size = 14, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>

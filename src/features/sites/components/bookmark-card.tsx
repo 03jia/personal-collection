@@ -98,13 +98,13 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
   return (
     <article
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-card border bg-surface transition-all duration-200",
+        "group relative flex h-full flex-col overflow-hidden rounded-card border bg-surface transition-all duration-200",
         actions.selected
           ? "border-ink/45 shadow-card"
           : "border-border hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-float",
       )}
     >
-      <div className="relative h-[118px] overflow-hidden border-b border-border bg-subtle">
+      <div className="relative aspect-[16/7] max-h-[150px] overflow-hidden border-b border-border bg-subtle">
         <a
           href={item.url}
           target="_blank"

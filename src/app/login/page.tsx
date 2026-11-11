@@ -10,7 +10,7 @@ export default async function LoginPage() {
 
   return (
     <main className="relative flex min-h-screen flex-col lg:flex-row">
-      <section className="relative flex flex-1 flex-col justify-between overflow-hidden px-6 py-8 sm:px-10 lg:px-16 lg:py-12">
+      <section className="relative flex flex-1 flex-col justify-between overflow-hidden px-6 pb-10 pt-7 sm:px-10 lg:px-16 lg:py-12">
         <div className="enter flex items-center gap-2.5">
           <span className="grid size-7 place-items-center rounded-[7px] bg-ink text-[13px] font-semibold text-bg">
             收
@@ -18,16 +18,16 @@ export default async function LoginPage() {
           <span className="text-[13px] tracking-wide text-muted">个人收藏夹</span>
         </div>
 
-        <div className="enter enter-1 max-w-[34rem] py-16 lg:py-0">
+        <div className="enter enter-1 max-w-[34rem] pb-12 pt-10 lg:py-0">
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
             Private bookmark library
           </p>
-          <h1 className="mt-5 text-[clamp(2.1rem,5.2vw,3.6rem)] font-semibold leading-[1.06] tracking-[-0.03em]">
+          <h1 className="mt-5 text-[clamp(1.85rem,5.2vw,3.6rem)] font-semibold leading-[1.08] tracking-[-0.03em]">
             值得回看的网页，
             <br />
             只留给自己。
           </h1>
-          <p className="mt-6 max-w-[26rem] text-[15px] leading-[1.75] text-muted">
+          <p className="mt-5 max-w-[26rem] text-[14.5px] leading-[1.7] text-muted sm:text-[15px]">
             文件夹、标签、搜索与归档。每个账号的数据彼此隔离，未登录无法访问任何一条收藏。
           </p>
         </div>
@@ -48,8 +48,8 @@ export default async function LoginPage() {
         </div>
       </section>
 
-      <section className="relative flex w-full items-center border-t border-border bg-surface px-6 py-14 sm:px-10 lg:w-[min(34rem,42vw)] lg:border-l lg:border-t-0 lg:px-12">
-        <div className="enter enter-2 w-full">
+      <section className="relative flex w-full items-center border-t border-border bg-surface px-6 py-12 sm:px-10 lg:w-[min(34rem,42vw)] lg:border-l lg:border-t-0 lg:px-12 lg:py-14">
+        <div className="enter enter-2 mx-auto w-full max-w-[24rem]">
           <AuthForm />
         </div>
       </section>

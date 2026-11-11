@@ -4,12 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  ArchiveIcon,
   ChevronIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
-  LogoutIcon,
+  MenuIcon,
   PlusIcon,
   SearchIcon,
   TrashIcon,
@@ -17,10 +16,10 @@ import {
 import { cn } from "@/lib/utils";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, setArchivedAction } from "../actions";
-import { logoutAction } from "@/features/auth/actions";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
-import { FolderRail, UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
+import { CollectionSidebar } from "./collection-sidebar";
+import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
 
 type Props = {
   email: string;
@@ -32,9 +31,6 @@ type Props = {
   archivedCount: number;
   stats: { total: number; thisWeek: number };
 };
-
-const CHIP =
-  "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors";
 
 export function CollectionView(props: Props) {
   const { email, bookmarks, archived, folders, tags, unfiledCount, archivedCount, stats } = props;
@@ -52,6 +48,7 @@ export function CollectionView(props: Props) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<Bookmark | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const source = showArchived ? archived : bookmarks;
   const folderIds = useMemo(
@@ -105,7 +102,12 @@ export function CollectionView(props: Props) {
 
   const showFolders = !showArchived && !query.trim() && !tag && (folder === null || childFolders.length > 0);
   const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
-  const visible = showFolders && foldersHere.length > 0 ? [] : filtered;
+  const visible =
+    showFolders && foldersHere.length > 0
+      ? folder === null
+        ? filtered
+        : filtered.filter((item) => item.folderId === folder)
+      : filtered;
 
   const heading = showArchived
     ? "归档"
@@ -143,121 +145,85 @@ export function CollectionView(props: Props) {
   return (
     <div className="flex min-h-screen">
       <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-border bg-surface/60 px-3 py-5 md:flex">
-        <div className="flex items-center gap-2.5 px-2">
-          <span className="grid size-7 place-items-center rounded-[7px] bg-ink text-[13px] font-semibold text-bg">
-            收
-          </span>
-          <span className="text-[13px] font-medium tracking-wide">收藏夹</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setDialog({ mode: "create" })}
-          className="mt-6 flex h-9 items-center justify-center gap-1.5 rounded-control bg-ink text-[13px] font-medium text-bg transition-transform duration-150 hover:-translate-y-px active:translate-y-0"
-        >
-          <PlusIcon size={13} />
-          新增收藏
-        </button>
-
-        <nav className="mt-6 space-y-0.5">
-          <RailButton
-            active={!folder && !showArchived}
-            onClick={() => {
-              setFolder(null);
-              setShowArchived(false);
-            }}
-            icon={<InboxIcon size={13} />}
-            label="全部收藏"
-            count={stats.total}
-          />
-          <RailButton
-            active={folder === UNFILED && !showArchived}
-            onClick={() => {
-              setFolder(UNFILED);
-              setShowArchived(false);
-            }}
-            icon={<ArchiveIcon size={13} />}
-            label="未归档"
-            count={unfiledCount}
-          />
-          <RailButton
-            active={showArchived}
-            onClick={() => {
-              setShowArchived(true);
-              setFolder(null);
-            }}
-            icon={<ArchiveIcon size={13} />}
-            label="归档"
-            count={archivedCount}
-          />
-        </nav>
-
-        <div className="mt-6 flex items-center justify-between px-2">
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">文件夹</span>
-        </div>
-        <div className="rail-scroll mt-2 min-h-0 flex-1 overflow-y-auto">
-          <FolderRail
-            folders={folders}
-            selected={folder}
-            onSelect={(id) => {
-              setFolder(id);
-              setShowArchived(false);
-            }}
-          />
-        </div>
-
-        {tags.length > 0 && (
-          <div className="mt-4 border-t border-border pt-4">
-            <div className="px-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">标签</div>
-            <div className="mt-2 flex flex-wrap gap-1 px-1">
-              {tags.slice(0, 10).map((item) => (
-                <button
-                  key={item.name}
-                  type="button"
-                  onClick={() => setTag(tag === item.name ? null : item.name)}
-                  className={cn(
-                    CHIP,
-                    tag === item.name
-                      ? "border-ink bg-ink text-bg"
-                      : "border-border text-muted hover:border-ink/30 hover:text-ink",
-                  )}
-                >
-                  {item.name}
-                  <span className="font-mono text-[10px] opacity-60">{item.count}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="mt-4 flex items-center justify-between border-t border-border px-2 pt-4">
-          <span className="min-w-0 truncate text-[11.5px] text-muted" title={email}>
-            {email}
-          </span>
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              aria-label="退出登录"
-              data-tip="退出登录"
-              className="tip-hint grid size-7 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink"
-            >
-              <LogoutIcon size={13} />
-            </button>
-          </form>
-        </div>
+        <CollectionSidebar
+          email={email}
+          folders={folders}
+          tags={tags}
+          folder={folder}
+          showArchived={showArchived}
+          tag={tag}
+          stats={stats}
+          unfiledCount={unfiledCount}
+          archivedCount={archivedCount}
+          onCreate={() => setDialog({ mode: "create" })}
+          onFolder={(id) => {
+            setFolder(id);
+            setShowArchived(false);
+          }}
+          onArchived={() => {
+            setShowArchived(true);
+            setFolder(null);
+          }}
+          onTag={setTag}
+        />
       </aside>
+
+      {menuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button
+            type="button"
+            aria-label="关闭菜单"
+            onClick={() => setMenuOpen(false)}
+            className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]"
+          />
+          <div className="absolute inset-y-0 left-0 flex w-[min(19rem,86vw)] flex-col border-r border-border bg-surface px-3 py-5 shadow-float">
+            <CollectionSidebar
+              email={email}
+              folders={folders}
+              tags={tags}
+              folder={folder}
+              showArchived={showArchived}
+              tag={tag}
+              stats={stats}
+              unfiledCount={unfiledCount}
+              archivedCount={archivedCount}
+              onCreate={() => setDialog({ mode: "create" })}
+              onFolder={(id) => {
+                setFolder(id);
+                setShowArchived(false);
+              }}
+              onArchived={() => {
+                setShowArchived(true);
+                setFolder(null);
+              }}
+              onTag={setTag}
+              onNavigate={() => setMenuOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
       <main className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-md">
           <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="打开菜单"
+              className="-ml-1 grid size-9 shrink-0 place-items-center rounded-[6px] text-muted transition-colors hover:bg-subtle hover:text-ink md:hidden"
+            >
+              <MenuIcon size={16} />
+            </button>
+
             <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
               <button
                 type="button"
                 onClick={() => {
                   setFolder(null);
                   setShowArchived(false);
+                  setTag(null);
                 }}
-                className="transition-colors hover:text-ink"
+                className="shrink-0 transition-colors hover:text-ink"
               >
                 收藏
               </button>
@@ -297,10 +263,10 @@ export function CollectionView(props: Props) {
               <button
                 type="button"
                 onClick={() => setDialog({ mode: "create" })}
-                className="flex h-8 items-center gap-1 rounded-control bg-ink px-2.5 text-[12.5px] font-medium text-bg md:hidden"
+                aria-label="新增收藏"
+                className="grid size-8 place-items-center rounded-control bg-ink text-bg sm:hidden"
               >
                 <PlusIcon size={12} />
-                新增
               </button>
             </div>
           </div>
@@ -349,7 +315,7 @@ export function CollectionView(props: Props) {
                   </button>
                 ))}
               </div>
-              {visible.length > 0 && (
+              {(visible.length > 0 || filtered.length > 0) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -464,35 +430,6 @@ export function CollectionView(props: Props) {
         />
       )}
     </div>
-  );
-}
-
-function RailButton({
-  active,
-  onClick,
-  icon,
-  label,
-  count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  count: number;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12.5px] transition-colors",
-        active ? "bg-subtle font-medium text-ink" : "text-muted hover:bg-subtle/60 hover:text-ink",
-      )}
-    >
-      <span className="opacity-70">{icon}</span>
-      <span className="flex-1 truncate">{label}</span>
-      <span className="font-mono text-[10.5px] opacity-55">{count}</span>
-    </button>
   );
 }
 

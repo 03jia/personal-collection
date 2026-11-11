@@ -66,7 +66,7 @@ export function folderRowsInTreeOrder(folders: FolderOption[]) {
 const ROW =
   "group/row flex h-8 items-center gap-1.5 rounded-[6px] pr-1 text-[12.5px] transition-colors";
 const ICON_BUTTON =
-  "tip-hint grid size-5 shrink-0 place-items-center rounded-[4px] text-muted opacity-0 transition-all hover:bg-surface hover:text-ink group-hover/row:opacity-100 focus-visible:opacity-100";
+  "grid size-5 shrink-0 place-items-center rounded-[4px] text-muted opacity-0 transition-all hover:bg-surface hover:text-ink group-hover/row:opacity-100 focus-visible:opacity-100";
 
 export function FolderRail({
   folders,
@@ -186,7 +186,6 @@ export function FolderRail({
               <button
                 type="button"
                 aria-label="重命名"
-                data-tip="重命名"
                 onClick={() => {
                   setRenaming(folder.id);
                   setRenameDraft(folder.name);
@@ -198,7 +197,6 @@ export function FolderRail({
               <button
                 type="button"
                 aria-label="删除文件夹"
-                data-tip="删除"
                 onClick={() => setConfirming(folder)}
                 className={ICON_BUTTON}
               >
