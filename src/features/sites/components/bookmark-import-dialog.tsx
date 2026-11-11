@@ -165,6 +165,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   async function fetchMetaFor(
     entries: ImportEntry[],
     deadline: number,
+    progressRange: [number, number],
   ): Promise<{
     meta: Map<string, Meta>;
     failed: string[];
@@ -202,7 +203,8 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           coverUrl: item.coverUrl,
         });
       }
-      setProgress(Math.round(((index + 1) / batches) * 55));
+      const [from, to] = progressRange;
+      setProgress(Math.round(from + ((index + 1) / batches) * (to - from)));
     }
 
     return { meta, failed };
@@ -221,7 +223,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
 
       if (fetchMeta) {
         const deadline = Date.now() + META_TOTAL_DEADLINE_MS;
-        const first = await fetchMetaFor(entries, deadline);
+        const first = await fetchMetaFor(entries, deadline, [0, 45]);
         const retryUrls = new Set(first.failed);
         const meta = first.meta;
         let stillFailed = first.failed;
@@ -231,6 +233,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           const retry = await fetchMetaFor(
             entries.filter((entry) => retryUrls.has(entry.url)),
             deadline,
+            [45, 55],
           );
           for (const [url, value] of retry.meta) meta.set(url, value);
           stillFailed = retry.failed;
