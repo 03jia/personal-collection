@@ -1,6 +1,6 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.2
+- 版本：v1.3
 - 日期：2026-11-11
 - 状态：与当前 Server Actions 实现一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
@@ -303,6 +303,28 @@ deleteBookmarksAction(ids: string[]): Promise<ActionResult>
 - 删除条件为 `userId + id IN (ids)`（Drizzle `inArray`），数组参数由驱动展开，不拼接字符串。
 - 删除是永久的，不进入回收站。
 
+### 3.5.1 `moveBookmarksAction`
+
+批量移动收藏到文件夹或“未归档”。
+
+```ts
+moveBookmarksAction(
+  kind: CollectionKind,
+  ids: string[],
+  folderId: string | null,
+): Promise<ActionResult<{ moved: number }>>
+```
+
+规则：
+
+- `kind` 必须为 `site` 或 `skill`。
+- `ids` 必须为 1–500 个合法 UUID。
+- `folderId` 为 `null` 时移到未归档；非空时必须是当前用户、同一 `kind` 的文件夹。
+- 更新条件同时带 `userId`、`kind` 与 `id IN (ids)`，返回实际更新行数。
+- 客户端对超过 500 条的选择自动分批，并汇总 `moved`。
+
+错误：`收藏类型不正确`、`请选择要移动的条目`、`文件夹不存在`、`登录状态已失效，请重新登录`。
+
 ### 3.6 `createFolderAction`
 
 新建文件夹。
@@ -328,8 +350,7 @@ createFolderAction(
 
 - 名称不合规：`文件夹名称需为 1–24 个字符`
 - 父文件夹 ID 格式错误：`父文件夹不存在`
-- 非根级同名：`已存在同名文件夹`
-- 根级同名：**当前不会报错**，因为唯一索引不约束 `parent_id IS NULL`
+- 同级同名：`已存在同名文件夹`。根级与子级都由应用层按 `(user_id, kind, parent_id, name)` 检查；数据库唯一索引不约束 `parent_id IS NULL`。
 
 ### 3.7 `renameFolderAction`
 
@@ -344,7 +365,7 @@ renameFolderAction(id: string, rawName: string): Promise<ActionResult>
 - 名称 trim 后 1–24 字符。
 - 更新条件为 `id + userId`。
 - **当前没有检查更新行数**：传入不存在或不属于当前用户的 id 仍可能返回成功，但不会修改任何数据。
-- 非根级重名由数据库唯一索引拦截，并转换为 `已存在同名文件夹`；根级重名不会被拦截。
+- 非根级重名由数据库唯一索引拦截，并转换为 `已存在同名文件夹`；根级重名由应用层检查拦截。
 
 ### 3.8 `deleteFolderAction`
 
@@ -377,7 +398,7 @@ normalizeInputUrl(raw: string): Promise<string | null>
 
 ### 3.10 `importBookmarksAction`
 
-批量导入一批网站收藏。客户端先在浏览器解析书签文件，再按每批 200 条调用。
+批量导入一批网站收藏。客户端先在浏览器解析书签文件并查重，再按每批 200 条调用。
 
 ```ts
 importBookmarksAction(rawEntries: unknown): Promise<
@@ -393,6 +414,10 @@ Array<{
   folderPath: string[];
   title: string;
   url: string;
+  summary?: string | null;
+  siteName?: string | null;
+  faviconUrl?: string | null;
+  coverUrl?: string | null;
 }>
 ```
 
@@ -404,6 +429,9 @@ Array<{
 | `folderPath` | 最多 8 段，每段 trim 后 1–24 字符 |
 | `title` | trim 后 1–200 字符 |
 | `url` | 归一化后必须是 `http` / `https` |
+| `summary` | 可选，最多 500 字符 |
+| `siteName` | 可选，最多 80 字符 |
+| `faviconUrl` / `coverUrl` | 可选，合法 URL 或 `null` |
 
 行为：
 
@@ -431,8 +459,72 @@ Array<{
 说明：
 
 - 该 Action 不接收文件，也不解析 HTML/JSON；解析在浏览器完成，避免 Server Action 请求体上限。
-- 不抓取网页元信息，只写入标题与 URL。
+- 本 Action 不抓取网页元信息；元数据由 `fetchImportMetaAction` 提前抓取并随条目传入。
 - 客户端分批调用，某批失败时不会回滚之前已成功的批次。
+
+### 3.11 `checkExistingUrlsAction`
+
+导入预览前按当前账号查询已存在的 URL。
+
+```ts
+checkExistingUrlsAction(rawUrls: string[]): Promise<ActionResult<{ existing: string[] }>>
+```
+
+- `rawUrls` 最多 5000 条；服务端重新 `normalizeUrl` 后去重。
+- 只查询当前用户、`kind = "site"`，每 1000 条分块查询。
+- 返回库中已存在的归一化 URL；客户端据此从预览中剔除重复项。
+
+### 3.12 `fetchImportMetaAction`
+
+批量抓取导入条目的页面元信息。
+
+```ts
+fetchImportMetaAction(
+  rawEntries: { url: string; title: string }[],
+): Promise<ActionResult<{ results: ImportMetaResult[] }>>
+```
+
+```ts
+type ImportMetaResult = {
+  url: string;
+  title: string;
+  summary: string | null;
+  siteName: string | null;
+  faviconUrl: string | null;
+  coverUrl: string | null;
+  failed: boolean;
+};
+```
+
+- 每批最多 25 条；并发 4；整批共享 8 秒截止时间。客户端连续调用时整体最多 60 秒，超出后剩余条目按失败返回。
+- 单条失败返回 `failed: true` 与传入的标题，不抛出整批错误。
+- 鉴权、SSRF 与响应体限制与 `previewSiteAction` 一致。
+
+### 3.13 `listLocalBookmarkSourcesAction`
+
+列出本机可读取的浏览器书签来源。
+
+```ts
+listLocalBookmarkSourcesAction(): Promise<
+  ActionResult<{ sources: { id: string; browser: string; profile: string }[] }>
+>
+```
+
+- 仅本地开发可用；Vercel 上没有用户本机文件，返回空列表。
+- 支持 macOS 的 Chrome、Edge、Brave、Arc，以及 Windows 的 Chrome、Edge、Brave。
+- 只返回服务端白名单计算出的来源，不接受客户端路径。
+
+### 3.14 `readLocalBookmarksAction`
+
+读取指定本机浏览器配置的 `Bookmarks` 文件。
+
+```ts
+readLocalBookmarksAction(id: string): Promise<ActionResult<{ name: string; text: string }>>
+```
+
+- `id` 必须匹配 `listLocalBookmarkSourcesAction` 返回的来源。
+- 文件超过 5MB 时拒绝读取。
+- 读取结果交给浏览器端 `parseBookmarkFile` 解析，后续流程与文件导入一致。
 
 ## 4. Skills 接口
 

@@ -1,6 +1,6 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.2
+- 版本：v1.3
 - 日期：2026-11-11
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
@@ -257,14 +257,19 @@ components/icons ← 任意层
 ### 5.6 浏览器书签导入
 
 ```text
-选择文件
-  → 浏览器读取 File.text()
+选择文件或本机浏览器
+  → 浏览器读取 File.text()；本机模式由 Server Action 读取白名单内的浏览器书签文件
   → parseBookmarkFile（Netscape HTML 或 Chromium JSON）
       → 限制 5MB / 5000 条 / 1000 个文件夹 / 8 层
       → 展平为 { folderPath, title, url }
       → normalizeUrl、文件内去重、统计文件夹
+  → checkExistingUrlsAction（按当前账号、kind = "site" 查重，服务端每 1000 条分块）
   → 预览（不写库）
   → 用户确认
+  → 可选：每 25 条调用 fetchImportMetaAction
+      → 并发 4，单批共享 8 秒截止时间
+      → 失败条目自动重试一次
+      → 仍失败则保留原标题并计入 failedMeta
   → 每 200 条调用 importBookmarksAction
       → requireUser + zod 校验
       → 再次 normalizeUrl，不信任客户端
@@ -278,12 +283,16 @@ components/icons ← 任意层
 选择在浏览器解析而不是把文件上传给 Server Action，原因：
 
 - Next.js Server Actions 默认请求体上限为 1MB，5MB 书签文件会被框架直接拒绝。
-- Vercel Serverless 无法读取用户本机浏览器书签目录，只支持上传文件。
+- Vercel Serverless 无法读取用户本机浏览器书签目录，只支持上传文件；本机浏览器读取仅在本地开发时可用。
 - 解析结果分块提交，避免单个请求携带数千条记录与长时间占用函数。
 
 `importBookmarksAction` 每批最多 200 条，客户端按顺序调用；任一批失败时保留已成功批次并提示错误，不自动回滚前面的批次。
 
-导入不抓取网页元信息。`previewSiteAction` 的 SSRF 防护只适用于单条、用户主动触发的抓取；批量抓取会显著增加超时、限流与滥用风险，后续如需补全应单独设计后台任务与配额。
+元数据抓取是可选项，默认开启。`fetchImportMetaAction` 每批最多 25 条、并发 4，并为整批设置 8 秒总截止时间；`fetchSitePreview` 每次请求的超时取 `min(8s, 剩余时间)`，超时后整批剩余条目按失败处理。客户端为整个抓取阶段设置 60 秒总时限，超出后不再发起新批次，剩余条目按失败处理。这样把单次 Server Action 的耗时限制在 Vercel 函数时长边界内，代价是大批量导入需要多次往返，明显慢于关闭元数据抓取。
+
+批量抓取复用 `previewSiteAction` 的 SSRF 校验：只允许 `http/https`、逐跳校验重定向、拒绝私有地址、限制响应体大小。失败条目不会阻塞导入；客户端重试一次，仍失败时提示数量并按原标题写入。当前仍没有按用户/IP 限流，新增批量抓取入口时必须评估配额与滥用风险。
+
+`findExistingUrls` 对 URL 先去重，再按每 1000 条分块查询，避免单条 SQL 的 `IN` 参数过多。
 
 文件夹创建在事务内按深度批量插入；`folders_user_kind_parent_name_unique` 对根级 `NULL` 不生效，因此代码用 `(parentId, name)` 映射在应用层去重。
 

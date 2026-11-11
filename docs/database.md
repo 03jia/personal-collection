@@ -1,6 +1,6 @@
 # 个人收藏夹 · 数据库设计
 
-- 版本：v1.1
+- 版本：v1.2
 - 日期：2026-11-11
 - 状态：与迁移 `drizzle/0000_loud_shotgun.sql` + `drizzle/0001_collection_kinds.sql` 一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
@@ -139,6 +139,9 @@ create index bookmarks_user_kind_folder_idx
 - Skills 使用部分唯一索引 `(user_id, kind, external_id)` 去重，`external_id` 为 `NULL` 的网站收藏不参与该约束。
 - 同一账号重复保存同一个 Skill 会更新原记录，不会新增。
 - 删除文件夹时，`folder_id` 被置为 `NULL`，收藏本身保留，出现在“未归档”。
+- 批量导入在单个事务内按每 200 条插入，使用 `onConflictDoNothing` 兜底并发重复；文件夹按层级批量创建，同名同父级复用。
+- 导入前查重与事务内查重都按 `(user_id, kind, url)` 进行；URL 先去重，再按每 1000 条分块查询，避免 `IN` 参数过多。
+- 批量移动按 `(user_id, kind, id IN (...))` 更新 `folder_id` 与 `updated_at`，单次最多 500 条；批量删除同样单次最多 500 条。
 - 删除用户时，其收藏随外键级联删除。
 - 没有 `ON UPDATE` 规则；主键不更新。
 - `tags` 使用 Postgres 数组，没有独立的标签表；标签筛选通过数组包含判断完成。
