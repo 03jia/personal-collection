@@ -52,16 +52,26 @@ export function folderPathOf(folders: FolderOption[], id: string): FolderOption[
   return path;
 }
 
+export function folderPathLabel(folders: FolderOption[], id: string | null): string {
+  if (!id) return "未归档";
+  return (
+    folderPathOf(folders, id)
+      .map((folder) => folder.name)
+      .join(" / ") || "未归档"
+  );
+}
+
 export function folderRowsInTreeOrder(folders: FolderOption[]) {
   const children = groupByParent(folders);
-  const rows: { id: string; name: string; depth: number }[] = [];
-  function visit(parentId: string | null, depth: number) {
+  const rows: { id: string; name: string; depth: number; path: string }[] = [];
+  function visit(parentId: string | null, depth: number, parentPath: string) {
     for (const folder of children.get(parentId) ?? []) {
-      rows.push({ id: folder.id, name: folder.name, depth });
-      visit(folder.id, depth + 1);
+      const path = parentPath ? `${parentPath} / ${folder.name}` : folder.name;
+      rows.push({ id: folder.id, name: folder.name, depth, path });
+      visit(folder.id, depth + 1, path);
     }
   }
-  visit(null, 0);
+  visit(null, 0, "");
   return rows;
 }
 

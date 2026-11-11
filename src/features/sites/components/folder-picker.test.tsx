@@ -1,0 +1,78 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { FolderPicker } from "./folder-picker";
+
+const folders = [
+  { id: "design", name: "设计", parentId: null, position: 0, count: 0 },
+  { id: "project", name: "项目", parentId: null, position: 1, count: 0 },
+  { id: "nested-design", name: "设计", parentId: "project", position: 0, count: 0 },
+];
+
+describe("FolderPicker", () => {
+  it("shows the absolute path of the selected folder", () => {
+    render(<FolderPicker folders={folders} value="nested-design" onChange={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "选择文件夹" })).toHaveTextContent("项目 / 设计");
+  });
+
+  it("distinguishes same-name folders by their full path", async () => {
+    const user = userEvent.setup();
+    render(<FolderPicker folders={folders} value={null} onChange={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    const dialog = screen.getByRole("dialog", { name: "选择文件夹" });
+
+    expect(within(dialog).getAllByText("设计")).toHaveLength(2);
+    expect(within(dialog).getByText("项目 / 设计")).toBeInTheDocument();
+  });
+
+  it("filters folders by full path", async () => {
+    const user = userEvent.setup();
+    render(<FolderPicker folders={folders} value={null} onChange={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await user.type(screen.getByRole("textbox", { name: "搜索文件夹" }), "项目 / 设计");
+
+    const dialog = screen.getByRole("dialog", { name: "选择文件夹" });
+    expect(within(dialog).queryByText("项目", { selector: "span.block" })).not.toBeInTheDocument();
+    expect(within(dialog).getByText("项目 / 设计")).toBeInTheDocument();
+  });
+
+  it("returns the chosen folder and closes the dialog", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<FolderPicker folders={folders} value={null} onChange={onChange} />);
+
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await user.click(screen.getByRole("button", { name: /设计\s*项目 \/ 设计/ }));
+
+    expect(onChange).toHaveBeenCalledWith("nested-design");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("returns null for the unfiled option", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<FolderPicker folders={folders} value="design" onChange={onChange} />);
+
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await user.click(screen.getByRole("button", { name: "未归档" }));
+
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it("closes on Escape without reaching a parent dialog", async () => {
+    const user = userEvent.setup();
+    const onParentEscape = vi.fn();
+    window.addEventListener("keydown", onParentEscape);
+
+    render(<FolderPicker folders={folders} value={null} onChange={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onParentEscape).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", onParentEscape);
+  });
+});

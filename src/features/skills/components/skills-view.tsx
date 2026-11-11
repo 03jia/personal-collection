@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -19,7 +18,7 @@ import {
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
-import { collectionKindMeta, parseSkillMeta } from "@/lib/kinds";
+import { parseSkillMeta } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import {
   deleteBookmarksAction,
@@ -28,11 +27,11 @@ import {
 } from "@/features/sites/actions";
 import { CollectionSidebar } from "@/features/sites/components/collection-sidebar";
 import { Confirm } from "@/features/sites/components/collection-view";
+import { FolderPicker } from "@/features/sites/components/folder-picker";
 import {
   UNFILED,
   collectSubtreeIds,
   folderPathOf,
-  folderRowsInTreeOrder,
 } from "@/features/sites/components/folder-rail";
 import {
   loadSkillDetailAction,
@@ -203,8 +202,6 @@ export function SkillsView(props: Props) {
   const visible =
     showFolders && folder ? filtered.filter((item) => item.folderId === folder) : filtered;
   const allSelected = visible.length > 0 && visible.every((item) => selected.has(item.id));
-  const folderOptions = useMemo(() => folderRowsInTreeOrder(folders), [folders]);
-
   const heading = showArchived
     ? "归档"
     : folder === UNFILED
@@ -218,6 +215,17 @@ export function SkillsView(props: Props) {
     setFolder(null);
     setTag(null);
     setOnlyPartial(false);
+  }
+
+  function goToRoot() {
+    setTab("library");
+    setFolder(null);
+    setShowArchived(false);
+    setTag(null);
+    setQuery("");
+    setOnlyPartial(false);
+    setSelected(new Set());
+    setSelecting(false);
   }
 
   function folderNameOf(item: Bookmark): string {
@@ -459,12 +467,13 @@ export function SkillsView(props: Props) {
             </button>
 
             <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
-              <Link
-                href={collectionKindMeta.skill.route}
+              <button
+                type="button"
+                onClick={goToRoot}
                 className="shrink-0 transition-colors hover:text-ink"
               >
-                {collectionKindMeta.skill.label}
-              </Link>
+                全部收藏
+              </button>
               {path.map((item) => (
                 <span key={item.id} className="flex min-w-0 items-center gap-1.5">
                   <ChevronIcon size={11} className="opacity-50" />
@@ -675,25 +684,16 @@ export function SkillsView(props: Props) {
                   </label>
                   <span className="text-[12.5px]">已选 {selected.size} 条</span>
                   {selected.size > 0 && (
-                    <select
-                      value=""
-                      disabled={moving}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (!value) return;
-                        void handleMove(value === UNFILED ? null : value);
-                      }}
-                      aria-label="移动到文件夹"
-                      className="ml-auto h-7 rounded-[6px] border border-border bg-surface px-2 text-[11.5px] text-muted outline-none transition-colors hover:text-ink focus:border-ink/30 disabled:opacity-50"
-                    >
-                      <option value="">{moving ? "移动中…" : "移动到…"}</option>
-                      <option value={UNFILED}>未归档</option>
-                      {folderOptions.map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {`${"　".repeat(option.depth)}${option.name}`}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="ml-auto w-[12rem]">
+                      <FolderPicker
+                        folders={folders}
+                        onChange={(id) => void handleMove(id)}
+                        disabled={moving}
+                        placeholder={moving ? "移动中…" : "移动到…"}
+                        ariaLabel="移动到文件夹"
+                        triggerClassName="h-7 text-[11.5px]"
+                      />
+                    </div>
                   )}
                   <button
                     type="button"

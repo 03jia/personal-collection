@@ -13,7 +13,7 @@ import {
   previewSiteAction,
   updateBookmarkAction,
 } from "../actions";
-import { folderRowsInTreeOrder } from "./folder-rail";
+import { FolderPicker } from "./folder-picker";
 
 const FIELD =
   "w-full rounded-control border border-border bg-bg px-3 py-2 text-[13px] outline-none transition-colors placeholder:text-muted/55 focus:border-ink/30";
@@ -129,8 +129,6 @@ export function BookmarkDialog({
     router.refresh();
   }
 
-  const rows = folderRowsInTreeOrder(folders);
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/25 px-0 backdrop-blur-[2px] sm:items-center sm:px-4"
@@ -225,9 +223,7 @@ export function BookmarkDialog({
         </div>
 
         <div className="mt-4">
-          <label className={LABEL} htmlFor="folder">
-            文件夹
-          </label>
+          <span className={LABEL}>文件夹</span>
           {creatingFolder ? (
             <div className="flex gap-1.5">
               <input
@@ -252,20 +248,14 @@ export function BookmarkDialog({
             </div>
           ) : (
             <div className="flex gap-1.5">
-              <select
-                id="folder"
-                value={folderId}
-                onChange={(event) => setFolderId(event.target.value)}
-                className={FIELD}
-              >
-                <option value="">未归档</option>
-                {rows.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {"　".repeat(row.depth)}
-                    {row.name}
-                  </option>
-                ))}
-              </select>
+              <div className="min-w-0 flex-1">
+                <FolderPicker
+                  folders={folders}
+                  value={folderId || null}
+                  onChange={(id) => setFolderId(id ?? "")}
+                  disabled={saving}
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => setCreatingFolder(true)}

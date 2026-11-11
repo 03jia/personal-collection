@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -17,14 +16,15 @@ import {
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Modal } from "@/components/modal";
-import { collectionKindMeta, type CollectionKind } from "@/lib/kinds";
+import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, moveBookmarksAction, setArchivedAction } from "../actions";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { CollectionSidebar } from "./collection-sidebar";
-import { UNFILED, collectSubtreeIds, folderPathOf, folderRowsInTreeOrder } from "./folder-rail";
+import { FolderPicker } from "./folder-picker";
+import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
 
 type Props = {
   kind: CollectionKind;
@@ -158,8 +158,6 @@ export function CollectionView(props: Props) {
         : filtered.filter((item) => item.folderId === folder)
       : filtered;
   const allSelected = visible.length > 0 && visible.every((item) => selected.has(item.id));
-  const folderOptions = useMemo(() => folderRowsInTreeOrder(folders), [folders]);
-
   const heading = showArchived
     ? "归档"
     : folder === UNFILED
@@ -260,6 +258,15 @@ export function CollectionView(props: Props) {
     }
     setSelecting((prev) => !prev);
     setSelected(new Set());
+  }
+
+  function goToRoot() {
+    setFolder(null);
+    setShowArchived(false);
+    setTag(null);
+    setQuery("");
+    setSelected(new Set());
+    setSelecting(false);
   }
 
   function renderTreeRows(parentId: string | null, depth: number): React.ReactNode {
@@ -399,12 +406,13 @@ export function CollectionView(props: Props) {
             </button>
 
             <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
-              <Link
-                href={collectionKindMeta[kind].route}
+              <button
+                type="button"
+                onClick={goToRoot}
                 className="shrink-0 transition-colors hover:text-ink"
               >
-                {collectionKindMeta[kind].label}
-              </Link>
+                全部收藏
+              </button>
               {path.map((item) => (
                 <span key={item.id} className="flex min-w-0 items-center gap-1.5">
                   <ChevronIcon size={11} className="opacity-50" />
@@ -523,25 +531,16 @@ export function CollectionView(props: Props) {
               </label>
               <span className="text-[12.5px]">已选 {selected.size} 条</span>
               {selected.size > 0 && (
-                <select
-                  value=""
-                  disabled={moving}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (!value) return;
-                    void handleMove(value === UNFILED ? null : value);
-                  }}
-                  aria-label="移动到文件夹"
-                  className="ml-auto h-7 rounded-[6px] border border-border bg-surface px-2 text-[11.5px] text-muted outline-none transition-colors hover:text-ink focus:border-ink/30 disabled:opacity-50"
-                >
-                  <option value="">{moving ? "移动中…" : "移动到…"}</option>
-                  <option value={UNFILED}>未归档</option>
-                  {folderOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {`${"　".repeat(option.depth)}${option.name}`}
-                    </option>
-                  ))}
-                </select>
+                <div className="ml-auto w-[12rem]">
+                  <FolderPicker
+                    folders={folders}
+                    onChange={(id) => void handleMove(id)}
+                    disabled={moving}
+                    placeholder={moving ? "移动中…" : "移动到…"}
+                    ariaLabel="移动到文件夹"
+                    triggerClassName="h-7 text-[11.5px]"
+                  />
+                </div>
               )}
               <button
                 type="button"

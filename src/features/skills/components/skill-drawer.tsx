@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/format";
 import type { Folder } from "@/server/db/bookmarks";
 import { saveSkillAction } from "../actions";
-import { folderRowsInTreeOrder } from "@/features/sites/components/folder-rail";
+import { FolderPicker } from "@/features/sites/components/folder-picker";
 
 export type SkillDetailData = {
   source: string;
@@ -199,22 +199,16 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
 
         <div className="border-t border-border bg-surface px-5 py-4 sm:px-6">
           <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-            <label className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5">
               <span className="text-[10.5px] text-muted">文件夹</span>
-              <select
-                value={folderId}
-                onChange={(event) => setFolderId(event.target.value)}
-                className={cn(FIELD, "h-8")}
-              >
-                <option value="">未归档</option>
-                {folderRowsInTreeOrder(folders).map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {"\u3000".repeat(folder.depth)}
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <FolderPicker
+                folders={folders}
+                value={folderId || null}
+                onChange={(id) => setFolderId(id ?? "")}
+                disabled={saving}
+                triggerClassName="h-8"
+              />
+            </div>
 
             <div className="flex flex-col gap-1.5">
               <span className="text-[10.5px] text-muted">标签</span>
