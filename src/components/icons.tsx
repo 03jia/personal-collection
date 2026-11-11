@@ -152,3 +152,39 @@ export function EyeOffIcon({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+export function GlobeIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <circle cx="8" cy="8" r="5.8" />
+      <path d="M2.4 8h11.2M8 2.2c1.6 1.6 2.4 3.6 2.4 5.8S9.6 12.2 8 13.8C6.4 12.2 5.6 10.2 5.6 8S6.4 3.8 8 2.2Z" />
+    </svg>
+  );
+}
+
+export function SparklesIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M6.2 2.4 7.3 5.3l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9L2.2 6.4l2.9-1.1z" />
+      <path d="M11.4 9.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <rect x="5.6" y="5.6" width="7.8" height="7.8" rx="1.2" />
+      <path d="M10.4 5.6V4a1.2 1.2 0 0 0-1.2-1.2H4a1.2 1.2 0 0 0-1.2 1.2v5.2A1.2 1.2 0 0 0 4 10.4h1.6" />
+    </svg>
+  );
+}
+
+export function RefreshIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M13 8a5 5 0 1 1-1.6-3.7" />
+      <path d="M13.2 2.6v3.2H10" />
+    </svg>
+  );
+}

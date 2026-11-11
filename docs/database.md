@@ -1,0 +1,289 @@
+# 个人收藏夹 · 数据库设计
+
+- 版本：v1.1
+- 日期：2026-11-11
+- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` + `drizzle/0001_collection_kinds.sql` 一致
+- 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
+
+## 1. 数据库与访问方式
+
+- 数据库：Supabase Postgres。
+- 访问方式：应用通过 `pg` 连接池 + Drizzle ORM 访问，只使用服务端连接串。
+- 不启用 Supabase Auth，不使用 PostgREST，不向浏览器暴露数据库凭证。
+- RLS 未启用。多租户隔离由应用层保证：所有查询和写入都必须带 `userId`。
+- 所有主键使用 `gen_random_uuid()`；所有时间字段为 `timestamptz`。
+
+```text
+users 1 ─── n sessions
+users 1 ─── n folders ─── n folders（自引用 parent_id）
+users 1 ─── n bookmarks（kind = site / skill）
+folders 1 ─── n bookmarks（folder_id 可为 NULL）
+```
+
+`bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site` 或 `skill`；应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
+
+## 2. 表结构
+
+### 2.1 `users`
+
+账号主表。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，默认 `gen_random_uuid()` | 用户 ID |
+| `email` | `text` | NOT NULL，唯一索引 `users_email_unique` | 注册时 trim 并转小写 |
+| `password_hash` | `text` | NOT NULL | scrypt 哈希，格式见 §3 |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+
+索引：
+
+```sql
+create unique index users_email_unique on users (email);
+```
+
+### 2.2 `sessions`
+
+登录会话表。浏览器持有原始 token，数据库只保存其 SHA-256。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `token_hash` | `text` | PK | token 的 SHA-256 十六进制 |
+| `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `expires_at` | `timestamptz` | NOT NULL | 过期时间，创建时加 30 天 |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+
+索引：
+
+```sql
+create index sessions_user_idx on sessions (user_id);
+```
+
+行为：
+
+- 每次创建 Session 前，会删除所有已过期的 Session。
+- 读取时校验 `expires_at > now()`；过期记录不会自动立即清理，直到下一次创建 Session。
+- 删除用户时，其 Session 随外键级联删除。
+
+### 2.3 `folders`
+
+多级文件夹。`parent_id` 为 `NULL` 表示根级。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，默认 `gen_random_uuid()` | 文件夹 ID |
+| `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
+| `name` | `text` | NOT NULL | 应用层限制 1–24 个字符 |
+| `parent_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE CASCADE` | 父文件夹；`NULL` 为根级 |
+| `position` | `integer` | NOT NULL，默认 `0` | 同一父级内的排序位置 |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+
+索引：
+
+```sql
+create index folders_user_kind_parent_idx on folders (user_id, kind, parent_id);
+create unique index folders_user_kind_parent_name_unique
+  on folders (user_id, kind, parent_id, name);
+```
+
+行为与已知限制：
+
+- 非根级文件夹由 `folders_user_kind_parent_name_unique` 保证同一用户、同一分类、同一父级下不重名。
+- **根级文件夹同名不会被该索引阻止。** 在 Postgres 的唯一索引中，`NULL` 彼此不相等，因此 `(user_id, kind, NULL, name)` 可以重复。应用层目前也没有额外的根级重名检查。这是已知缺陷，修复方式见 §6。
+- 删除父文件夹会级联删除整棵子文件夹树。
+- 不同分类可以有同名文件夹；网站收藏的文件夹不会出现在 Skills 页面。
+- `position` 只用于同级排序；当前没有拖拽排序接口。
+
+### 2.4 `bookmarks`
+
+收藏主表。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，默认 `gen_random_uuid()` | 收藏 ID |
+| `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
+| `external_id` | `text` | 可空 | 外部唯一标识；Skills 为 `source/skillId` |
+| `folder_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE SET NULL` | 所属文件夹；`NULL` 为未归档 |
+| `url` | `text` | NOT NULL | 归一化后的 URL |
+| `title` | `text` | NOT NULL | 应用层限制 1–200 个字符 |
+| `summary` | `text` | 可空 | 应用层限制 500 个字符 |
+| `note` | `text` | 可空 | 应用层限制 2000 个字符 |
+| `tags` | `text[]` | NOT NULL，默认 `'{}'` | 应用层限制最多 8 个，每个 1–20 字符 |
+| `site_name` | `text` | 可空 | 应用层限制 80 个字符 |
+| `favicon_url` | `text` | 可空 | 应用层要求合法 URL |
+| `cover_url` | `text` | 可空 | 应用层要求合法 URL |
+| `meta` | `jsonb` | NOT NULL，默认 `{}` | 分类扩展数据；Skills 存快照 |
+| `archived` | `boolean` | NOT NULL，默认 `false` | 是否归档 |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+| `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
+
+索引：
+
+```sql
+create unique index bookmarks_user_kind_url_unique
+  on bookmarks (user_id, kind, url);
+create unique index bookmarks_user_kind_external_unique
+  on bookmarks (user_id, kind, external_id)
+  where external_id is not null;
+create index bookmarks_user_kind_archived_created_idx
+  on bookmarks (user_id, kind, archived, created_at);
+create index bookmarks_user_kind_folder_idx
+  on bookmarks (user_id, kind, folder_id);
+```
+
+行为：
+
+- 同一用户、同一分类下 URL 唯一；不同用户可以收藏同一个链接。
+- Skills 使用部分唯一索引 `(user_id, kind, external_id)` 去重，`external_id` 为 `NULL` 的网站收藏不参与该约束。
+- 同一账号重复保存同一个 Skill 会更新原记录，不会新增。
+- 删除文件夹时，`folder_id` 被置为 `NULL`，收藏本身保留，出现在“未归档”。
+- 删除用户时，其收藏随外键级联删除。
+- 没有 `ON UPDATE` 规则；主键不更新。
+- `tags` 使用 Postgres 数组，没有独立的标签表；标签筛选通过数组包含判断完成。
+- `meta` 目前只用于 Skills，结构由 `src/lib/kinds.ts` 的 `skillMetaSchema` 校验：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `source` | string | 仓库来源，格式 `owner/repo` |
+| `skillId` | string | 技能标识 |
+| `repository` | string? | GitHub 仓库地址 |
+| `installCommand` | string? | `npx skills add ...` |
+| `installs` | number? | 安装量快照 |
+| `stars` | string? | Stars 展示值 |
+| `firstSeen` | string? | 上游首次收录时间 |
+| `summary` | string? | 技能摘要 |
+| `skillMd` | string? | `SKILL.md` 快照，最大 200,000 字符 |
+| `detailUrl` | string | skills.sh 详情页 |
+| `snapshotAt` | string | 快照时间（ISO） |
+| `partial` | boolean? | 详情页抓取失败时为 `true` |
+
+## 3. 密码哈希格式
+
+密码不明文存储，也不可逆。格式为：
+
+```text
+scrypt$16384$<salt-hex>$<derived-key-hex>
+```
+
+| 部分 | 说明 |
+| --- | --- |
+| `scrypt` | 算法标识 |
+| `16384` | scrypt cost `N` |
+| `salt-hex` | 16 字节随机盐 |
+| `derived-key-hex` | 64 字节派生密钥 |
+
+其他参数固定为 `r=8`、`p=1`。密码在哈希前执行 Unicode NFKC 归一化。校验时使用 `timingSafeEqual` 比较派生结果。
+
+## 4. 典型查询
+
+以下 SQL 只用于排查与备份，应用实际通过 Drizzle 执行。
+
+```sql
+-- 某个用户的收藏总数与本周新增
+select
+  count(*) as total,
+  count(*) filter (where created_at >= now() - interval '7 days') as this_week
+from bookmarks
+where user_id = $1 and kind = 'site' and archived = false;
+
+-- 某个文件夹及其子树中的收藏
+with recursive subtree as (
+  select id from folders where id = $1 and user_id = $2 and kind = 'site'
+  union all
+  select f.id
+  from folders f
+  join subtree s on f.parent_id = s.id
+  where f.user_id = $2 and f.kind = 'site'
+)
+select b.*
+from bookmarks b
+where b.user_id = $2
+  and b.kind = 'site'
+  and b.archived = false
+  and b.folder_id in (select id from subtree);
+
+-- 某用户使用过的标签及数量
+select tag, count(*) as count
+from (
+  select unnest(tags) as tag
+  from bookmarks
+  where user_id = $1 and kind = 'site' and archived = false
+) t
+group by tag
+order by tag;
+
+-- 检查根级同名文件夹
+select user_id, name, count(*)
+from folders
+where parent_id is null
+group by user_id, kind, name
+having count(*) > 1;
+
+-- 某个分类的收藏数量
+select kind, count(*)
+from bookmarks
+where user_id = $1 and archived = false
+group by kind;
+```
+
+## 5. 迁移
+
+Schema 定义在 `src/server/db/schema.ts`，迁移文件在 `drizzle/`。
+
+修改 schema 后：
+
+```bash
+npm run db:generate
+```
+
+检查生成的 SQL，再对目标数据库执行：
+
+```bash
+npm run db:migrate -- drizzle/<生成的迁移文件>.sql
+```
+
+迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
+
+当前有两个迁移，必须按顺序执行：
+
+| 文件 | 内容 |
+| --- | --- |
+| `drizzle/0000_loud_shotgun.sql` | 创建 `users`、`sessions`、`folders`、`bookmarks` 及索引 |
+| `drizzle/0001_collection_kinds.sql` | 为 `bookmarks` 增加 `kind`、`external_id`、`meta`，为 `folders` 增加 `kind`，并重建分类相关索引 |
+
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败。执行前先确认目标数据库，再按文件名顺序运行。
+
+## 6. 维护脚本
+
+脚本读取 `DATABASE_URL`，回退到 `POSTGRES_URL_NON_POOLING` 或 `POSTGRES_URL`，并移除连接串中的 `sslmode`。
+
+```bash
+# 重置密码，至少 10 位
+npm run user:reset -- user@example.com "new-password"
+
+# 删除账号及其 Session、文件夹与收藏
+npm run user:delete -- user@example.com
+```
+
+删除账号不可恢复。执行前应确认目标邮箱，并对生产数据库做好备份。
+
+### 修复根级同名文件夹
+
+若确认要禁止根级重名，可新增迁移：
+
+```sql
+create unique index folders_user_root_name_unique
+  on folders (user_id, kind, name)
+  where parent_id is null;
+```
+
+执行前必须先清理已有的重复数据，否则索引创建会失败。清理时应把重复文件夹中的收藏合并到保留项，再删除多余文件夹，不能直接删除收藏。
+
+## 7. 安全与备份
+
+- 不启用 RLS 意味着数据库连接串一旦泄露，攻击者可读取所有账号数据。连接串只放在服务端环境变量中。
+- 所有新增查询必须包含 `where user_id = $currentUser`；更新与删除必须同时匹配 `id` 与 `user_id`。
+- 不把 `password_hash`、`token_hash` 或连接串写入日志。
+- 备份建议使用 Supabase 控制台的数据库备份能力，或在维护窗口用 `pg_dump` 导出；备份文件不得提交到仓库。
+- 恢复备份前先停止写入，确认目标数据库与环境变量指向正确。

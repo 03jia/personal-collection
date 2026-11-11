@@ -1,9 +1,12 @@
-import { and, asc, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { CollectionKind } from "@/lib/kinds";
 import { getDb } from "./client";
 import { bookmarks, folders } from "./schema";
 
 export type Bookmark = {
   id: string;
+  kind: CollectionKind;
+  externalId: string | null;
   folderId: string | null;
   url: string;
   title: string;
@@ -13,6 +16,7 @@ export type Bookmark = {
   siteName: string | null;
   faviconUrl: string | null;
   coverUrl: string | null;
+  meta: Record<string, unknown>;
   archived: boolean;
   createdAt: string;
   updatedAt: string;
@@ -30,6 +34,7 @@ export type SortKey = "recent" | "oldest" | "title";
 
 export type ListInput = {
   userId: string;
+  kind: CollectionKind;
   archived: boolean;
   folderIds?: string[] | null;
   unfiled?: boolean;
@@ -40,6 +45,7 @@ export type ListInput = {
 
 const toBookmark = (row: typeof bookmarks.$inferSelect): Bookmark => ({
   ...row,
+  kind: row.kind as CollectionKind,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -47,13 +53,14 @@ const toBookmark = (row: typeof bookmarks.$inferSelect): Bookmark => ({
 export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
   const conditions: SQL[] = [
     eq(bookmarks.userId, input.userId),
+    eq(bookmarks.kind, input.kind),
     eq(bookmarks.archived, input.archived),
   ];
 
   if (input.unfiled) {
     conditions.push(isNull(bookmarks.folderId));
   } else if (input.folderIds) {
-    conditions.push(sql`${bookmarks.folderId} = any(${input.folderIds})`);
+    conditions.push(inArray(bookmarks.folderId, input.folderIds));
   }
 
   if (input.tag) conditions.push(sql`${input.tag} = any(${bookmarks.tags})`);
@@ -87,7 +94,7 @@ export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
   return rows.map(toBookmark);
 }
 
-export async function listFolders(userId: string): Promise<Folder[]> {
+export async function listFolders(userId: string, kind: CollectionKind): Promise<Folder[]> {
   const db = getDb();
   const rows = await db
     .select({
@@ -97,13 +104,19 @@ export async function listFolders(userId: string): Promise<Folder[]> {
       position: folders.position,
     })
     .from(folders)
-    .where(eq(folders.userId, userId))
+    .where(and(eq(folders.userId, userId), eq(folders.kind, kind)))
     .orderBy(asc(folders.position), asc(folders.name));
 
   const directRows = await db
     .select({ folderId: bookmarks.folderId, value: sql<number>`count(*)::int` })
     .from(bookmarks)
-    .where(and(eq(bookmarks.userId, userId), eq(bookmarks.archived, false)))
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        eq(bookmarks.archived, false),
+      ),
+    )
     .groupBy(bookmarks.folderId);
 
   const direct = new Map(directRows.map((row) => [row.folderId ?? "", row.value]));
@@ -127,13 +140,14 @@ export async function listFolders(userId: string): Promise<Folder[]> {
   return rows.map((row) => ({ ...row, count: total(row.id) }));
 }
 
-export async function countUnfiled(userId: string): Promise<number> {
+export async function countUnfiled(userId: string, kind: CollectionKind): Promise<number> {
   const rows = await getDb()
     .select({ value: sql<number>`count(*)::int` })
     .from(bookmarks)
     .where(
       and(
         eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
         eq(bookmarks.archived, false),
         isNull(bookmarks.folderId),
       ),
@@ -141,34 +155,85 @@ export async function countUnfiled(userId: string): Promise<number> {
   return rows[0]?.value ?? 0;
 }
 
-export async function countArchived(userId: string): Promise<number> {
+export async function countArchived(userId: string, kind: CollectionKind): Promise<number> {
   const rows = await getDb()
     .select({ value: sql<number>`count(*)::int` })
     .from(bookmarks)
-    .where(and(eq(bookmarks.userId, userId), eq(bookmarks.archived, true)));
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        eq(bookmarks.archived, true),
+      ),
+    );
   return rows[0]?.value ?? 0;
 }
 
-export async function listTags(userId: string): Promise<{ name: string; count: number }[]> {
+export async function listTags(
+  userId: string,
+  kind: CollectionKind,
+): Promise<{ name: string; count: number }[]> {
   const rows = await getDb()
     .select({ name: sql<string>`tag`, count: sql<number>`count(*)::int` })
-    .from(sql`(select unnest(${bookmarks.tags}) as tag from ${bookmarks} where ${bookmarks.userId} = ${userId} and ${bookmarks.archived} = false) tags`)
+    .from(
+      sql`(select unnest(${bookmarks.tags}) as tag from ${bookmarks} where ${bookmarks.userId} = ${userId} and ${bookmarks.kind} = ${kind} and ${bookmarks.archived} = false) tags`,
+    )
     .groupBy(sql`tag`)
     .orderBy(sql`tag`);
   return rows;
 }
 
-export async function findBookmarkByUrl(userId: string, url: string): Promise<Bookmark | null> {
+export async function findBookmarkByUrl(
+  userId: string,
+  kind: CollectionKind,
+  url: string,
+): Promise<Bookmark | null> {
   const rows = await getDb()
     .select()
     .from(bookmarks)
-    .where(and(eq(bookmarks.userId, userId), eq(bookmarks.url, url)))
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        eq(bookmarks.url, url),
+      ),
+    )
+    .limit(1);
+  return rows[0] ? toBookmark(rows[0]) : null;
+}
+
+export async function findBookmarkByExternalId(
+  userId: string,
+  kind: CollectionKind,
+  externalId: string,
+): Promise<Bookmark | null> {
+  const rows = await getDb()
+    .select()
+    .from(bookmarks)
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        eq(bookmarks.externalId, externalId),
+      ),
+    )
+    .limit(1);
+  return rows[0] ? toBookmark(rows[0]) : null;
+}
+
+export async function getBookmark(userId: string, id: string): Promise<Bookmark | null> {
+  const rows = await getDb()
+    .select()
+    .from(bookmarks)
+    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId)))
     .limit(1);
   return rows[0] ? toBookmark(rows[0]) : null;
 }
 
 export async function createBookmark(input: {
   userId: string;
+  kind: CollectionKind;
+  externalId: string | null;
   folderId: string | null;
   url: string;
   title: string;
@@ -178,6 +243,7 @@ export async function createBookmark(input: {
   siteName: string | null;
   faviconUrl: string | null;
   coverUrl: string | null;
+  meta: Record<string, unknown>;
 }): Promise<Bookmark> {
   const rows = await getDb().insert(bookmarks).values(input).returning();
   return toBookmark(rows[0]);
@@ -195,6 +261,8 @@ export async function updateBookmark(
     siteName?: string | null;
     faviconUrl?: string | null;
     coverUrl?: string | null;
+    meta?: Record<string, unknown>;
+    archived?: boolean;
   },
 ): Promise<boolean> {
   const rows = await getDb()
@@ -220,13 +288,14 @@ export async function deleteBookmarks(userId: string, ids: string[]): Promise<nu
   if (ids.length === 0) return 0;
   const rows = await getDb()
     .delete(bookmarks)
-    .where(and(eq(bookmarks.userId, userId), sql`${bookmarks.id} = any(${ids})`))
+    .where(and(eq(bookmarks.userId, userId), inArray(bookmarks.id, ids)))
     .returning({ id: bookmarks.id });
   return rows.length;
 }
 
 export async function createFolder(
   userId: string,
+  kind: CollectionKind,
   name: string,
   parentId: string | null,
 ): Promise<string> {
@@ -236,7 +305,13 @@ export async function createFolder(
     const parent = await db
       .select({ id: folders.id })
       .from(folders)
-      .where(and(eq(folders.id, parentId), eq(folders.userId, userId)))
+      .where(
+        and(
+          eq(folders.id, parentId),
+          eq(folders.userId, userId),
+          eq(folders.kind, kind),
+        ),
+      )
       .limit(1);
     if (!parent[0]) throw new Error("父文件夹不存在");
   }
@@ -247,15 +322,35 @@ export async function createFolder(
     .where(
       and(
         eq(folders.userId, userId),
+        eq(folders.kind, kind),
         parentId ? eq(folders.parentId, parentId) : isNull(folders.parentId),
       ),
     );
 
   const rows = await db
     .insert(folders)
-    .values({ userId, name, parentId, position: (max[0]?.value ?? -1) + 1 })
+    .values({ userId, kind, name, parentId, position: (max[0]?.value ?? -1) + 1 })
     .returning({ id: folders.id });
   return rows[0].id;
+}
+
+export async function folderBelongsTo(
+  userId: string,
+  kind: CollectionKind,
+  folderId: string,
+): Promise<boolean> {
+  const rows = await getDb()
+    .select({ id: folders.id })
+    .from(folders)
+    .where(
+      and(
+        eq(folders.id, folderId),
+        eq(folders.userId, userId),
+        eq(folders.kind, kind),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 export async function renameFolder(userId: string, id: string, name: string): Promise<void> {
@@ -290,10 +385,15 @@ export async function listFolderSubtreeIds(userId: string, id: string): Promise<
 
 export async function deleteFolder(userId: string, id: string): Promise<void> {
   const ids = await listFolderSubtreeIds(userId, id);
-  await getDb().delete(folders).where(and(eq(folders.userId, userId), sql`${folders.id} = any(${ids})`));
+  await getDb()
+    .delete(folders)
+    .where(and(eq(folders.userId, userId), inArray(folders.id, ids)));
 }
 
-export async function getStats(userId: string): Promise<{ total: number; thisWeek: number }> {
+export async function getStats(
+  userId: string,
+  kind: CollectionKind,
+): Promise<{ total: number; thisWeek: number }> {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - 6);
@@ -304,7 +404,13 @@ export async function getStats(userId: string): Promise<{ total: number; thisWee
       thisWeek: sql<number>`count(*) filter (where ${bookmarks.createdAt} >= ${start.toISOString()})::int`,
     })
     .from(bookmarks)
-    .where(and(eq(bookmarks.userId, userId), eq(bookmarks.archived, false)));
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        eq(bookmarks.archived, false),
+      ),
+    );
 
   return rows[0] ?? { total: 0, thisWeek: 0 };
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronIcon, FolderIcon, PenIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import type { CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
 import { createFolderAction, deleteFolderAction, renameFolderAction } from "../actions";
 import { Confirm } from "./collection-view";
@@ -66,13 +67,15 @@ export function folderRowsInTreeOrder(folders: FolderOption[]) {
 const ROW =
   "group/row flex h-8 items-center gap-1.5 rounded-[6px] pr-1 text-[12.5px] transition-colors";
 const ICON_BUTTON =
-  "grid size-5 shrink-0 place-items-center rounded-[4px] text-muted opacity-0 transition-all hover:bg-surface hover:text-ink group-hover/row:opacity-100 focus-visible:opacity-100";
+  "grid size-5 shrink-0 place-items-center rounded-[4px] text-muted opacity-0 transition-all hover:bg-surface hover:text-ink group-hover/row:opacity-100 focus-visible:opacity-100 max-md:opacity-100";
 
 export function FolderRail({
+  kind,
   folders,
   selected,
   onSelect,
 }: {
+  kind: CollectionKind;
   folders: FolderOption[];
   selected: string | null;
   onSelect: (id: string | null) => void;
@@ -94,7 +97,7 @@ export function FolderRail({
       setDraft("");
       return;
     }
-    const result = await createFolderAction(name, parentId);
+    const result = await createFolderAction(kind, name, parentId);
     if (!result.ok) return toast.error(result.message);
     setCreating(null);
     setDraft("");

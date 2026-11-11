@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { ArchiveIcon, InboxIcon, LogoutIcon, PlusIcon } from "@/components/icons";
 import { logoutAction } from "@/features/auth/actions";
 import { cn } from "@/lib/utils";
+import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
 import { FolderRail, UNFILED } from "./folder-rail";
 
@@ -10,6 +12,7 @@ const CHIP =
   "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors";
 
 export type SidebarProps = {
+  kind: CollectionKind;
   email: string;
   folders: Folder[];
   tags: { name: string; count: number }[];
@@ -23,12 +26,23 @@ export type SidebarProps = {
   onFolder: (id: string | null) => void;
   onArchived: () => void;
   onTag: (name: string | null) => void;
+  actionLabel?: string;
   onNavigate?: () => void;
 };
 
 export function CollectionSidebar(props: SidebarProps) {
-  const { email, folders, tags, folder, showArchived, tag, stats, unfiledCount, archivedCount } =
-    props;
+  const {
+    kind,
+    email,
+    folders,
+    tags,
+    folder,
+    showArchived,
+    tag,
+    stats,
+    unfiledCount,
+    archivedCount,
+  } = props;
 
   function selectFolder(id: string | null) {
     props.onFolder(id);
@@ -53,10 +67,37 @@ export function CollectionSidebar(props: SidebarProps) {
         className="mt-6 flex h-10 items-center justify-center gap-1.5 rounded-control bg-ink text-[13px] font-medium text-bg transition-transform duration-150 hover:-translate-y-px active:translate-y-0 md:h-9"
       >
         <PlusIcon size={13} />
-        新增收藏
+        {props.actionLabel ?? "新增收藏"}
       </button>
 
-      <nav className="mt-6 space-y-0.5">
+      <nav aria-label="收藏分类" className="mt-6 space-y-0.5">
+        {collectionKinds.map((item) => (
+          <Link
+            key={item}
+            href={collectionKindMeta[item].route}
+            onClick={() => props.onNavigate?.()}
+            className={cn(
+              "flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12.5px] transition-colors md:h-8",
+              item === kind
+                ? "bg-ink font-medium text-bg"
+                : "text-muted hover:bg-subtle/60 hover:text-ink",
+            )}
+          >
+            <span className={item === kind ? "opacity-80" : "opacity-60"}>
+              {item === "site" ? <InboxIcon size={13} /> : <SkillGlyph />}
+            </span>
+            <span className="flex-1 truncate">{collectionKindMeta[item].label}</span>
+          </Link>
+        ))}
+      </nav>
+
+      <div className="mt-5 border-t border-border pt-4">
+        <div className="px-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+          {collectionKindMeta[kind].label}
+        </div>
+      </div>
+
+      <nav className="mt-2 space-y-0.5">
         <RailButton
           active={!folder && !showArchived}
           onClick={() => selectFolder(null)}
@@ -88,6 +129,7 @@ export function CollectionSidebar(props: SidebarProps) {
       </div>
       <div className="rail-scroll mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <FolderRail
+          kind={kind}
           folders={folders}
           selected={folder}
           onSelect={(id) => {
@@ -140,6 +182,15 @@ export function CollectionSidebar(props: SidebarProps) {
         </form>
       </div>
     </div>
+  );
+}
+
+function SkillGlyph() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+      <path d="M6.2 2.4 7.3 5.3l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9L2.2 6.4l2.9-1.1z" strokeLinejoin="round" />
+      <path d="M11.4 9.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" strokeLinejoin="round" />
+    </svg>
   );
 }
 

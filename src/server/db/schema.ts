@@ -2,6 +2,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -9,6 +10,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const users = pgTable(
   "users",
@@ -41,6 +43,7 @@ export const folders = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("site"),
     name: text("name").notNull(),
     parentId: uuid("parent_id").references((): AnyPgColumn => folders.id, {
       onDelete: "cascade",
@@ -49,9 +52,10 @@ export const folders = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    index("folders_user_parent_idx").on(table.userId, table.parentId),
-    uniqueIndex("folders_user_parent_name_unique").on(
+    index("folders_user_kind_parent_idx").on(table.userId, table.kind, table.parentId),
+    uniqueIndex("folders_user_kind_parent_name_unique").on(
       table.userId,
+      table.kind,
       table.parentId,
       table.name,
     ),
@@ -65,6 +69,8 @@ export const bookmarks = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("site"),
+    externalId: text("external_id"),
     folderId: uuid("folder_id").references(() => folders.id, { onDelete: "set null" }),
     url: text("url").notNull(),
     title: text("title").notNull(),
@@ -74,18 +80,23 @@ export const bookmarks = pgTable(
     siteName: text("site_name"),
     faviconUrl: text("favicon_url"),
     coverUrl: text("cover_url"),
+    meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
     archived: boolean("archived").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("bookmarks_user_url_unique").on(table.userId, table.url),
-    index("bookmarks_user_archived_created_idx").on(
+    uniqueIndex("bookmarks_user_kind_url_unique").on(table.userId, table.kind, table.url),
+    uniqueIndex("bookmarks_user_kind_external_unique")
+      .on(table.userId, table.kind, table.externalId)
+      .where(sql`${table.externalId} is not null`),
+    index("bookmarks_user_kind_archived_created_idx").on(
       table.userId,
+      table.kind,
       table.archived,
       table.createdAt,
     ),
-    index("bookmarks_user_folder_idx").on(table.userId, table.folderId),
+    index("bookmarks_user_kind_folder_idx").on(table.userId, table.kind, table.folderId),
   ],
 );
 

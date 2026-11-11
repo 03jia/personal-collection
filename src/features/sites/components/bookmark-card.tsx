@@ -130,7 +130,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
             <CheckIcon size={11} />
           </button>
         ) : (
-          <div className="pointer-events-none absolute right-1.5 top-1.5 flex gap-0.5 rounded-[6px] border border-border bg-surface/95 p-0.5 opacity-0 shadow-card transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+          <div className="pointer-events-none absolute right-1.5 top-1.5 z-10 flex gap-0.5 rounded-[6px] border border-border bg-surface/95 p-0.5 opacity-0 shadow-card transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 max-md:pointer-events-auto max-md:opacity-100">
             <a
               href={item.url}
               target="_blank"
@@ -252,7 +252,7 @@ export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) 
         ))}
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
         <button
           type="button"
           aria-label="编辑"

@@ -1,0 +1,576 @@
+# 个人收藏夹 · 接口文档
+
+- 版本：v1.1
+- 日期：2026-11-11
+- 状态：与当前 Server Actions 实现一致
+- 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
+
+## 1. 接口形态
+
+项目没有对外 REST API。页面通过 Next.js Server Actions 完成认证与写操作，所有 Action 位于：
+
+- `src/features/auth/actions.ts`
+- `src/features/sites/actions.ts`
+- `src/features/skills/actions.ts`
+
+调用方式由 React 客户端直接导入函数，或在 `<form action={...}>` 中使用。Action 在服务端执行，浏览器不直接接触数据库。
+
+### 1.1 通用返回结构
+
+收藏与文件夹写操作统一返回：
+
+```ts
+type ActionResult<T = undefined> =
+  | ({ ok: true } & (T extends undefined ? object : T))
+  | { ok: false; message: string };
+```
+
+示例：
+
+```json
+{ "ok": true, "id": "0b3f..." }
+```
+
+```json
+{ "ok": false, "message": "这个链接已经收藏过了", "id": "0b3f..." }
+```
+
+认证表单使用独立的返回结构：
+
+```ts
+type AuthState = { error: string | null };
+```
+
+### 1.2 鉴权约定
+
+| 函数 | 用途 | 未登录行为 |
+| --- | --- | --- |
+| `requirePageUser()` | 页面取数前校验 | `redirect("/login")` |
+| `requireUser()` | Server Action 内校验 | 抛出 `UNAUTHENTICATED` |
+| `guard()` | 包装 Action，转换异常 | 返回 `{ ok: false, message: "登录状态已失效，请重新登录" }` |
+
+所有写操作与外部抓取 Action（包括 `previewSiteAction`）都要求登录，并在入口调用 `requireUser()`。
+
+### 1.3 通用错误
+
+| 场景 | 返回 |
+| --- | --- |
+| 未登录或 Session 失效 | `{ ok: false, message: "登录状态已失效，请重新登录" }` |
+| 输入校验失败 | 各接口自定义提示，通常为 `{ ok: false, message: "填写内容不完整" }` |
+| 数据库或未知异常 | `{ ok: false, message: "操作失败，请稍后重试" }` |
+| 文件夹同级重名 | `{ ok: false, message: "已存在同名文件夹" }` |
+
+`guard()` 会捕获所有未处理异常并返回通用提示；不会把数据库错误细节返回给客户端。
+
+## 2. 认证接口
+
+### 2.1 `registerAction`
+
+注册账号并直接创建登录会话。
+
+```ts
+registerAction(prevState: AuthState, formData: FormData): Promise<AuthState>
+```
+
+表单字段：
+
+| 字段 | 类型 | 规则 |
+| --- | --- | --- |
+| `email` | string | trim、转小写、合法邮箱、最多 200 字符 |
+| `password` | string | 10–200 字符 |
+| `confirmPassword` | string | 与 `password` 一致 |
+| `invite` | string | 与 `SIGNUP_INVITE_CODE` 去空格后完全一致 |
+
+成功行为：
+
+1. 插入 `users`。
+2. 创建 Session，写入 `collection_session` Cookie。
+3. `revalidatePath("/", "layout")`。
+4. `redirect("/")`。
+
+可能的错误：
+
+| 条件 | `error` |
+| --- | --- |
+| 未配置邀请码或为空 | `注册已关闭` |
+| 邮箱格式错误或密码长度不合规 | `邮箱格式不正确，或密码少于 10 位` |
+| 两次密码不一致 | `两次输入的密码不一致` |
+| 邀请码错误 | `邀请码不正确` |
+| 邮箱已存在 | `该邮箱已注册` |
+
+说明：
+
+- 邀请码是所有受邀用户共用的一个值，不是每人独立邀请码。
+- 前端先用 `^[^\s@]+@[^\s@]+\.[^\s@]{2,}$` 校验邮箱，并在注册时校验密码非空、至少 10 位、确认密码一致；服务端 zod 校验仍是最终判定。
+- 注册成功后不会返回 JSON，而是由 Next.js 执行重定向。
+- 邮箱唯一性先查后插；并发注册同一邮箱时，数据库唯一索引会抛错，最终由 Next 的错误边界处理，当前没有转换为友好提示。
+
+### 2.2 `loginAction`
+
+邮箱密码登录。
+
+```ts
+loginAction(prevState: AuthState, formData: FormData): Promise<AuthState>
+```
+
+表单字段：
+
+| 字段 | 类型 | 规则 |
+| --- | --- | --- |
+| `email` | string | trim、转小写、合法邮箱、最多 200 字符 |
+| `password` | string | 1–200 字符 |
+
+成功行为：创建 Session，`revalidatePath("/", "layout")`，`redirect("/")`。
+
+错误：
+
+| 条件 | `error` |
+| --- | --- |
+| 邮箱或密码为空、格式错误 | `请输入邮箱和密码` |
+| 用户不存在或密码错误 | `邮箱或密码不正确` |
+
+用户不存在与密码错误使用同一提示，避免枚举账号。
+
+### 2.3 `logoutAction`
+
+删除当前 Session 与 Cookie，并跳转登录页。
+
+```ts
+logoutAction(): Promise<void>
+```
+
+行为：按 Cookie 中的 token 删除数据库记录，清除 Cookie，`redirect("/login")`。
+
+### 2.4 `requirePageUser`
+
+页面专用鉴权。
+
+```ts
+requirePageUser(): Promise<{ id: string; email: string }>
+```
+
+未登录时重定向 `/login`；已登录返回用户。
+
+## 3. 收藏与文件夹接口
+
+### 3.1 `previewSiteAction`
+
+抓取网页元信息，用于新增或编辑收藏时预填。
+
+```ts
+previewSiteAction(rawUrl: string): Promise<
+  | { ok: true; preview: SitePreview }
+  | { ok: false; message: string }
+>
+```
+
+`SitePreview`：
+
+```ts
+type SitePreview = {
+  url: string;
+  title: string;
+  summary: string | null;
+  siteName: string | null;
+  faviconUrl: string | null;
+  coverUrl: string | null;
+};
+```
+
+**鉴权：要求登录。** 未登录调用返回 `{ ok: false, message: "登录状态已失效，请重新登录" }`。当前没有按用户/IP 限流，新增抓取入口时必须复用鉴权。
+
+抓取规则：
+
+| 项 | 规则 |
+| --- | --- |
+| 协议 | 仅 `http` / `https` |
+| 主机 | 拒绝 `localhost`、`*.localhost`、`0.0.0.0` |
+| IPv4 | 拒绝 `0/8`、`10/8`、`127/8`、`169.254/16`、`172.16/12`、`192.168/16`、`100.64/10` |
+| IPv6 | 拒绝 `::1`、`::`、`fc00::/7`，并检查 `::ffff:` 映射地址 |
+| DNS | 解析出的所有地址都必须是公网地址 |
+| 重定向 | 手动跟随，最多 3 次；每一跳重新校验 |
+| 超时 | 8 秒 |
+| 响应体 | 最多 2MB，超限立即取消 |
+| 内容类型 | 仅 HTML 或 `text/plain` |
+
+元信息优先级：
+
+| 字段 | 来源 |
+| --- | --- |
+| `title` | `og:title` → `<title>` → 主机名 |
+| `summary` | `og:description` → `meta[name=description]` → `twitter:description` |
+| `siteName` | `og:site_name` → 主机名 |
+| `faviconUrl` | `link[rel~=icon]` → `/favicon.ico` |
+| `coverUrl` | `og:image` → `twitter:image` |
+
+错误消息包括：`只支持 http/https 链接`、`不能抓取本机或内网地址`、`域名解析失败`、`抓取超时`、`重定向次数过多`、`页面超过 2MB，无法抓取`、`该链接不是网页`、`目标站点返回 <status>`、`无法访问该链接`。
+
+已知边界：DNS 校验与实际连接之间仍存在 DNS rebinding 的理论窗口；当前通过校验全部解析地址降低风险，但没有把连接绑定到已校验的 IP。
+
+### 3.2 `createBookmarkAction`
+
+新增收藏。
+
+```ts
+createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>>
+```
+
+输入：
+
+```ts
+{
+  url: string;
+  title: string;
+  summary: string | null;
+  note: string;
+  folderId: string | null;
+  tags: string[];
+  siteName: string | null;
+  faviconUrl: string | null;
+  coverUrl: string | null;
+}
+```
+
+校验：
+
+| 字段 | 规则 |
+| --- | --- |
+| `url` | 非空，归一化后必须是 `http` / `https` |
+| `title` | 1–200 字符 |
+| `summary` | 最多 500 字符，可为 `null` |
+| `note` | 最多 2000 字符；空字符串存为 `null` |
+| `folderId` | UUID 或 `null` |
+| `tags` | 最多 8 个，每个 1–20 字符 |
+| `siteName` | 最多 80 字符 |
+| `faviconUrl` / `coverUrl` | 合法 URL 或 `null` |
+
+成功返回新收藏 `id`。同一用户、同一分类下 URL 已存在时返回：
+
+```json
+{ "ok": false, "message": "这个链接已经收藏过了", "id": "<已有收藏 id>" }
+```
+
+注意：该分支的消息与 `id` 同时存在，但类型上属于失败分支；客户端当前只展示 `message`，不跳转到已有条目。
+
+URL 归一化会：
+
+1. 去掉 hash。
+2. 域名转小写并去掉开头的 `www.`。
+3. 清除 URL 内嵌的账号密码。
+4. 删除 `utm_*`、`fbclid`、`gclid`、`ref`、`spm` 参数。
+5. 去掉路径末尾斜杠。
+
+### 3.3 `updateBookmarkAction`
+
+更新收藏的标题、摘要、备注、文件夹、标签与元信息。
+
+```ts
+updateBookmarkAction(id: string, input: unknown): Promise<ActionResult>
+```
+
+输入结构与 `createBookmarkAction` 相同，但：
+
+- **`url` 会被校验，却不会被写入数据库。** 收藏创建后 URL 不可修改；客户端在编辑模式下也禁用了链接输入框。
+- 更新条件为 `id + userId`，无法修改其他用户的条目。
+- 条目不存在时返回 `{ ok: false, message: "条目不存在" }`。
+- 成功后更新 `updated_at`。
+
+### 3.4 `setArchivedAction`
+
+归档或恢复收藏。
+
+```ts
+setArchivedAction(id: string, archived: boolean): Promise<ActionResult>
+```
+
+行为：
+
+- 更新 `archived` 与 `updated_at`。
+- 查询条件带 `userId`。
+- 当前没有显式校验 `id` 是否为 UUID，也没有检查是否真的更新到记录；不存在或不属于当前用户时仍可能返回成功。
+
+### 3.5 `deleteBookmarksAction`
+
+批量删除收藏。
+
+```ts
+deleteBookmarksAction(ids: string[]): Promise<ActionResult>
+```
+
+规则：
+
+- `ids` 必须为 1–500 个合法 UUID。
+- 删除条件为 `userId + id IN (ids)`（Drizzle `inArray`），数组参数由驱动展开，不拼接字符串。
+- 删除是永久的，不进入回收站。
+
+### 3.6 `createFolderAction`
+
+新建文件夹。
+
+```ts
+createFolderAction(
+  kind: CollectionKind,
+  rawName: string,
+  parentId: string | null,
+): Promise<ActionResult<{ id: string }>>
+```
+
+规则：
+
+| 项 | 规则 |
+| --- | --- |
+| `kind` | `site` 或 `skill`；决定文件夹归属的分类 |
+| `rawName` | trim 后 1–24 字符 |
+| `parentId` | `null` 或合法 UUID；非空时必须是当前用户、同一 `kind` 的文件夹 |
+| 排序 | 同级 `position` 取当前最大值 + 1 |
+
+错误：
+
+- 名称不合规：`文件夹名称需为 1–24 个字符`
+- 父文件夹 ID 格式错误：`父文件夹不存在`
+- 非根级同名：`已存在同名文件夹`
+- 根级同名：**当前不会报错**，因为唯一索引不约束 `parent_id IS NULL`
+
+### 3.7 `renameFolderAction`
+
+重命名文件夹。
+
+```ts
+renameFolderAction(id: string, rawName: string): Promise<ActionResult>
+```
+
+规则：
+
+- 名称 trim 后 1–24 字符。
+- 更新条件为 `id + userId`。
+- **当前没有检查更新行数**：传入不存在或不属于当前用户的 id 仍可能返回成功，但不会修改任何数据。
+- 非根级重名由数据库唯一索引拦截，并转换为 `已存在同名文件夹`；根级重名不会被拦截。
+
+### 3.8 `deleteFolderAction`
+
+删除文件夹及其子树。
+
+```ts
+deleteFolderAction(id: string): Promise<ActionResult>
+```
+
+行为：
+
+1. 读取当前用户的全部文件夹（当前实现不限分类；子文件夹通过 `parent_id` 关联，实际仍落在同一分类）。
+2. 在内存中构建以 `id` 为根的子树 ID 列表。
+3. 一次性删除这些文件夹。
+4. 由于 `bookmarks.folder_id` 为 `ON DELETE SET NULL`，树内收藏**不会删除**，会变为未归档。
+
+当前没有校验 id 是否属于当前用户；如果 id 不属于当前用户，子树查询只包含该 id，删除条件同时带 `userId`，因此不会删除他人数据。
+
+### 3.9 `normalizeInputUrl`
+
+URL 归一化辅助函数。
+
+```ts
+normalizeInputUrl(raw: string): Promise<string | null>
+```
+
+- 自动补 `https://`（没有协议时）。
+- 返回归一化 URL 或 `null`。
+- 当前客户端没有调用该函数，保留为后续输入框实时预览使用。
+
+## 4. Skills 接口
+
+Skills 相关 Action 均位于 `src/features/skills/actions.ts`，全部要求登录。外部请求固定指向 skills.sh 与 raw.githubusercontent.com，不接受客户端传入任意抓取地址。
+
+### 4.1 `searchSkillsAction`
+
+按关键词搜索 skills.sh。
+
+```ts
+searchSkillsAction(
+  query: string,
+): Promise<{ ok: true; results: SkillSearchResult[] } | { ok: false; message: string }>
+```
+
+`SkillSearchResult`：
+
+```ts
+type SkillSearchResult = {
+  id: string;
+  source: string;
+  skillId: string;
+  name: string;
+  installs: number;
+};
+```
+
+规则：
+
+| 项 | 规则 |
+| --- | --- |
+| 关键词 | trim 后 2–80 字符 |
+| 上游请求 | `GET https://www.skills.sh/api/search?q=<query>&limit=100` |
+| 超时 | 10 秒 |
+| 过滤 | 丢弃缺少字段、`source` 不符合 `owner/repo` 或 `skillId` 含非法字符的结果 |
+| 展示数量 | 请求上游 `limit=100`，过滤非法条目后全部返回，当前不做客户端截断 |
+
+错误：
+
+| 条件 | `message` |
+| --- | --- |
+| 关键词少于 2 字符 | `请输入至少 2 个字符` |
+| skills.sh 不可用或返回非 2xx | `skills.sh 暂不可用，可稍后重试` |
+| 未登录 | `登录状态已失效，请重新登录` |
+
+### 4.2 `loadSkillDetailAction`
+
+读取单个 Skill 的详情与 `SKILL.md` 快照。
+
+```ts
+loadSkillDetailAction(
+  source: string,
+  skillId: string,
+  options?: { force?: boolean },
+): Promise<{ ok: true; detail: SkillDetail } | { ok: false; message: string }>
+```
+
+`SkillDetail`：
+
+```ts
+type SkillDetail = {
+  source: string;
+  skillId: string;
+  name: string;
+  summary: string | null;
+  installCommand: string | null;
+  installs: number | null;
+  stars: string | null;
+  firstSeen: string | null;
+  repository: string | null;
+  skillMd: string | null;
+  detailUrl: string;
+  partial: boolean;
+};
+```
+
+规则：
+
+- `source` 必须匹配 `owner/repo`，`skillId` 只允许字母、数字、点、下划线与连字符。
+- 默认读取 5 分钟内存缓存（最多 50 条）；`force: true` 绕过缓存，用于刷新。
+- `SKILL.md` 优先从 `https://raw.githubusercontent.com/{source}/main/skills/{skillId}/SKILL.md` 读取完整内容；raw 获取失败时才回退到详情页的预览片段。
+- 详情页抓取失败时仍返回 `ok: true`，`partial: true`，并尽量保留 `SKILL.md`。
+- 单次外部请求超时 10 秒。
+
+错误：`技能标识不合法`、`详情读取失败，可稍后重试`、`登录状态已失效，请重新登录`。
+
+### 4.3 `saveSkillAction`
+
+保存或更新一个 Skill 收藏。
+
+```ts
+saveSkillAction(
+  input: unknown,
+): Promise<
+  { ok: true; id: string; created: boolean; restored: boolean } | { ok: false; message: string }
+>
+```
+
+输入：
+
+```ts
+{
+  detail: SkillDetail;
+  folderId: string | null;
+  tagNames: string[];
+  note: string;
+}
+```
+
+校验：
+
+| 字段 | 规则 |
+| --- | --- |
+| `detail` | 字段结构与 `SkillDetail` 一致；`skillMd` 最多 200,000 字符 |
+| `folderId` | UUID 或 `null`；非空时必须是当前用户、`kind = "skill"` 的文件夹 |
+| `tagNames` | 最多 8 个，每个 1–20 字符 |
+| `note` | trim 后最多 2000 字符；空字符串存为 `null` |
+
+行为：
+
+- `externalId` 为 `${source}/${skillId}`。
+- 已存在同一 `(userId, kind, externalId)` 时更新文件夹、标题、摘要、备注、标签与快照，返回 `created: false`。
+- 已存在条目若处于归档状态，保存时自动取消归档，并返回 `restored: true`。
+- 不存在时插入 `bookmarks(kind = "skill")`，返回 `created: true`。
+- 更新时允许清空文件夹、标签与备注。
+- 成功后 `revalidatePath("/skills")`。
+
+错误：`保存内容不完整`、`技能标识不合法`、`文件夹不存在`、`登录状态已失效，请重新登录`。
+
+### 4.4 `refreshSkillAction`
+
+强制刷新单条 Skill 的元数据。
+
+```ts
+refreshSkillAction(id: string): Promise<{ ok: true } | { ok: false; message: string }>
+```
+
+规则：
+
+- `id` 必须为 UUID，且属于当前用户、`kind = "skill"`。
+- 条目缺少可解析的 Skill `meta` 时返回 `该条目缺少技能信息`。
+- 抓取使用 `force: true`，失败时保留旧快照并返回错误。
+- 刷新成功后更新标题、摘要与 `meta`，不修改文件夹、标签与备注。
+
+### 4.5 `refreshSkillsAction`
+
+批量刷新 Skill 元数据。
+
+```ts
+refreshSkillsAction(
+  ids: string[],
+): Promise<{ ok: true; updated: number; failed: number } | { ok: false; message: string }>
+```
+
+规则：
+
+- 最多 200 个 UUID，重复 id 会去重。
+- 并发 3 个，逐个统计成功与失败。
+- 单条失败不影响其他条目，返回 `{ ok: true, updated, failed }`。
+- 至少一条成功时 `revalidatePath("/skills")`。
+
+错误：`请选择要刷新的条目`、`登录状态已失效，请重新登录`。
+
+## 5. 页面路由
+
+项目没有 Route Handler；页面路由如下。
+
+| 路径 | 鉴权 | 说明 |
+| --- | --- | --- |
+| `/login` | 公开 | 登录与注册。已登录访问会重定向 `/` |
+| `/` | 公开 | 重定向到 `/sites` |
+| `/sites` | 需要登录 | 网站收藏页。未登录重定向 `/login` |
+| `/skills` | 需要登录 | Skills 收藏页。未登录重定向 `/login` |
+
+`/sites` 与 `/skills` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
+
+## 6. 后续接口规划
+
+按优先级排列，实际实现前需先更新本文档与 PRD：
+
+| 优先级 | 能力 | 说明 |
+| --- | --- | --- |
+| P1 | 注册/登录限流 | 在 Action 入口按 IP、邮箱或用户维度限流 |
+| P1 | 抓取频率限制 | 为 `previewSiteAction`、Skills 搜索与刷新增加按用户/IP 的限流 |
+| P1 | 书签导入 | 上传 `bookmarks.html`，解析文件夹树并按 URL 去重 |
+| P1 | Bookmarklet 保存 | 提供预填链接的落点页 |
+| P1 | 元信息刷新 | 对已有收藏重新抓取标题、摘要、封面与图标 |
+| P1 | 服务端分页与检索 | 列表接口接受 `page`、`pageSize`、`q`、`tag`、`folderId` |
+| P2 | 数据导出 | 导出浏览器书签 HTML 或 JSON |
+| P2 | 密码自助重置 | 邮件一次性链接 |
+| P2 | AI 模型收藏 | 新增 `kind = "model"` 与对应的搜索、保存 Action |
+
+新增 Action 的约定：
+
+1. 函数所在文件使用 `"use server"`。
+2. 第一行调用 `requireUser()`，并用 `guard()` 包装。
+3. 输入用 zod 校验，不信任客户端类型。
+4. 数据访问层强制传入 `userId`。
+5. 返回 `{ ok, message? }`，不把底层异常直接暴露给客户端。
+6. 写操作成功后调用与分类对应的 `revalidatePath`。

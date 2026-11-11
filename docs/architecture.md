@@ -1,0 +1,325 @@
+# 个人收藏夹 · 技术架构
+
+- 版本：v1.1
+- 日期：2026-11-11
+- 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
+
+## 1. 架构结论
+
+单体 Next.js 应用，部署在 Vercel；页面与 Server Actions 运行在 Node runtime；数据全部存放在 Supabase Postgres。
+
+网站收藏与 Skills 共用一套数据模型：`bookmarks` 与 `folders` 都带 `kind` 字段（`site` / `skill`），页面按分类过滤。这样新增分类（例如未来的 `model`）不需要复制表结构与数据访问层。
+
+```text
+浏览器
+  │ httpOnly Cookie: collection_session
+  ▼
+Next.js App Router（Vercel / Node runtime）
+  ├─ Server Component：校验 Session、读取数据、拼装页面
+  ├─ Client Component：筛选、弹窗、选择与交互状态
+  └─ Server Actions：认证与收藏写操作
+        │ Drizzle ORM + pg Pool
+        ▼
+Supabase Postgres
+```
+
+关键取舍：
+
+- **不用 Supabase Auth**：需求是邀请码注册与邮箱密码登录，自建认证可避免额外 SDK 与前端会话同步，Session 直接存库，服务端可立即吊销。
+- **不用 RLS 作为唯一隔离**：应用只通过服务端连接串访问数据库，所有 repository 方法强制传入 `userId`。RLS 关闭，隔离由代码保证；这要求任何新增查询都必须带归属条件。
+- **不用 Edge runtime**：`pg`、`node:crypto`、`node:dns` 都需要 Node runtime。
+- **不做静态导出**：页面依赖 Cookie 与实时数据库，必须动态渲染。
+- **统一表 + `kind` 分类**：不为网站和 Skills 各建一套表；分类差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
+
+## 2. 技术选型
+
+| 依赖 | 版本 | 用途 | 选择理由 |
+| --- | --- | --- | --- |
+| `next` | 15.5.29 | 路由、RSC、Server Actions | App Router 可在服务端完成鉴权与取数 |
+| `react` / `react-dom` | 19.1.0 | UI | 与 Next 15 配套 |
+| `typescript` | 5.x | 类型 | `strict`，构建前做类型检查 |
+| `tailwindcss` | 4.x | 样式 | 与现有设计 token 配合，无需额外 UI 库 |
+| `drizzle-orm` | 0.44.7 | ORM | 类型安全、SQL 可控、迁移文件可审阅 |
+| `drizzle-kit` | 0.31.6 | 迁移生成 | 从 schema 生成 SQL |
+| `pg` | 8.16.3 | Postgres 驱动 | 直接使用连接池，兼容 Supabase pooler |
+| `zod` | 3.25.76 | 输入校验 | Server Action 边界统一校验 |
+| `cheerio` | 1.1.2 | HTML 解析 | 抓取标题与 Open Graph 元信息 |
+| `sonner` | 2.0.7 | Toast | 轻量，无额外样式体系 |
+| `clsx` + `tailwind-merge` | - | 类名组合 | 处理条件样式与覆盖 |
+
+新增依赖必须在本表登记用途与理由。
+
+## 3. 目录结构与依赖方向
+
+```text
+src/app
+  layout.tsx              # 根布局、Toaster
+  globals.css             # 设计 token、动画、工具类
+  page.tsx                # 重定向到 /sites
+  sites/page.tsx          # 网站收藏页，服务端取数
+  skills/page.tsx         # Skills 收藏页，服务端取数
+  login/page.tsx          # 登录 / 注册页
+
+src/features/auth
+  actions.ts              # 注册、登录、退出、页面鉴权
+  components/auth-form.tsx
+
+src/features/sites
+  actions.ts              # 收藏与文件夹的 Server Actions
+  preview.ts              # 元信息抓取与 SSRF 防护
+  components/
+    collection-view.tsx   # 网站收藏页容器与筛选状态
+    collection-sidebar.tsx
+    folder-rail.tsx
+    bookmark-card.tsx
+    bookmark-dialog.tsx
+
+src/features/skills
+  actions.ts              # Skills 搜索、详情、保存、刷新 Actions
+  skills.ts               # skills.sh 搜索、详情解析、SKILL.md 抓取与缓存
+  components/
+    skills-view.tsx       # 页面容器、两个 Tab、筛选与批量操作
+    skill-discovery.tsx   # skills.sh 搜索与结果列表
+    skill-drawer.tsx      # 详情抽屉与保存表单
+
+src/server/auth
+  password.ts             # scrypt 哈希与校验
+  session.ts              # Session 创建、销毁、读取
+
+src/server/db
+  client.ts               # pg Pool 与 Drizzle 实例
+  schema.ts               # 表定义
+  bookmarks.ts            # 收藏与文件夹数据访问
+
+src/lib
+  kinds.ts                # 分类定义、分类元数据、Skill meta schema
+  format.ts               # 日期、安装量等展示格式化
+  validation.ts           # URL 归一化、私有地址判断
+  utils.ts                # cn()
+
+src/components
+  icons.tsx               # 共享 SVG 图标
+```
+
+依赖方向：
+
+```text
+app → features → server/db
+app → server/auth
+features → lib
+server → lib
+components/icons ← 任意层
+```
+
+禁止：
+
+- `server/db` 反向依赖 `features` 或 `app`
+- `lib` 依赖 React、Next 或数据库
+- 客户端组件直接导入 `server/db` 的运行时模块；只允许 `import type`
+
+## 4. 认证与会话
+
+### 4.1 注册
+
+1. 读取 `SIGNUP_INVITE_CODE`，为空则直接拒绝。
+2. zod 校验邮箱、密码、确认密码与邀请码。
+3. 比较两次密码，再比较邀请码。
+4. 查询邮箱是否已存在。
+5. 使用 scrypt 生成密码哈希并插入 `users`。
+6. 创建 Session，写入 Cookie。
+7. `revalidatePath("/", "layout")` 后跳转 `/`（再重定向到 `/sites`）。
+
+### 4.2 登录
+
+1. 邮箱规范化后查询用户。
+2. 使用 `timingSafeEqual` 校验 scrypt 哈希。
+3. 用户不存在与密码错误返回同一句“邮箱或密码不正确”，避免枚举。
+4. 创建 Session 并跳转 `/`。
+
+### 4.3 Session
+
+| 项 | 值 |
+| --- | --- |
+| Cookie 名 | `collection_session` |
+| Cookie 内容 | 32 字节随机值的 base64url 编码 |
+| 数据库存储 | token 的 SHA-256 十六进制 |
+| 有效期 | 30 天 |
+| 属性 | `httpOnly`、`sameSite=lax`、生产环境 `secure`、`path=/` |
+| 清理 | 每次创建 Session 时删除所有已过期 Session |
+
+读取流程：Cookie → 哈希 → `sessions` 联表 `users` → 校验 `expiresAt > now()`。无效、过期或不存在均视为未登录。
+
+### 4.4 页面与 Action 鉴权
+
+- 页面：`requirePageUser()`，未登录 `redirect("/login")`。
+- 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `guard()` 转成 `{ ok: false, message }`。
+- 外部抓取 Action（`previewSiteAction`、Skills 搜索与详情）同样先调用 `requireUser()`；当前尚未限流，新增抓取入口必须复用鉴权。
+- 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。
+
+## 5. 关键流程
+
+### 5.1 新增收藏
+
+```text
+用户粘贴 URL
+  → previewSiteAction（可选，需登录）
+      → 校验协议与 DNS
+      → fetch（手动重定向，最多 3 次）
+      → 限制 2MB
+      → cheerio 解析
+      → 返回预填数据
+  → 用户确认
+  → createBookmarkAction
+      → zod 校验
+      → normalizeUrl
+      → 查询同账号、同分类、同 URL
+      → 插入 bookmarks
+      → revalidatePath("/sites") 与 "/skills"
+```
+
+### 5.2 Skills 保存与刷新
+
+```text
+搜索 Skills
+  → searchSkillsAction
+      → requireUser
+      → GET https://www.skills.sh/api/search?q=<query>&limit=100
+      → 校验 source 与 skillId 格式，过滤非法条目
+  → 用户打开详情
+  → loadSkillDetailAction
+      → 命中 5 分钟内存缓存则直接返回
+      → GET https://www.skills.sh/{source}/{skillId}
+      → cheerio 解析 JSON-LD、安装命令、仓库、Stars 等
+      → 优先 GET raw.githubusercontent.com/{source}/main/skills/{skillId}/SKILL.md
+      → raw 失败时回退到详情页预览片段
+      → 页面抓取失败时返回 partial: true，并保留可用的 SKILL.md
+  → saveSkillAction
+      → 校验 source/skillId 与文件夹归属（kind = "skill"）
+      → 以 source/skillId 查询 external_id
+      → 已存在则更新文件夹、标签、备注与快照；归档条目自动恢复
+      → 不存在则插入 bookmarks(kind = "skill", external_id = source/skillId)
+```
+
+刷新使用同一套抓取函数并强制绕过缓存；单条刷新与批量刷新（最多 200 条、并发 3）失败时保留旧快照。
+
+| 约束 | 值 |
+| --- | --- |
+| 请求超时 | 10 秒 |
+| 详情缓存 | 进程内 5 分钟，最多 50 条；`partial` 结果不缓存 |
+| 搜索结果数量 | 请求上游 `limit=100`，过滤非法条目后全部展示，当前不做客户端截断 |
+| 标识符校验 | `source` 必须匹配 `owner/repo`，`skillId` 仅允许字母、数字、点、下划线与连字符 |
+| 失败降级 | 详情页失败返回 `partial: true`；`SKILL.md` 失败返回 `null` |
+
+外部请求只允许固定的 skills.sh 与 raw.githubusercontent.com 地址，不接受客户端传入任意 URL。
+
+### 5.3 URL 归一化
+
+`normalizeUrl` 的执行顺序：
+
+1. `trim` 后交给 `new URL`，失败返回 `null`。
+2. 只允许 `http:` 与 `https:`。
+3. 清空 hash。
+4. 域名转小写并去掉开头的 `www.`。
+5. 清空 username 与 password。
+6. 删除 `utm_*`、`fbclid`、`gclid`、`ref`、`spm` 参数。
+7. 去掉路径末尾斜杠。
+8. 去掉字符串末尾斜杠。
+
+因此 `https://www.example.com/a/?utm_source=x#top` 与 `https://example.com/a` 会被判为同一条。
+
+### 5.4 元信息抓取与 SSRF 防护
+
+每一跳重定向都会重新执行完整校验，而不是只校验首个 URL。
+
+| 防护 | 实现 |
+| --- | --- |
+| 协议 | 仅 `http` / `https` |
+| 主机名 | 拒绝 `localhost`、`*.localhost`、`0.0.0.0` |
+| IPv4 | 拒绝 `0/8`、`10/8`、`127/8`、`169.254/16`、`172.16/12`、`192.168/16`、`100.64/10` |
+| IPv6 | 拒绝 `::1`、`::`、`fc00::/7`，并递归检查 `::ffff:` 映射地址 |
+| DNS | `lookup(hostname, { all: true })`，任一地址为私有即拒绝 |
+| 重定向 | `redirect: "manual"`，最多 3 次，每跳重新校验 |
+| 超时 | 8 秒 `AbortController` |
+| 体积 | 流式读取，超过 2MB 立即取消 |
+| 内容类型 | 仅 HTML 或 `text/plain` |
+| 凭据 | 归一化时清除 URL 内嵌账号密码 |
+
+已知边界：DNS 校验与实际连接之间仍存在 DNS rebinding 的理论窗口；当前通过校验所有解析地址降低风险，未做自定义 `lookup` 绑定。
+
+### 5.5 文件夹删除
+
+`deleteFolder` 先读取该账号全部文件夹，在内存中构建子树，再一次性删除这些 id。由于 `bookmarks.folder_id` 是 `ON DELETE SET NULL`，树内收藏不会被删除，而是变为未归档。
+
+## 6. 数据访问约定
+
+- 每个方法第一个参数是 `userId`，不接受由客户端直接决定的归属。
+- 分类查询同时带 `kind`；文件夹、标签、统计与去重都按 `(userId, kind)` 隔离。
+- 更新与删除必须同时匹配 `id` 与 `userId`。
+- 文件夹父级在创建前校验属于同一用户且 `kind` 相同。
+- 列表查询先按 `userId`、`kind` 与 `archived` 过滤，再叠加文件夹、标签与关键词。
+- 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
+
+## 7. 渲染与状态
+
+- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`，一次取回当前账号、当前分类的收藏、归档、文件夹、标签与统计。
+- `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态。
+- 写操作通过 Server Action 完成，成功后 `router.refresh()` 让 Server Component 重新取数。
+- 当前筛选在客户端内存中执行，适合个人数据量；大数据量时需改为服务端查询。
+
+## 8. 数据库连接
+
+```ts
+new Pool({
+  connectionString,
+  ssl: { rejectUnauthorized: false },
+  max: 5,
+})
+```
+
+- 连接串优先级：`DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。
+- 移除 `sslmode` 与 `uselibpqcompat`，避免 Supabase pooler 自签证书校验失败。
+- 模块级单例 Pool，在同一个 Serverless 实例内复用。
+- Serverless 必须使用 pooler 端口 `6543`；直连 `5432` 容易耗尽连接。
+
+## 9. 部署
+
+| 环境 | 触发 | 变量 |
+| --- | --- | --- |
+| Production | 推送到 `master` | `DATABASE_URL`、`SIGNUP_INVITE_CODE` |
+| Preview | 其他分支或 PR | 同上，需单独配置并重新部署后生效 |
+| Local | `npm run dev` | `.env.local` |
+
+迁移不随部署自动执行。新增迁移后，在本地执行：
+
+```bash
+npm run db:migrate -- drizzle/<file>.sql
+```
+
+## 10. 验证
+
+```bash
+npm run check    # ESLint + tsc --noEmit
+npm run build    # 生产构建
+```
+
+当前没有自动化测试。涉及认证、数据隔离、URL 归一化与 SSRF 的改动必须手工验证，并在 PR 中写明步骤。
+
+## 11. 演进路径
+
+1. **P1 数据层**：服务端分页、检索与计数；修复根级文件夹同名问题。
+2. **P1 安全**：注册与登录限流、失败延迟。
+3. **P1 迁移能力**：浏览器书签导入、bookmarklet、元信息刷新。
+4. **P2 新分类**：AI 模型收藏（`kind = "model"`），复用统一表与分类导航。
+5. **P2 体验**：仪表盘、标签管理、数据导出、密码自助重置。
+
+## 12. 决策记录
+
+| 决策 | 理由 | 代价 |
+| --- | --- | --- |
+| 自建认证而非 Supabase Auth | 邀请码与 Session 可控，无额外 SDK | 需自行处理限流、重置与安全加固 |
+| Session 存库 | 可立即吊销，服务端可审计 | 每次鉴权多一次查询 |
+| 关闭 RLS | 应用不使用 Supabase 客户端，连接串为服务端专用 | 隔离完全依赖代码纪律 |
+| 收藏筛选在客户端 | 个人数据量小，交互即时 | 数据量大时需重构 |
+| 删除文件夹保留收藏 | 避免误删用户资料 | 与参考项目语义不同，需在 UI 明确说明 |
+| 统一 `bookmarks` 表 + `kind` | 网站、Skills 与未来模型共用文件夹、标签、归档与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
+| Skills 快照存 `meta` JSONB | 上游字段可能变化，JSONB 无需频繁迁移 | 读取时需要 schema 校验，无法用 SQL 直接检索内部字段 |

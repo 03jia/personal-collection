@@ -1,51 +1,151 @@
-# 收藏夹
+# 个人收藏夹
 
-登录后使用的个人书签库。多用户、数据按账号隔离，部署在 Vercel，数据库为 Supabase Postgres。
+一个需要登录的私人收藏库。把值得回看的网页和 skills.sh 上的 Skills 收进文件夹，用标签和搜索找回；每个账号的数据彼此隔离。
+
+- 线上地址：<https://personal-collection-theta.vercel.app>
+- 代码仓库：<https://github.com/03jia/personal-collection>
+- 部署方式：Vercel + Supabase Postgres
+
+## 功能
+
+- 邀请码注册、邮箱密码登录、退出登录
+- 粘贴链接自动抓取标题、摘要、站点名、图标与封面
+- 收藏增删改查，同一账号内按 URL 去重
+- 多级文件夹、重命名、删除；删除文件夹时收藏移到“未归档”
+- 标签筛选、关键词搜索、最新/最早/标题排序
+- 网格与列表视图、归档与恢复、批量删除
+- Skills 搜索：从 skills.sh 按关键词发现技能，查看安装量并打开详情
+- Skills 收藏：保存安装命令、仓库与 `SKILL.md` 快照，支持文件夹、标签、备注
+- Skills 子文件夹：进入文件夹后以卡片展示下一级，条目按当前层级直接展示
+- Skills 刷新：单条或批量重新抓取元信息；抓取失败时保留旧快照并标记“信息不完整”
+- Skills 支持归档/恢复、批量删除、复制安装命令；重新保存已归档条目会自动恢复
+- 移动端侧边栏抽屉
+- 密码显示/隐藏、注册确认密码
 
 ## 技术栈
 
-- Next.js 15 App Router + React 19 + TypeScript + Tailwind CSS v4
-- Supabase Postgres，Drizzle ORM（`pg` 驱动，Node runtime）
-- 自建邮箱密码登录：scrypt 哈希，Session 存库，httpOnly Cookie
+| 层 | 选型 |
+| --- | --- |
+| 框架 | Next.js 15 App Router、React 19、TypeScript strict |
+| 样式 | Tailwind CSS v4 |
+| 数据库 | Supabase Postgres |
+| 数据访问 | Drizzle ORM 0.44、`pg` 连接池 |
+| 校验 | zod |
+| 抓取 | `fetch` + cheerio |
+| 认证 | 自建邮箱密码认证，scrypt 哈希，Session 存库 |
+
+页面与 Server Actions 运行在 Node runtime。项目不使用 Supabase Auth、不使用 RLS 作为唯一隔离，也不做静态导出。
 
 ## 本地运行
 
+要求 Node.js 20+。先安装依赖：
+
 ```bash
 npm install
-cp .env.example .env.local   # 填入 DATABASE_URL 与 SIGNUP_INVITE_CODE
+```
+
+复制环境变量模板，并在本地填写真实值：
+
+```bash
+cp .env.example .env.local
+```
+
+首次连接数据库前，对目标数据库执行迁移：
+
+```bash
 npm run db:migrate -- drizzle/0000_loud_shotgun.sql
+npm run db:migrate -- drizzle/0001_collection_kinds.sql
+```
+
+两个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败。
+
+启动开发服务器：
+
+```bash
 npm run dev
 ```
 
-打开 http://localhost:3000 ，用邀请码注册第一个账号。
+打开 <http://localhost:3000>，会重定向到 `/sites`；使用 `SIGNUP_INVITE_CODE` 中的邀请码注册第一个账号。
 
 ## 环境变量
 
-| 变量 | 说明 |
-| --- | --- |
-| `DATABASE_URL` | Supabase 连接串，Vercel 上应使用 pooler 6543 端口。未设置时依次回退到 `POSTGRES_URL`（池化）/ `POSTGRES_URL_NON_POOLING` |
-| `SIGNUP_INVITE_CODE` | 注册邀请码。留空则完全关闭注册 |
+只列出变量名与用途，不在仓库中保存真实值。
 
-连接串不要再带 `sslmode` 参数：代码会去掉它并显式关闭证书校验（Supabase pooler 用自签证书）。
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `DATABASE_URL` | 推荐 | Supabase Postgres 连接串。Vercel 上应使用 pooler 的 `6543` 端口 |
+| `POSTGRES_URL` | 可选 | `DATABASE_URL` 未设置时的池化连接回退 |
+| `POSTGRES_URL_NON_POOLING` | 可选 | 前两者都未设置时的直连回退，仅建议本地迁移或管理脚本使用 |
+| `SIGNUP_INVITE_CODE` | 是 | 注册邀请码。留空或未配置时关闭注册，登录仍可用 |
+
+连接串优先级为 `DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。代码会移除 `sslmode` 与 `uselibpqcompat`，并以 `rejectUnauthorized: false` 连接 Supabase pooler；连接串中不要再手工追加 `sslmode`。
 
 ## 常用命令
 
 ```bash
-npm run check                          # ESLint + tsc
-npm run build
-npm run db:generate                    # 改完 schema 后生成迁移
-npm run db:migrate -- drizzle/xxx.sql
-npm run user:reset -- <email> <新密码>
-npm run user:delete -- <email>         # 删除账号及其全部收藏
+npm run dev                              # 开发服务器
+npm run build                            # 生产构建
+npm run start                            # 启动构建产物
+npm run lint                             # ESLint
+npm run typecheck                        # tsc --noEmit
+npm run check                            # lint + typecheck
+npm run db:generate                      # 修改 schema 后生成迁移
+npm run db:migrate -- drizzle/xxx.sql    # 手动执行指定迁移
+npm run user:reset -- <email> <新密码>    # 重置密码
+npm run user:delete -- <email>           # 删除账号及其全部数据
 ```
+
+当前没有自动化测试。认证、数据隔离、URL 归一化和抓取逻辑的改动需要手工验证。
 
 ## 部署到 Vercel
 
-1. Vercel 项目已连接本仓库，推送到 `master` 即触发构建。
-2. 在 Project Settings → Environment Variables 配置 `DATABASE_URL` 与 `SIGNUP_INVITE_CODE`（Production / Preview 都建议配置）。
-3. 首次部署前在本地对同一个数据库执行一次迁移。
+1. GitHub 仓库已连接 Vercel 项目，推送到 `master` 会触发 Production 构建。
+2. 在 Vercel 的 Project Settings → Environment Variables 中配置 `DATABASE_URL` 与 `SIGNUP_INVITE_CODE`；Preview 环境也建议单独配置。
+3. 数据库迁移不会随部署自动执行。新增迁移后，在本地对同一个数据库执行 `npm run db:migrate -- <迁移文件>`。
+4. 部署完成后检查 `/login` 是否可访问，并用一个测试账号验证注册、登录、收藏和退出。
 
-## 安全说明
+## 项目结构
 
-- 早期提交曾包含 `.env.local`（数据库密码、service role key、JWT secret）。这些密钥应视为已泄露，需要到 Supabase 轮换，并同步更新本地与 Vercel 的环境变量。
-- 本应用只用 Postgres 连接串，`SUPABASE_ANON_KEY` / `SERVICE_ROLE_KEY` / `JWT_SECRET` 不需要配置到 Vercel。
+```text
+src/app                         # 路由、根布局、登录页、`/sites` 与 `/skills`
+src/features/auth               # 注册、登录、退出、页面鉴权
+src/features/sites              # 网站收藏与文件夹的 Server Actions、抓取与组件
+src/features/skills             # Skills 搜索/抓取、Server Actions 与页面组件
+src/server/auth                 # scrypt 密码哈希、Session
+src/server/db                   # Drizzle schema、连接池、数据访问
+src/lib                         # 分类定义、URL 归一化、私有地址判断、格式化工具
+src/components                  # 共享图标
+scripts                         # 迁移、用户管理脚本
+drizzle                         # SQL 迁移与 Drizzle 元数据
+docs                            # 产品、架构、数据库、接口、设计文档
+```
+
+## 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/PRD.md](./docs/PRD.md) | 产品定位、功能范围、验收标准、路线图 |
+| [docs/architecture.md](./docs/architecture.md) | 技术选型、目录结构、认证、抓取、部署 |
+| [docs/database.md](./docs/database.md) | 表结构、约束、索引、迁移与维护脚本 |
+| [docs/api.md](./docs/api.md) | Server Actions 的输入、输出、鉴权与错误 |
+| [docs/design.md](./docs/design.md) | 信息架构、布局、视觉 token、交互与可访问性 |
+| [AGENTS.md](./AGENTS.md) | 本仓库的开发规范、验证要求与文档同步规则 |
+
+## 已知限制
+
+- 注册与登录没有限流；公网部署时应关注暴力尝试风险。
+- 邀请码由所有受邀用户共用一个，不是每人独立邀请码。
+- 根级文件夹同名不会被数据库唯一索引阻止；非根级由唯一索引保证。
+- `previewSiteAction`、Skills 搜索与详情都要求登录，但尚未按用户/IP 限流。
+- 收藏筛选、搜索与排序在客户端对全量数据执行，数据量大后需要改为服务端分页与检索。
+- 收藏创建后 URL 不可修改；需要换链接时请删除后重新收藏。
+- 删除文件夹不会删除其中收藏，收藏会变为未归档。
+- Skills 数据依赖 skills.sh 与 raw.githubusercontent.com。外部站点不可用时搜索与详情会失败；详情页抓取失败时仍会保存可用部分，并标记为“信息不完整”。
+- Skills 的 `SKILL.md` 快照保存在 `bookmarks.meta`，不会自动跟随上游更新，需要手动刷新。
+
+## 安全提醒
+
+- 不要提交 `.env.local`、数据库密码、Supabase service role key、JWT secret 或其他凭证。
+- 如果密钥曾出现在提交历史中，应立即在 Supabase 轮换，并同步更新本地与 Vercel 环境变量。
+- 本项目只需要 Postgres 连接串与邀请码；`SUPABASE_ANON_KEY`、`SERVICE_ROLE_KEY`、`JWT_SECRET` 不需要配置到 Vercel。
+- 所有数据查询都必须带当前用户的 `userId`；新增 Server Action 必须先调用 `requireUser()`。

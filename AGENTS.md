@@ -1,0 +1,158 @@
+# AGENTS.md
+
+本文件是本仓库的开发约定。修改代码、文档或部署配置前先阅读；更深层目录中的 `AGENTS.md` 若有补充，以其为准。
+
+## 1. 项目与文档
+
+这是一个部署在 Vercel 的私人收藏夹网站：Next.js App Router、Supabase Postgres、自建邮箱密码认证。收藏分为“网站”和“Skills”两个分类，每个用户只能访问自己的数据。
+
+| 文档 | 内容 |
+| --- | --- |
+| `README.md` | 项目入口、本地运行、环境变量、部署与已知限制 |
+| `docs/PRD.md` | 产品范围、功能规则、验收标准与路线图 |
+| `docs/architecture.md` | 架构、技术选型、认证、抓取、数据库连接与决策 |
+| `docs/database.md` | 表结构、约束、索引、迁移与维护 |
+| `docs/api.md` | Server Actions 的签名、鉴权、输入输出与错误 |
+| `docs/design.md` | 信息架构、布局、视觉 token、交互与可访问性 |
+
+文档描述当前实现，不描述愿望。改变行为时同步更新对应文档；发现文档与代码不一致时，以代码为准并修正文档。
+
+## 2. 技术栈与运行约束
+
+- Next.js `15.5.29` App Router、React `19.1.0`、TypeScript strict。
+- Tailwind CSS v4；样式 token 以 `src/app/globals.css` 和 `docs/design.md` 为准。
+- Drizzle ORM `0.44.7` + `pg`；数据库为 Supabase Postgres。
+- 输入校验使用 zod；抓取使用原生 `fetch` + cheerio。
+- 页面、Server Actions 与数据库访问均运行在 Node runtime，不使用 Edge runtime。
+- 不使用 Supabase Auth、Supabase JS 客户端或 RLS 作为隔离手段；隔离由应用层 `userId` 条件保证。
+- 不引入新的 UI 组件库、状态管理库或 ORM，除非用户明确要求且说明理由。
+
+## 3. 基本原则
+
+1. **简单优先**：解决问题所需的最少代码，不做投机性抽象、配置项或错误处理。
+2. **外科手术式修改**：只改与任务直接相关的代码，不顺手重构、格式化或删除无关代码。
+3. **先读后写**：修改前阅读相关页面、Action、数据访问与文档，匹配现有风格。
+4. **不编造**：不确定的 API、字段、命令或线上状态要明确说明，不猜测。
+5. **验证闭环**：先明确“怎样算完成”，再实现，再运行与改动范围匹配的检查。
+
+## 4. 代码地图与依赖方向
+
+```text
+src/app/                    路由、根布局、登录页、/sites 与 /skills
+src/features/auth/          注册、登录、退出、页面鉴权
+src/features/sites/         网站收藏/文件夹 Server Actions、抓取、交互组件
+src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
+src/server/auth/            scrypt 密码哈希、Session 读取与创建
+src/server/db/              Drizzle schema、连接池、数据访问
+src/lib/                    分类定义、URL 归一化、私有地址判断、格式化与通用工具
+src/components/             跨功能共享图标
+scripts/                    迁移与用户维护脚本
+drizzle/                    SQL 迁移与 Drizzle 元数据
+```
+
+依赖方向：
+
+- `app` → `features` → `server` / `lib`。
+- `server` 不依赖 `app` 或客户端组件。
+- 客户端组件不直接导入数据库代码或密钥。
+- 数据访问集中在 `src/server/db`，页面与 Action 不拼装 SQL。
+- 认证逻辑集中在 `src/server/auth`，不在页面内重复实现。
+
+## 5. 安全规则
+
+- 所有收藏、文件夹、标签查询与写入必须带当前用户的 `userId`；更新和删除同时使用 `(id, userId)`。
+- 收藏与文件夹查询必须同时带 `kind`；文件夹父级、标签、统计与去重都按 `(userId, kind)` 隔离。
+- 新增受保护的 Server Action 必须先调用 `requireUser()`，并通过 `guard()` 统一转换异常。
+- 页面取数前调用 `requirePageUser()`；未登录跳转 `/login`。
+- 不信任客户端输入：所有 Action 入参用 zod 校验，URL 必须经过 `normalizeUrl`。
+- 抓取 URL 必须经过现有 SSRF 校验：仅 `http/https`、限制超时与响应体、重定向逐跳校验、拒绝私有地址。
+- 不把数据库错误、连接串、堆栈或密钥返回给客户端。
+- 不读取、输出、提交 `.env.local`、数据库连接串、Supabase 密钥或其他凭证。
+- 涉及生产数据库、删除数据、修改 Vercel/Supabase 配置的操作，先征得用户明确同意。
+- 所有外部抓取入口（`previewSiteAction`、Skills 搜索与详情）都必须先鉴权；当前尚未限流，新增抓取入口时须复用鉴权并评估限流。
+- Skills 抓取只允许固定的 skills.sh 与 raw.githubusercontent.com 地址，不接受客户端传入任意 URL；`source` 与 `skillId` 必须先通过格式校验。
+- Skills 外部请求必须保留超时、缓存上限与失败降级：详情失败返回 `partial`，刷新失败保留旧快照。
+
+## 6. 数据与认证约束
+
+- 表：`users`、`sessions`、`folders`、`bookmarks`。
+- `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill`；新增分类时先扩展 `src/lib/kinds.ts`。
+- 密码使用 scrypt 加盐哈希，格式 `scrypt$16384$salt$hash`；校验使用 `timingSafeEqual`。
+- Session token 为 32 字节随机值，数据库只保存 SHA-256；Cookie 名 `collection_session`，30 天，`httpOnly`、`SameSite=Lax`、生产环境 `secure`。
+- 邀请码来自 `SIGNUP_INVITE_CODE`，所有受邀用户共用一个码；未配置时关闭注册，登录仍可用。
+- 同一用户、同一分类下 URL 唯一；Skills 另以 `(userId, kind, externalId)` 去重。URL 创建后不可修改。
+- 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹同名是已知限制，修复前不要声称已保证。
+- 删除文件夹会删除整棵子树，树内收藏 `folder_id` 置空，不删除收藏。
+- 修改 schema 后运行 `npm run db:generate` 生成迁移；迁移需人工审阅，不自动对生产库执行。
+
+## 7. UI 与交互
+
+- UI 改动先读 `docs/design.md`，沿用现有 token、圆角、字体与组件风格。
+- 参考 `design-taste-frontend` 的视觉与交互原则，但只采纳适合工具型应用的部分：信息密度优先，不做营销页式大区块、装饰性动画、WebGL 或静态导出。
+- 使用 `src/components/icons.tsx` 的线性图标，不混用图标库。
+- 图标按钮必须有 `aria-label`；键盘可操作，焦点可见；弹窗支持 Escape 关闭。
+- 删除操作必须二次确认，并明确说明影响。
+- 移动端至少检查 `390px`；桌面检查 `1024px` 与 `1440px`。
+- 不为了视觉效果牺牲列表可读性、筛选效率或触屏操作面积。
+- Skills 的搜索、列表与详情抽屉沿用同一套 token 与侧栏，不单独引入第二套视觉体系。
+
+### 7.1 新增收藏分类
+
+新增分类（例如 `model`）时必须同步：
+
+1. `src/lib/kinds.ts`：加入 `collectionKinds` 与 `collectionKindMeta`。
+2. 路由与页面：新增 `src/app/<route>/page.tsx`，调用 `requirePageUser()` 并按 `kind` 取数。
+3. 数据层：所有查询、统计、文件夹与标签调用显式传入 `kind`。
+4. 组件：复用侧栏与现有视图；只在字段确有差异时增加专用组件。
+5. 文档：更新 `README.md`、`docs/PRD.md`、`docs/architecture.md`、`docs/database.md`、`docs/api.md` 与 `docs/design.md`。
+
+不要为每个分类复制表结构或数据访问层；分类差异放在 `kind`、`external_id` 与 `meta` 中。
+
+## 8. 验证
+
+项目当前没有自动化测试。不要声称跑过不存在的测试。
+
+| 改动 | 至少执行 |
+| --- | --- |
+| 文档、文案、样式小改 | `npm run check` |
+| TypeScript、React、Server Action、数据访问 | `npm run check` |
+| 路由、数据库 schema、Next 配置、部署相关 | `npm run check` + `npm run build` |
+| 认证、Session、数据隔离 | 上述检查 + 手工验证注册、登录、退出、跨账号不可见 |
+| URL 归一化、抓取、SSRF | 上述检查 + 手工验证合法 URL、非法协议、私有地址、重定向 |
+| 迁移 | 在非生产库执行并检查表、约束与索引 |
+
+手工验证步骤写入最终汇报；无法执行的验证要说明原因和未覆盖部分。
+
+## 9. 文档同步
+
+| 改动 | 必须更新 |
+| --- | --- |
+| 功能范围、规则、验收标准 | `docs/PRD.md` |
+| 架构、依赖、认证、抓取、部署 | `docs/architecture.md` |
+| 表、字段、约束、索引、迁移 | `docs/database.md` |
+| Server Action 签名、输入输出、错误 | `docs/api.md` |
+| 布局、token、组件、交互、可访问性 | `docs/design.md` |
+| 安装、命令、环境变量、部署、限制 | `README.md` |
+
+只改实现细节且不影响上述内容时，可不改文档；不确定时宁可补一句准确说明。
+
+## 10. Git
+
+- 开始任务前运行 `git status` 和 `git branch --show-current`。
+- 按任务建分支，不按对话建分支；小型文档或同一任务的后续修改沿用当前分支。
+- 提交前检查 `git diff`，按文件暂存，不使用 `git add .` 混入无关改动。
+- 提交信息使用 Conventional Commits，例如 `docs: add project documentation`、`fix: enforce bookmark ownership`。
+- 不提交 `.env.local`、密钥、凭证或构建产物。
+- 未经用户明确同意，不执行 `git reset --hard`、`git clean -fd`、`git checkout -- .`、`git restore .`、`git commit --amend`、强制推送、自动 push、merge 或删除分支。
+
+## 11. 完成标准
+
+任务完成需同时满足：
+
+- 行为符合需求，未扩大范围。
+- 相关文档已同步。
+- 已运行与改动匹配的检查，并记录结果。
+- `git diff` 只包含本任务改动。
+- 没有新增密钥、调试输出或无关依赖。
+
+最终汇报简短说明：做了什么、改了哪些文件、如何验证、还有什么遗留或需要用户决定。未执行的操作不得说成已完成。

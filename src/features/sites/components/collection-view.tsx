@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -14,6 +15,7 @@ import {
   TrashIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import { collectionKindMeta, type CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, setArchivedAction } from "../actions";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
@@ -22,6 +24,7 @@ import { CollectionSidebar } from "./collection-sidebar";
 import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
 
 type Props = {
+  kind: CollectionKind;
   email: string;
   bookmarks: Bookmark[];
   archived: Bookmark[];
@@ -33,7 +36,8 @@ type Props = {
 };
 
 export function CollectionView(props: Props) {
-  const { email, bookmarks, archived, folders, tags, unfiledCount, archivedCount, stats } = props;
+  const { kind, email, bookmarks, archived, folders, tags, unfiledCount, archivedCount, stats } =
+    props;
   const router = useRouter();
 
   const [query, setQuery] = useState("");
@@ -146,6 +150,7 @@ export function CollectionView(props: Props) {
     <div className="flex min-h-screen">
       <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-border bg-surface/60 px-3 py-5 md:flex">
         <CollectionSidebar
+          kind={kind}
           email={email}
           folders={folders}
           tags={tags}
@@ -178,6 +183,7 @@ export function CollectionView(props: Props) {
           />
           <div className="absolute inset-y-0 left-0 flex w-[min(19rem,86vw)] flex-col border-r border-border bg-surface px-3 py-5 shadow-float">
             <CollectionSidebar
+              kind={kind}
               email={email}
               folders={folders}
               tags={tags}
@@ -216,17 +222,12 @@ export function CollectionView(props: Props) {
             </button>
 
             <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
-              <button
-                type="button"
-                onClick={() => {
-                  setFolder(null);
-                  setShowArchived(false);
-                  setTag(null);
-                }}
+              <Link
+                href={collectionKindMeta[kind].route}
                 className="shrink-0 transition-colors hover:text-ink"
               >
-                收藏
-              </button>
+                {collectionKindMeta[kind].label}
+              </Link>
               {path.map((item) => (
                 <span key={item.id} className="flex min-w-0 items-center gap-1.5">
                   <ChevronIcon size={11} className="opacity-50" />
@@ -414,6 +415,7 @@ export function CollectionView(props: Props) {
 
       {dialog && (
         <BookmarkDialog
+          kind={kind}
           folders={folders}
           tagSuggestions={tags.map((item) => item.name)}
           editing={dialog.mode === "edit" ? dialog.item : null}

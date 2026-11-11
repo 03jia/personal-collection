@@ -6,6 +6,8 @@ import { EyeIcon, EyeOffIcon } from "@/components/icons";
 
 const initial: AuthState = { error: null };
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 const FIELD =
   "mt-1.5 w-full rounded-control border border-border bg-bg px-3 py-2.5 text-[14px] outline-none transition-colors placeholder:text-muted/55 focus:border-ink/35";
 const FIELD_WITH_TOGGLE = `${FIELD} pr-11`;
@@ -80,19 +82,46 @@ export function AuthForm() {
   const [loginState, login] = useActionState(loginAction, initial);
   const [registerState, register] = useActionState(registerAction, initial);
   const error = mode === "login" ? loginState.error : registerState.error;
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [mismatch, setMismatch] = useState(false);
+  const [clientError, setClientError] = useState<string | null>(null);
 
   function switchMode() {
     setMode(mode === "login" ? "register" : "login");
+    setEmailError(null);
     setPassword("");
     setConfirm("");
     setMismatch(false);
+    setClientError(null);
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    setClientError(null);
+    if (!EMAIL_PATTERN.test(email.trim())) {
+      event.preventDefault();
+      setEmailError("请输入有效的邮箱地址");
+      return;
+    }
+    setEmailError(null);
+    if (!password) {
+      event.preventDefault();
+      setClientError("请输入密码");
+      return;
+    }
     if (mode === "login") return;
+    if (password.length < 10) {
+      event.preventDefault();
+      setClientError("密码至少 10 位");
+      return;
+    }
+    if (!confirm) {
+      event.preventDefault();
+      setClientError("请再次输入密码");
+      return;
+    }
     if (password !== confirm) {
       event.preventDefault();
       setMismatch(true);
@@ -122,6 +151,7 @@ export function AuthForm() {
       <form
         action={mode === "login" ? login : register}
         onSubmit={handleSubmit}
+        noValidate
         className="mt-7"
       >
         <label className={LABEL} htmlFor="email">
@@ -133,9 +163,23 @@ export function AuthForm() {
           type="email"
           autoComplete="email"
           required
+          maxLength={200}
+          pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"
           placeholder="you@example.com"
-          className={FIELD}
+          value={email}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            if (emailError && EMAIL_PATTERN.test(event.target.value.trim())) setEmailError(null);
+          }}
+          aria-invalid={emailError ? true : undefined}
+          aria-describedby={emailError ? "email-error" : undefined}
+          className={`${FIELD} ${emailError ? "border-accent" : ""}`}
         />
+        {emailError && (
+          <p id="email-error" className="mt-1.5 text-[12px] text-accent">
+            {emailError}
+          </p>
+        )}
 
         <PasswordField
           id="password"
@@ -182,9 +226,9 @@ export function AuthForm() {
           </>
         )}
 
-        {error && (
+        {(clientError || error) && (
           <p role="alert" className="mt-4 rounded-control bg-accent/10 px-3 py-2 text-[12.5px] text-accent">
-            {error}
+            {clientError ?? error}
           </p>
         )}
 

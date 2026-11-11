@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import {
   createBookmarkAction,
@@ -19,11 +20,13 @@ const FIELD =
 const LABEL = "mb-1.5 block text-[11.5px] font-medium text-muted";
 
 export function BookmarkDialog({
+  kind,
   folders,
   tagSuggestions,
   editing,
   onClose,
 }: {
+  kind: CollectionKind;
   folders: Folder[];
   tagSuggestions: string[];
   editing: Bookmark | null;
@@ -83,7 +86,7 @@ export function BookmarkDialog({
       setCreatingFolder(false);
       return;
     }
-    const result = await createFolderAction(name, null);
+    const result = await createFolderAction(kind, name, null);
     if (!result.ok) return toast.error(result.message);
     setFolderId(result.id);
     setFolderDraft("");
