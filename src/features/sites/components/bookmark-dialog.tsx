@@ -121,8 +121,8 @@ export function BookmarkDialog({
     );
     setGeneratingNote(false);
     if (!result.ok) {
-      // 抓不到正文时给出可操作的补救路径：粘贴正文再生成。
-      if (/无法读取页面内容|页面内容不足/.test(result.message)) setPasteOpen(true);
+      // 抓不到正文或正文不足时给出可操作的补救路径：粘贴正文再生成。
+      if (/无法读取页面内容|内容不足|信息不足/.test(result.message)) setPasteOpen(true);
       return toast.error(result.message);
     }
     setNote(result.value ?? "");

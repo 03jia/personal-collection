@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
 import { FolderRail, UNFILED } from "./folder-rail";
+import { SidebarTagsDialog } from "./sidebar-tags-dialog";
 
 export type SidebarProps = {
   kind: CollectionKind;
@@ -52,6 +53,7 @@ export type SidebarProps = {
 
 export function CollectionSidebar(props: SidebarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const {
     kind,
     email,
@@ -258,7 +260,7 @@ export function CollectionSidebar(props: SidebarProps) {
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5 px-1">
+          <div className="flex max-h-[4.4rem] flex-wrap gap-1.5 overflow-hidden px-1">
             {tags.slice(0, 10).map((item) => (
               <button
                 key={item.name}
@@ -267,13 +269,22 @@ export function CollectionSidebar(props: SidebarProps) {
                   props.onTag(tag === item.name ? null : item.name);
                   props.onNavigate?.();
                 }}
-                className={cn("chip", tag === item.name && "chip-active")}
+                className={cn("chip max-w-full", tag === item.name && "chip-active")}
               >
-                {item.name}
+                <span className="truncate">{item.name}</span>
                 <span className="font-mono text-[10px] tabular-nums opacity-55">{item.count}</span>
               </button>
             ))}
           </div>
+          {tags.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setTagsOpen(true)}
+              className="mt-1.5 px-1 text-[10.5px] text-muted transition-colors hover:text-ink"
+            >
+              查看全部 {tags.length} 个标签
+            </button>
+          )}
         </div>
       )}
 
@@ -329,6 +340,18 @@ export function CollectionSidebar(props: SidebarProps) {
           email={email}
           settings={settings}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {tagsOpen && (
+        <SidebarTagsDialog
+          tags={tags}
+          active={tag}
+          onSelect={(name) => {
+            props.onTag(name);
+            props.onNavigate?.();
+          }}
+          onClose={() => setTagsOpen(false)}
         />
       )}
     </div>
