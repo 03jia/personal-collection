@@ -355,7 +355,7 @@ npm run check    # ESLint + tsc --noEmit
 npm run build    # 生产构建
 ```
 
-当前没有自动化测试。涉及认证、数据隔离、URL 归一化与 SSRF 的改动必须手工验证，并在 PR 中写明步骤。
+自动化测试使用 Vitest + jsdom + Testing Library，测试文件与被测组件同目录，命名为 `*.test.tsx`，覆盖组件交互边界（文件夹创建提交锁、确认框 portal、书签导入流程等）。认证、数据隔离、URL 归一化与 SSRF 仍需手工验证，并在 PR 中写明步骤。
 
 ## 11. 演进路径
 

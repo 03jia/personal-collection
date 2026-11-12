@@ -133,6 +133,7 @@ docs                            # 产品、架构、数据库、接口、设计�
 | [docs/database.md](./docs/database.md) | 表结构、约束、索引、迁移与维护脚本 |
 | [docs/api.md](./docs/api.md) | Server Actions 的输入、输出、鉴权与错误 |
 | [docs/design.md](./docs/design.md) | 信息架构、布局、视觉 token、交互与可访问性 |
+| [docs/plans/](./docs/plans/) | 功能路线图与逐项执行清单 |
 | [AGENTS.md](./AGENTS.md) | 本仓库的开发规范、验证要求与文档同步规则 |
 
 ## 已知限制
