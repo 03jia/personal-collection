@@ -289,21 +289,7 @@ updateBookmarkAction(id: string, input: unknown): Promise<ActionResult>
 - 条目不存在时返回 `{ ok: false, message: "条目不存在" }`。
 - 成功后更新 `updated_at`。
 
-### 3.4 `setArchivedAction`
-
-归档或恢复收藏。
-
-```ts
-setArchivedAction(id: string, archived: boolean): Promise<ActionResult>
-```
-
-行为：
-
-- 更新 `archived` 与 `updated_at`。
-- 查询条件带 `userId`。
-- 当前没有显式校验 `id` 是否为 UUID，也没有检查是否真的更新到记录；不存在或不属于当前用户时仍可能返回成功。
-
-### 3.5 `deleteBookmarksAction`
+### 3.4 `deleteBookmarksAction`
 
 批量删除收藏。
 
@@ -317,9 +303,9 @@ deleteBookmarksAction(ids: string[]): Promise<ActionResult>
 - 删除条件为 `userId + id IN (ids)`（Drizzle `inArray`），数组参数由驱动展开，不拼接字符串。
 - 删除是永久的，不进入回收站。
 
-### 3.5.1 `moveBookmarksAction`
+### 3.5 `moveBookmarksAction`
 
-批量移动收藏到文件夹或“未归档”。
+批量移动收藏到文件夹或“未分类”。
 
 ```ts
 moveBookmarksAction(
@@ -333,7 +319,7 @@ moveBookmarksAction(
 
 - `kind` 必须为 `site` 或 `skill`。
 - `ids` 必须为 1–500 个合法 UUID。
-- `folderId` 为 `null` 时移到未归档；非空时必须是当前用户、同一 `kind` 的文件夹。
+- `folderId` 为 `null` 时移到未分类；非空时必须是当前用户、同一 `kind` 的文件夹。
 - 更新条件同时带 `userId`、`kind` 与 `id IN (ids)`，返回实际更新行数。
 - 客户端对超过 500 条的选择自动分批，并汇总 `moved`。
 
@@ -394,7 +380,7 @@ deleteFolderAction(id: string): Promise<ActionResult>
 1. 读取当前用户的全部文件夹（当前实现不限分类；子文件夹通过 `parent_id` 关联，实际仍落在同一分类）。
 2. 在内存中构建以 `id` 为根的子树 ID 列表。
 3. 一次性删除这些文件夹。
-4. 由于 `bookmarks.folder_id` 为 `ON DELETE SET NULL`，树内收藏**不会删除**，会变为未归档。
+4. 由于 `bookmarks.folder_id` 为 `ON DELETE SET NULL`，树内收藏**不会删除**，会变为未分类。
 
 当前没有校验 id 是否属于当前用户；如果 id 不属于当前用户，子树查询只包含该 id，删除条件同时带 `userId`，因此不会删除他人数据。
 
@@ -561,9 +547,8 @@ listBookmarksAction(raw: CollectionQuery & {
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `kind` | `site` / `skill` | 收藏分类 |
-| `archived` | boolean | 是否读取归档 |
 | `folderIds` | string[] \| null | 文件夹子树；与 `unfiled` 互斥 |
-| `unfiled` | boolean | 只看未归档条目 |
+| `unfiled` | boolean | 只看未分类条目 |
 | `tag` | string \| null | 单标签精确匹配 |
 | `q` | string | 关键词，最多 120 字符；匹配标题、摘要、备注、URL、站点名、标签与 Skill 来源 |
 | `sort` | `recent` / `oldest` / `title` / `updated` / `installs` | 排序；`installs` 读取 `meta.installs` |
@@ -725,7 +710,7 @@ type SkillDetail = {
 saveSkillAction(
   input: unknown,
 ): Promise<
-  { ok: true; id: string; created: boolean; restored: boolean } | { ok: false; message: string }
+  { ok: true; id: string; created: boolean } | { ok: false; message: string }
 >
 ```
 
@@ -753,7 +738,6 @@ saveSkillAction(
 
 - `externalId` 为 `${source}/${skillId}`。
 - 已存在同一 `(userId, kind, externalId)` 时更新文件夹、标题、摘要、备注、标签与快照，返回 `created: false`。
-- 已存在条目若处于归档状态，保存时自动取消归档，并返回 `restored: true`。
 - 不存在时插入 `bookmarks(kind = "skill")`，返回 `created: true`。
 - 更新时允许清空文件夹、标签与备注。
 - 成功后 `revalidatePath("/skills")`。

@@ -15,7 +15,6 @@ import {
   importBookmarks,
   moveBookmarks,
   renameFolder,
-  setArchived,
   updateBookmark,
 } from "@/server/db/bookmarks";
 import { normalizeUrl, toHttpUrl } from "@/lib/validation";
@@ -149,15 +148,6 @@ export async function updateBookmarkAction(
     });
     if (!updated) return { ok: false as const, message: "条目不存在" };
 
-    revalidateCollection();
-    return { ok: true as const };
-  });
-}
-
-export async function setArchivedAction(id: string, archived: boolean): Promise<ActionResult> {
-  return guard(async () => {
-    const user = await requireUser();
-    await setArchived(user.id, id, archived);
     revalidateCollection();
     return { ok: true as const };
   });

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import {
-  ArchiveIcon,
   BookmarkIcon,
   FolderIcon,
   InboxIcon,
@@ -33,17 +32,14 @@ export type SidebarProps = {
   folders: Folder[];
   tags: { name: string; count: number }[];
   folder: string | null;
-  showArchived: boolean;
   tag: string | null;
   stats: { total: number; thisWeek: number };
   unfiledCount: number;
-  archivedCount: number;
   onCreate: () => void;
   onImport?: () => void;
   onBookmarklet?: () => void;
   onManageTags?: () => void;
   onFolder: (id: string | null) => void;
-  onArchived: () => void;
   onTag: (name: string | null) => void;
   actionLabel?: string;
   onNavigate?: () => void;
@@ -61,11 +57,9 @@ export function CollectionSidebar(props: SidebarProps) {
     folders,
     tags,
     folder,
-    showArchived,
     tag,
     stats,
     unfiledCount,
-    archivedCount,
   } = props;
   const collapsed = props.collapsed ?? false;
 
@@ -183,7 +177,7 @@ export function CollectionSidebar(props: SidebarProps) {
         )}
         <nav className="space-y-1">
           <RailButton
-            active={!folder && !showArchived}
+            active={!folder}
             onClick={() => selectFolder(null)}
             icon={<InboxIcon size={16} />}
             label="全部收藏"
@@ -191,22 +185,11 @@ export function CollectionSidebar(props: SidebarProps) {
             collapsed={collapsed}
           />
           <RailButton
-            active={folder === UNFILED && !showArchived}
+            active={folder === UNFILED}
             onClick={() => selectFolder(UNFILED)}
             icon={<FolderIcon size={16} />}
-            label="未归档"
+            label="未分类"
             count={unfiledCount}
-            collapsed={collapsed}
-          />
-          <RailButton
-            active={showArchived}
-            onClick={() => {
-              props.onArchived();
-              props.onNavigate?.();
-            }}
-            icon={<ArchiveIcon size={16} />}
-            label="归档"
-            count={archivedCount}
             collapsed={collapsed}
           />
         </nav>

@@ -99,9 +99,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
     setSaving(false);
     if (!result.ok) return toast.error(result.message);
 
-    toast.success(
-      result.restored ? "已保存，并从归档恢复" : existing ? "快照已更新" : "已保存到我的 Skills",
-    );
+    toast.success(existing ? "快照已更新" : "已保存到我的 Skills");
     onClose();
     onSaved?.();
     router.refresh();

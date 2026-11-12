@@ -17,7 +17,6 @@ export type Bookmark = {
   faviconUrl: string | null;
   coverUrl: string | null;
   meta: Record<string, unknown>;
-  archived: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -35,7 +34,6 @@ export type SortKey = "recent" | "oldest" | "title" | "updated" | "installs";
 export type ListInput = {
   userId: string;
   kind: CollectionKind;
-  archived: boolean;
   folderIds?: string[] | null;
   unfiled?: boolean;
   tag?: string | null;
@@ -57,7 +55,6 @@ function listConditions(input: Omit<ListInput, "limit" | "offset">): SQL[] {
   const conditions: SQL[] = [
     eq(bookmarks.userId, input.userId),
     eq(bookmarks.kind, input.kind),
-    eq(bookmarks.archived, input.archived),
   ];
 
   if (input.unfiled) {
@@ -176,7 +173,6 @@ export async function countPartialBookmarks(
       and(
         eq(bookmarks.userId, userId),
         eq(bookmarks.kind, kind),
-        eq(bookmarks.archived, false),
         sql`(${bookmarks.meta}->>'partial') is distinct from 'false'`,
       ),
     );
@@ -203,7 +199,6 @@ export async function listFolders(userId: string, kind: CollectionKind): Promise
       and(
         eq(bookmarks.userId, userId),
         eq(bookmarks.kind, kind),
-        eq(bookmarks.archived, false),
       ),
     )
     .groupBy(bookmarks.folderId);
@@ -237,22 +232,7 @@ export async function countUnfiled(userId: string, kind: CollectionKind): Promis
       and(
         eq(bookmarks.userId, userId),
         eq(bookmarks.kind, kind),
-        eq(bookmarks.archived, false),
         isNull(bookmarks.folderId),
-      ),
-    );
-  return rows[0]?.value ?? 0;
-}
-
-export async function countArchived(userId: string, kind: CollectionKind): Promise<number> {
-  const rows = await getDb()
-    .select({ value: sql<number>`count(*)::int` })
-    .from(bookmarks)
-    .where(
-      and(
-        eq(bookmarks.userId, userId),
-        eq(bookmarks.kind, kind),
-        eq(bookmarks.archived, true),
       ),
     );
   return rows[0]?.value ?? 0;
@@ -265,7 +245,7 @@ export async function listTags(
   const rows = await getDb()
     .select({ name: sql<string>`tag`, count: sql<number>`count(*)::int` })
     .from(
-      sql`(select unnest(${bookmarks.tags}) as tag from ${bookmarks} where ${bookmarks.userId} = ${userId} and ${bookmarks.kind} = ${kind} and ${bookmarks.archived} = false) tags`,
+      sql`(select unnest(${bookmarks.tags}) as tag from ${bookmarks} where ${bookmarks.userId} = ${userId} and ${bookmarks.kind} = ${kind}) tags`,
     )
     .groupBy(sql`tag`)
     .orderBy(sql`tag`);
@@ -460,7 +440,6 @@ export async function updateBookmark(
     faviconUrl?: string | null;
     coverUrl?: string | null;
     meta?: Record<string, unknown>;
-    archived?: boolean;
   },
 ): Promise<boolean> {
   const rows = await getDb()
@@ -469,17 +448,6 @@ export async function updateBookmark(
     .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId)))
     .returning({ id: bookmarks.id });
   return rows.length > 0;
-}
-
-export async function setArchived(
-  userId: string,
-  id: string,
-  archived: boolean,
-): Promise<void> {
-  await getDb()
-    .update(bookmarks)
-    .set({ archived, updatedAt: new Date() })
-    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId)));
 }
 
 export async function deleteBookmarks(userId: string, ids: string[]): Promise<number> {
@@ -760,7 +728,6 @@ export async function importBookmarks(input: {
         faviconUrl: entry.faviconUrl ?? null,
         coverUrl: entry.coverUrl ?? null,
         meta: {},
-        archived: false,
       });
     }
 
@@ -873,7 +840,6 @@ export async function getStats(
       and(
         eq(bookmarks.userId, userId),
         eq(bookmarks.kind, kind),
-        eq(bookmarks.archived, false),
       ),
     );
 

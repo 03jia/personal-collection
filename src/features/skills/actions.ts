@@ -135,7 +135,7 @@ export async function loadSkillDetailAction(
 
 export async function saveSkillAction(
   input: unknown,
-): Promise<{ ok: true; id: string; created: boolean; restored: boolean } | Failure> {
+): Promise<{ ok: true; id: string; created: boolean } | Failure> {
   return guard(async () => {
     const user = await requireUser();
     const parsed = saveSchema.safeParse(input);
@@ -161,10 +161,9 @@ export async function saveSkillAction(
         note: parsed.data.note || null,
         tags: parsed.data.tagNames,
         meta,
-        archived: false,
       });
       revalidateSkills();
-      return { ok: true as const, id: existing.id, created: false, restored: existing.archived };
+      return { ok: true as const, id: existing.id, created: false };
     }
 
     const bookmark = await createBookmark({
@@ -184,7 +183,7 @@ export async function saveSkillAction(
     });
 
     revalidateSkills();
-    return { ok: true as const, id: bookmark.id, created: true, restored: false };
+    return { ok: true as const, id: bookmark.id, created: true };
   });
 }
 

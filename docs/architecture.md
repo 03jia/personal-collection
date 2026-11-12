@@ -260,7 +260,7 @@ components/icons ← 任意层
   → saveSkillAction
       → 校验 source/skillId 与文件夹归属（kind = "skill"）
       → 以 source/skillId 查询 external_id
-      → 已存在则更新文件夹、标签、备注与快照；归档条目自动恢复
+      → 已存在则更新文件夹、标签、备注与快照
       → 不存在则插入 bookmarks(kind = "skill", external_id = source/skillId)
 ```
 
@@ -315,7 +315,7 @@ components/icons ← 任意层
 
 ### 5.5 文件夹删除
 
-`deleteFolder` 先读取该账号全部文件夹，在内存中构建子树，再一次性删除这些 id。由于 `bookmarks.folder_id` 是 `ON DELETE SET NULL`，树内收藏不会被删除，而是变为未归档。
+`deleteFolder` 先读取该账号全部文件夹，在内存中构建子树，再一次性删除这些 id。由于 `bookmarks.folder_id` 是 `ON DELETE SET NULL`，树内收藏不会被删除，而是变为未分类。
 
 删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与移动端抽屉的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，覆盖数据库唯一索引无法约束的根级文件夹。
 
@@ -433,7 +433,7 @@ components/icons ← 任意层
 - 分类查询同时带 `kind`；文件夹、标签、统计与去重都按 `(userId, kind)` 隔离。
 - 更新与删除必须同时匹配 `id` 与 `userId`。
 - 文件夹父级在创建前校验属于同一用户且 `kind` 相同。
-- 列表查询先按 `userId`、`kind` 与 `archived` 过滤，再叠加文件夹、标签、关键词与信息完整性条件。
+- 列表查询先按 `userId` 与 `kind` 过滤，再叠加文件夹、标签、关键词与信息完整性条件。
 - 列表查询统一支持 `limit` / `offset`；`countBookmarks` 复用同一组条件返回总数，`listBookmarkIds` 返回筛选结果的全部 id（上限 5000）。
 - 排序支持 `recent`、`oldest`、`title`、`updated` 与 `installs`（读取 `meta.installs`）；每种排序都以 `id` 作为稳定次序的次级键，避免翻页时条目跳动。
 - 关键词使用 `ilike` 匹配标题、摘要、备注、URL、站点名、标签以及 Skills 的 `meta.source` / `meta.skillId`。
@@ -506,7 +506,7 @@ npm run build    # 生产构建
 | 关闭 RLS | 应用不使用 Supabase 客户端，连接串为服务端专用 | 隔离完全依赖代码纪律 |
 | 收藏筛选下沉到 SQL | 大数据量下只取当前页，统计与全选结果准确 | 每次筛选变化都要求请求服务端，需要防抖与丢弃过期响应 |
 | 删除文件夹保留收藏 | 避免误删用户资料 | 与参考项目语义不同，需在 UI 明确说明 |
-| 统一 `bookmarks` 表 + `kind` | 网站、Skills 与未来模型共用文件夹、标签、归档与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
+| 统一 `bookmarks` 表 + `kind` | 网站、Skills 与未来模型共用文件夹、标签与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
 | Skills 快照存 `meta` JSONB | 上游字段可能变化，JSONB 无需频繁迁移 | 读取时需要 schema 校验，无法用 SQL 直接检索内部字段 |
 | 用户 API Key 加密存库 | 浏览器不接触明文，泄库时不能直接使用 | 需要稳定配置 `AI_KEY_SECRET`，更换密钥会使旧 Key 无法解密 |
 | AI 生成同步返回、不落库 | 输出短，避免后台任务与状态表 | 占用函数时长，失败需要用户重试；生成结果必须由用户保存 |

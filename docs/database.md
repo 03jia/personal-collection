@@ -109,7 +109,7 @@ create unique index folders_user_kind_parent_name_unique
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
 | `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
 | `external_id` | `text` | 可空 | 外部唯一标识；Skills 为 `source/skillId` |
-| `folder_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE SET NULL` | 所属文件夹；`NULL` 为未归档 |
+| `folder_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE SET NULL` | 所属文件夹；`NULL` 为未分类 |
 | `url` | `text` | NOT NULL | 归一化后的 URL |
 | `title` | `text` | NOT NULL | 应用层限制 1–200 个字符 |
 | `summary` | `text` | 可空 | 应用层限制 500 个字符 |
@@ -119,7 +119,6 @@ create unique index folders_user_kind_parent_name_unique
 | `favicon_url` | `text` | 可空 | 应用层要求合法 URL |
 | `cover_url` | `text` | 可空 | 应用层要求合法 URL |
 | `meta` | `jsonb` | NOT NULL，默认 `{}` | 分类扩展数据；Skills 存快照 |
-| `archived` | `boolean` | NOT NULL，默认 `false` | 是否归档 |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
 | `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
 
@@ -131,8 +130,8 @@ create unique index bookmarks_user_kind_url_unique
 create unique index bookmarks_user_kind_external_unique
   on bookmarks (user_id, kind, external_id)
   where external_id is not null;
-create index bookmarks_user_kind_archived_created_idx
-  on bookmarks (user_id, kind, archived, created_at);
+create index bookmarks_user_kind_created_idx
+  on bookmarks (user_id, kind, created_at);
 create index bookmarks_user_kind_folder_idx
   on bookmarks (user_id, kind, folder_id);
 ```
@@ -142,7 +141,7 @@ create index bookmarks_user_kind_folder_idx
 - 同一用户、同一分类下 URL 唯一；不同用户可以收藏同一个链接。
 - Skills 使用部分唯一索引 `(user_id, kind, external_id)` 去重，`external_id` 为 `NULL` 的网站收藏不参与该约束。
 - 同一账号重复保存同一个 Skill 会更新原记录，不会新增。
-- 删除文件夹时，`folder_id` 被置为 `NULL`，收藏本身保留，出现在“未归档”。
+- 删除文件夹时，`folder_id` 被置为 `NULL`，收藏本身保留，出现在“未分类”。
 - 批量导入在单个事务内按每 200 条插入，使用 `onConflictDoNothing` 兜底并发重复；文件夹按层级批量创建，同名同父级复用。
 - 导入前查重与事务内查重都按 `(user_id, kind, url)` 进行；URL 先去重，再按每 1000 条分块查询，避免 `IN` 参数过多。
 - 批量移动按 `(user_id, kind, id IN (...))` 更新 `folder_id` 与 `updated_at`，单次最多 500 条；批量删除同样单次最多 500 条。
@@ -266,7 +265,7 @@ select
   count(*) as total,
   count(*) filter (where created_at >= now() - interval '7 days') as this_week
 from bookmarks
-where user_id = $1 and kind = 'site' and archived = false;
+where user_id = $1 and kind = 'site';
 
 -- 某个文件夹及其子树中的收藏
 with recursive subtree as (
@@ -281,7 +280,6 @@ select b.*
 from bookmarks b
 where b.user_id = $2
   and b.kind = 'site'
-  and b.archived = false
   and b.folder_id in (select id from subtree);
 
 -- 某用户使用过的标签及数量
@@ -289,7 +287,7 @@ select tag, count(*) as count
 from (
   select unnest(tags) as tag
   from bookmarks
-  where user_id = $1 and kind = 'site' and archived = false
+  where user_id = $1 and kind = 'site'
 ) t
 group by tag
 order by tag;
@@ -319,7 +317,7 @@ having count(*) > 1;
 -- 某个分类的收藏数量
 select kind, count(*)
 from bookmarks
-where user_id = $1 and archived = false
+where user_id = $1
 group by kind;
 ```
 
@@ -341,7 +339,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 
 迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
 
-当前有四个迁移，必须按顺序执行：
+当前有六个迁移，必须按顺序执行：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -351,8 +349,9 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0003_cold_wendigo.sql` | 创建 `user_settings` 表及指向 `users` 的级联外键 |
 | `drizzle/0004_pretty_wolf_cub.sql` | 创建 `ai_accounts` 表与索引，为 `user_settings` 增加 `ai_active_account_id` 外键 |
 | `drizzle/0005_sudden_storm.sql` | 删除 `user_settings.ai_key_encrypted` 与 `ai_key_hint`，Key 改由 `ai_accounts` 保存 |
+| `drizzle/0006_overconfident_ronan.sql` | 删除 `bookmarks.archived`，索引改为 `bookmarks_user_kind_created_idx` |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中。执行前先确认目标数据库，再按文件名顺序运行。
 
 ## 6. 维护脚本
 

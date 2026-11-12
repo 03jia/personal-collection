@@ -33,7 +33,7 @@ export default async function LoginPage({
             <em>只留给自己。</em>
           </h1>
           <p className="login-copy">
-            文件夹、标签、搜索与归档。每个账号的数据彼此隔离，未登录无法访问任何一条收藏。
+            文件夹、标签与搜索。每个账号的数据彼此隔离，未登录无法访问任何一条收藏。
           </p>
         </div>
 

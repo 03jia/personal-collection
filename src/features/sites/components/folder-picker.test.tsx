@@ -57,7 +57,7 @@ describe("FolderPicker", () => {
     render(<FolderPicker folders={folders} value="design" onChange={onChange} />);
 
     await user.click(screen.getByRole("button", { name: "选择文件夹" }));
-    await user.click(screen.getByRole("button", { name: "未归档" }));
+    await user.click(screen.getByRole("button", { name: "未分类" }));
 
     expect(onChange).toHaveBeenCalledWith(null);
   });

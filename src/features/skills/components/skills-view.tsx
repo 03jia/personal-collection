@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  ArchiveIcon,
   ArrowUpRightIcon,
   CopyIcon,
   InboxIcon,
@@ -49,7 +48,6 @@ type Props = {
   folders: Folder[];
   tags: { name: string; count: number }[];
   unfiledCount: number;
-  archivedCount: number;
   stats: { total: number; thisWeek: number };
   savedExternalIds: string[];
   partialCount: number;
@@ -71,7 +69,6 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
 
 const INITIAL_KEY = JSON.stringify({
   kind: "skill",
-  archived: false,
   folderIds: null,
   unfiled: false,
   tag: null,
@@ -108,7 +105,6 @@ export function SkillsView(props: Props) {
     folders,
     tags,
     unfiledCount,
-    archivedCount,
     stats,
     savedExternalIds,
     partialCount,
@@ -119,7 +115,6 @@ export function SkillsView(props: Props) {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("updated");
-  const [showArchived, setShowArchived] = useState(false);
   const [onlyPartial, setOnlyPartial] = useState(false);
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
@@ -142,7 +137,6 @@ export function SkillsView(props: Props) {
   const pagedQuery = useMemo(
     () => ({
       kind: "skill" as const,
-      archived: showArchived,
       folderIds: scopedFolderIds,
       unfiled: folder === UNFILED,
       tag,
@@ -150,7 +144,7 @@ export function SkillsView(props: Props) {
       sort,
       partialOnly: onlyPartial,
     }),
-    [showArchived, scopedFolderIds, folder, tag, debouncedQuery, sort, onlyPartial],
+    [scopedFolderIds, folder, tag, debouncedQuery, sort, onlyPartial],
   );
 
   const {
@@ -181,12 +175,10 @@ export function SkillsView(props: Props) {
     toggleSelect,
     toggleAll,
     toggleSelecting,
-    handleArchive,
     handleDelete,
     handleMove,
   } = useBookmarkSelection({
     kind: "skill",
-    showArchived,
     folders,
     clearSelectingOnDelete: true,
     onChanged: reload,
@@ -200,19 +192,16 @@ export function SkillsView(props: Props) {
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, showArchived, debouncedQuery, tag, tab, setSelected, setSelecting]);
+  }, [folder, debouncedQuery, tag, tab, setSelected, setSelecting]);
 
   const hasPartial = partialCount > 0;
-  const showFolders =
-    !showArchived && !debouncedQuery.trim() && !tag && childFolders.length > 0;
+  const showFolders = !debouncedQuery.trim() && !tag && childFolders.length > 0;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
-  const heading = showArchived
-    ? "归档"
-    : folder === UNFILED
-      ? "未归档"
-      : folder
-        ? path[path.length - 1]?.name ?? "Skills"
-        : "全部 Skills";
+  const heading = folder === UNFILED
+    ? "未分类"
+    : folder
+      ? (path[path.length - 1]?.name ?? "Skills")
+      : "全部 Skills";
 
   function resetFilters() {
     setQuery("");
@@ -225,7 +214,6 @@ export function SkillsView(props: Props) {
   function goToRoot() {
     setTab("library");
     setFolder(null);
-    setShowArchived(false);
     setTag(null);
     setQuery("");
     setDebouncedQuery("");
@@ -235,7 +223,7 @@ export function SkillsView(props: Props) {
   }
 
   function folderNameOf(item: Bookmark): string {
-    return folders.find((entry) => entry.id === item.folderId)?.name ?? "未归档";
+    return folders.find((entry) => entry.id === item.folderId)?.name ?? "未分类";
   }
 
   async function handleOpenSearch(result: SkillSearchResult) {
@@ -376,28 +364,19 @@ export function SkillsView(props: Props) {
         folders,
         tags,
         folder,
-        showArchived,
         tag,
         stats,
         unfiledCount,
-        archivedCount,
         actionLabel: "搜索 Skills",
         onManageTags: () => setTagManagerOpen(true),
         onCreate: openDiscover,
         onFolder: (id) => {
           setFolder(id);
-          setShowArchived(false);
-          setTab("library");
-        },
-        onArchived: () => {
-          setShowArchived(true);
-          setFolder(null);
           setTab("library");
         },
         onTag: setTag,
       }}
       path={path}
-      showArchived={showArchived}
       onRoot={goToRoot}
       onPathFolder={setFolder}
       actions={
@@ -450,21 +429,17 @@ export function SkillsView(props: Props) {
       }
     >
       <CollectionMasthead
-        label={tab === "discover" ? "Discover" : showArchived ? "Archive" : "Skills"}
+        label={tab === "discover" ? "Discover" : "Skills"}
         title={tab === "discover" ? "发现 Skills" : heading}
         description={
           tab === "discover"
             ? "搜索 skills.sh，把安装命令、仓库和 SKILL.md 快照收进自己的库。"
-            : showArchived
-              ? "归档的 Skills 会保留在这里，随时可以恢复。"
-              : "按文件夹、标签和更新时间整理你的技能库。"
+            : "按文件夹、标签和更新时间整理你的技能库。"
         }
         count={tab === "discover" ? "100" : total}
         unit={tab === "discover" ? "条上限" : "条"}
         note={
-          tab === "library" && !showArchived && stats.thisWeek > 0
-            ? `本周 +${stats.thisWeek}`
-            : null
+          tab === "library" && stats.thisWeek > 0 ? `本周 +${stats.thisWeek}` : null
         }
       />
 
@@ -613,7 +588,7 @@ export function SkillsView(props: Props) {
             />
           )}
 
-          {!showArchived && !debouncedQuery.trim() && !tag && childFolders.length > 0 && (
+          {!debouncedQuery.trim() && !tag && childFolders.length > 0 && (
             <FolderBand title="子文件夹" folders={childFolders} onSelect={setFolder} />
           )}
 
@@ -625,22 +600,14 @@ export function SkillsView(props: Props) {
             <EmptyState
               className="mt-8"
               icon={<SparklesIcon size={22} />}
-              title={
-                showArchived
-                  ? "归档是空的"
-                  : total === 0
-                    ? "我的 Skills 还是空的"
-                    : "没有匹配的 Skills"
-              }
+              title={total === 0 ? "我的 Skills 还是空的" : "没有匹配的 Skills"}
               description={
-                showArchived
-                  ? "归档的 Skills 会保留在这里，随时可以恢复。"
-                  : total === 0
-                    ? "切换到「搜索 Skills」，找到技能后打开详情保存，就能在这里按文件夹和标签管理。"
-                    : "换个关键词，或清除文件夹、标签与信息完整性筛选。"
+                total === 0
+                  ? "切换到「搜索 Skills」，找到技能后打开详情保存，就能在这里按文件夹和标签管理。"
+                  : "换个关键词，或清除文件夹、标签与信息完整性筛选。"
               }
               action={
-                !showArchived && total === 0
+                total === 0
                   ? {
                       label: "去搜索技能",
                       icon: <SparklesIcon size={14} />,
@@ -739,15 +706,6 @@ export function SkillsView(props: Props) {
                         className="tip-hint tip-top icon-button icon-button-sm disabled:opacity-50"
                       >
                         <RefreshIcon size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={showArchived ? "恢复" : "归档"}
-                        data-tip={showArchived ? "恢复" : "归档"}
-                        onClick={() => handleArchive(item)}
-                        className="tip-hint tip-top icon-button icon-button-sm"
-                      >
-                        {showArchived ? <InboxIcon size={14} /> : <ArchiveIcon size={14} />}
                       </button>
                       <button
                         type="button"

@@ -53,11 +53,11 @@ export function folderPathOf(folders: FolderOption[], id: string): FolderOption[
 }
 
 export function folderPathLabel(folders: FolderOption[], id: string | null): string {
-  if (!id) return "未归档";
+  if (!id) return "未分类";
   return (
     folderPathOf(folders, id)
       .map((folder) => folder.name)
-      .join(" / ") || "未归档"
+      .join(" / ") || "未分类"
   );
 }
 
@@ -123,7 +123,7 @@ export function FolderRail({
     setConfirming(null);
     if (!result.ok) return toast.error(result.message);
     if (selected === folder.id) onSelect(null);
-    toast.success(`已删除「${folder.name}」，其中收藏移到未归档`);
+    toast.success(`已删除「${folder.name}」，其中收藏移到未分类`);
     router.refresh();
   }
 
@@ -246,7 +246,7 @@ export function FolderRail({
       {confirming && (
         <Confirm
           title="删除文件夹"
-          message={`「${confirming.name}」及其子文件夹会被删除，里面的收藏会移到未归档。`}
+          message={`「${confirming.name}」及其子文件夹会被删除，里面的收藏会移到未分类。`}
           onCancel={() => setConfirming(null)}
           onConfirm={() => submitDelete(confirming)}
         />

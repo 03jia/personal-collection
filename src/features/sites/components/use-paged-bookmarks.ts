@@ -8,7 +8,6 @@ import type { Bookmark, SortKey } from "@/server/db/bookmarks";
 
 export type CollectionQuery = {
   kind: CollectionKind;
-  archived: boolean;
   folderIds: string[] | null;
   unfiled: boolean;
   tag: string | null;

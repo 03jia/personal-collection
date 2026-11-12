@@ -20,7 +20,6 @@ const MAX_IDS = 5000;
 
 const querySchema = z.object({
   kind: z.enum(collectionKinds),
-  archived: z.boolean(),
   folderIds: z.array(z.string().uuid()).max(500).nullable(),
   unfiled: z.boolean(),
   tag: z.string().trim().min(1).max(20).nullable(),

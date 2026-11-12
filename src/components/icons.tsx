@@ -1,5 +1,4 @@
 import {
-  Archive,
   ArrowUpRight,
   Bookmark,
   Check,
@@ -41,7 +40,6 @@ export const BookmarkIcon = createIcon(Bookmark, 14);
 export const SearchIcon = createIcon(Search, 14);
 export const ArrowUpRightIcon = createIcon(ArrowUpRight, 14);
 export const PenIcon = createIcon(Pencil, 14);
-export const ArchiveIcon = createIcon(Archive, 14);
 export const TrashIcon = createIcon(Trash2, 14);
 export const FolderIcon = createIcon(Folder, 14);
 export const InboxIcon = createIcon(Inbox, 14);

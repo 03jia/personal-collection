@@ -676,7 +676,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                   >
                     <span className="min-w-0 flex-1 truncate text-[12.5px]">{entry.title}</span>
                     <span className="max-w-[9rem] shrink-0 truncate font-mono text-[10.5px] text-muted">
-                      {entry.folderPath.join(" / ") || "未归档"}
+                      {entry.folderPath.join(" / ") || "未分类"}
                     </span>
                   </div>
                 ))}

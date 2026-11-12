@@ -1,7 +1,6 @@
 import { requirePageUser } from "@/features/auth/actions";
 import { SkillsView } from "@/features/skills/components/skills-view";
 import {
-  countArchived,
   countBookmarks,
   countPartialBookmarks,
   countUnfiled,
@@ -28,18 +27,16 @@ export default async function SkillsPage() {
     folders,
     tags,
     unfiled,
-    archivedCount,
     stats,
     savedExternalIds,
     partialCount,
     settings,
   ] = await Promise.all([
-    listBookmarks({ userId: user.id, kind, archived: false, sort: "updated", limit: PAGE_SIZE }),
-    countBookmarks({ userId: user.id, kind, archived: false }),
+    listBookmarks({ userId: user.id, kind, sort: "updated", limit: PAGE_SIZE }),
+    countBookmarks({ userId: user.id, kind }),
     listFolders(user.id, kind),
     listTags(user.id, kind),
     countUnfiled(user.id, kind),
-    countArchived(user.id, kind),
     getStats(user.id, kind),
     listExternalIds(user.id, kind),
     countPartialBookmarks(user.id, kind),
@@ -55,7 +52,6 @@ export default async function SkillsPage() {
       folders={folders}
       tags={tags}
       unfiledCount={unfiled}
-      archivedCount={archivedCount}
       stats={stats}
       savedExternalIds={savedExternalIds}
       partialCount={partialCount}

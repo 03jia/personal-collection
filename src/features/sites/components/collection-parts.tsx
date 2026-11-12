@@ -96,7 +96,7 @@ export function FolderBand({
               <InboxIcon size={17} />
             </span>
             <span className="min-w-0">
-              <span className="folder-name">未归档</span>
+              <span className="folder-name">未分类</span>
               <span className="folder-meta mt-1">
                 <span className="folder-count">{unfiledCount} 条</span>
               </span>

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
-import { deleteBookmarksAction, moveBookmarksAction, setArchivedAction } from "../actions";
+import { deleteBookmarksAction, moveBookmarksAction } from "../actions";
 import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
 
 export function useFolderNavigation(folders: Folder[]) {
@@ -33,13 +33,11 @@ export function useFolderNavigation(folders: Folder[]) {
 
 export function useBookmarkSelection({
   kind,
-  showArchived,
   folders,
   clearSelectingOnDelete = false,
   onChanged,
 }: {
   kind: CollectionKind;
-  showArchived: boolean;
   folders: Folder[];
   clearSelectingOnDelete?: boolean;
   onChanged?: () => void;
@@ -71,16 +69,6 @@ export function useBookmarkSelection({
   function toggleSelecting() {
     setSelecting((prev) => !prev);
     setSelected(new Set());
-  }
-
-  async function handleArchive(item: Bookmark) {
-    const result = await setArchivedAction(item.id, !showArchived);
-    if (!result.ok) {
-      toast.error(result.message);
-      return;
-    }
-    toast.success(showArchived ? "已恢复" : "已归档");
-    refresh();
   }
 
   async function handleDelete(ids: string[]) {
@@ -128,7 +116,7 @@ export function useBookmarkSelection({
     toast.success(
       folderId
         ? `已移动 ${moved} 条到「${folders.find((item) => item.id === folderId)?.name ?? "文件夹"}」`
-        : `已移动 ${moved} 条到未归档`,
+        : `已移动 ${moved} 条到未分类`,
     );
     setSelected(new Set());
     refresh();
@@ -145,7 +133,6 @@ export function useBookmarkSelection({
     toggleSelect,
     toggleAll,
     toggleSelecting,
-    handleArchive,
     handleDelete,
     handleMove,
   };

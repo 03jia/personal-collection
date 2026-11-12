@@ -29,7 +29,6 @@ function bookmark(id: string): Bookmark {
     faviconUrl: null,
     coverUrl: null,
     meta: {},
-    archived: false,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   };
@@ -37,7 +36,6 @@ function bookmark(id: string): Bookmark {
 
 const initialQuery: CollectionQuery = {
   kind: "site",
-  archived: false,
   folderIds: null,
   unfiled: false,
   tag: null,

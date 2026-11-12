@@ -16,25 +16,21 @@ type SidebarConfig = {
   folders: Folder[];
   tags: { name: string; count: number }[];
   folder: string | null;
-  showArchived: boolean;
   tag: string | null;
   stats: { total: number; thisWeek: number };
   unfiledCount: number;
-  archivedCount: number;
   actionLabel?: string;
   onCreate: () => void;
   onImport?: () => void;
   onBookmarklet?: () => void;
   onManageTags?: () => void;
   onFolder: (id: string | null) => void;
-  onArchived: () => void;
   onTag: (name: string | null) => void;
 };
 
 export function CollectionShell({
   sidebar,
   path,
-  showArchived,
   onRoot,
   onPathFolder,
   actions,
@@ -43,7 +39,6 @@ export function CollectionShell({
 }: {
   sidebar: SidebarConfig;
   path: { id: string; name: string }[];
-  showArchived: boolean;
   onRoot: () => void;
   onPathFolder: (id: string) => void;
   actions: React.ReactNode;
@@ -120,12 +115,6 @@ export function CollectionShell({
                   </button>
                 </span>
               ))}
-              {showArchived && (
-                <span className="flex items-center gap-1.5">
-                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                  归档
-                </span>
-              )}
             </div>
 
             <div className="ml-auto flex items-center gap-2">{actions}</div>

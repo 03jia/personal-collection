@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import {
-  ArchiveIcon,
   ArrowUpRightIcon,
   CheckIcon,
   PenIcon,
@@ -13,12 +12,10 @@ import { siteDomain } from "@/lib/validation";
 import type { Bookmark } from "@/server/db/bookmarks";
 
 type Actions = {
-  archivedView: boolean;
   selecting: boolean;
   selected: boolean;
   onToggleSelect: (id: string) => void;
   onEdit: () => void;
-  onArchive: () => void;
   onDelete: () => void;
 };
 
@@ -148,15 +145,6 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
           </button>
           <button
             type="button"
-            aria-label={actions.archivedView ? "恢复" : "归档"}
-            data-tip={actions.archivedView ? "恢复" : "归档"}
-            onClick={actions.onArchive}
-            className={ICON_BUTTON}
-          >
-            <ArchiveIcon size={14} />
-          </button>
-          <button
-            type="button"
             aria-label="删除"
             data-tip="删除"
             onClick={actions.onDelete}
@@ -260,15 +248,6 @@ export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) 
           className={ICON_BUTTON}
         >
           <PenIcon size={14} />
-        </button>
-        <button
-          type="button"
-          aria-label={actions.archivedView ? "恢复" : "归档"}
-          data-tip={actions.archivedView ? "恢复" : "归档"}
-          onClick={actions.onArchive}
-          className={ICON_BUTTON}
-        >
-          <ArchiveIcon size={14} />
         </button>
         <button
           type="button"

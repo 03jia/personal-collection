@@ -143,7 +143,7 @@ export function FolderPicker({
                     )}
                   >
                     <InboxIcon size={15} className="shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1 truncate text-[14px]">未归档</span>
+                    <span className="min-w-0 flex-1 truncate text-[14px]">未分类</span>
                     {selected && value === null && (
                       <CheckIcon size={14} className="shrink-0 text-muted" />
                     )}

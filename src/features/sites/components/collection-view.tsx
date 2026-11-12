@@ -36,14 +36,12 @@ type Props = {
   folders: Folder[];
   tags: { name: string; count: number }[];
   unfiledCount: number;
-  archivedCount: number;
   stats: { total: number; thisWeek: number };
 };
 
 function initialQueryKey(kind: CollectionKind) {
   return JSON.stringify({
     kind,
-    archived: false,
     folderIds: null,
     unfiled: false,
     tag: null,
@@ -62,7 +60,6 @@ export function CollectionView(props: Props) {
     folders,
     tags,
     unfiledCount,
-    archivedCount,
     stats,
   } = props;
 
@@ -71,7 +68,6 @@ export function CollectionView(props: Props) {
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("recent");
   const [view, setView] = useState<"grid" | "list">("grid");
-  const [showArchived, setShowArchived] = useState(false);
   const [dialog, setDialog] = useState<{ mode: "create" } | { mode: "edit"; item: Bookmark } | null>(
     null,
   );
@@ -95,14 +91,13 @@ export function CollectionView(props: Props) {
   const pagedQuery = useMemo(
     () => ({
       kind,
-      archived: showArchived,
       folderIds: scopedFolderIds,
       unfiled: folder === UNFILED,
       tag,
       q: debouncedQuery.trim(),
       sort,
     }),
-    [kind, showArchived, scopedFolderIds, folder, tag, debouncedQuery, sort],
+    [kind, scopedFolderIds, folder, tag, debouncedQuery, sort],
   );
 
   const {
@@ -133,10 +128,9 @@ export function CollectionView(props: Props) {
     toggleSelect,
     toggleAll,
     toggleSelecting,
-    handleArchive,
     handleDelete,
     handleMove,
-  } = useBookmarkSelection({ kind, showArchived, folders, onChanged: reload });
+  } = useBookmarkSelection({ kind, folders, onChanged: reload });
 
   const rootFolders = useMemo(
     () => folders.filter((item) => item.parentId === null),
@@ -146,11 +140,11 @@ export function CollectionView(props: Props) {
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, showArchived, debouncedQuery, tag, setSelected, setSelecting]);
+  }, [folder, debouncedQuery, tag, setSelected, setSelecting]);
 
-  const rootMode = !showArchived && folder === null && !debouncedQuery.trim() && !tag;
+  const rootMode = folder === null && !debouncedQuery.trim() && !tag;
   const showFolders =
-    !showArchived && !debouncedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
+    !debouncedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
   const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
   const foldersByParent = useMemo(() => {
     const map = new Map<string | null, Folder[]>();
@@ -162,13 +156,11 @@ export function CollectionView(props: Props) {
     return map;
   }, [folders]);
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
-  const heading = showArchived
-    ? "归档"
-    : folder === UNFILED
-      ? "未归档"
-      : folder
-        ? path[path.length - 1]?.name ?? "收藏"
-        : "全部收藏";
+  const heading = folder === UNFILED
+    ? "未分类"
+    : folder
+      ? path[path.length - 1]?.name ?? "收藏"
+      : "全部收藏";
   const headingCount = rootMode
     ? folders.length + (unfiledCount > 0 ? 1 : 0)
     : total;
@@ -192,7 +184,6 @@ export function CollectionView(props: Props) {
 
   function goToRoot() {
     setFolder(null);
-    setShowArchived(false);
     setTag(null);
     setQuery("");
     setDebouncedQuery("");
@@ -270,27 +261,17 @@ export function CollectionView(props: Props) {
         folders,
         tags,
         folder,
-        showArchived,
         tag,
         stats,
         unfiledCount,
-        archivedCount,
         onCreate: () => setDialog({ mode: "create" }),
         onImport: kind === "site" ? () => setImportOpen(true) : undefined,
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
         onManageTags: () => setTagManagerOpen(true),
-        onFolder: (id) => {
-          setFolder(id);
-          setShowArchived(false);
-        },
-        onArchived: () => {
-          setShowArchived(true);
-          setFolder(null);
-        },
+        onFolder: setFolder,
         onTag: setTag,
       }}
       path={path}
-      showArchived={showArchived}
       onRoot={goToRoot}
       onPathFolder={setFolder}
       actions={
@@ -357,18 +338,16 @@ export function CollectionView(props: Props) {
       }
     >
       <CollectionMasthead
-        label={showArchived ? "Archive" : folder ? "Collection" : "Library"}
+        label={folder ? "Collection" : "Library"}
         title={heading}
         description={
-          showArchived
-            ? "归档的条目会保留在这里，随时可以恢复。"
-            : folder
-              ? "这个文件夹里的收藏，按你的节奏整理。"
-              : "值得回看的网页，收在一处。"
+          folder
+            ? "这个文件夹里的收藏，按你的节奏整理。"
+            : "值得回看的网页，收在一处。"
         }
         count={headingCount}
         unit={headingUnit}
-        note={!showArchived && stats.thisWeek > 0 ? `本周 +${stats.thisWeek}` : null}
+        note={stats.thisWeek > 0 ? `本周 +${stats.thisWeek}` : null}
       />
 
       <div className="command-deck">
@@ -483,7 +462,7 @@ export function CollectionView(props: Props) {
                 className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
               >
                 <InboxIcon size={13} className="shrink-0 text-muted" />
-                <span className="text-[13.5px] text-muted">未归档</span>
+                <span className="text-[13.5px] text-muted">未分类</span>
               </button>
               <span className="shrink-0 font-mono text-[11px] text-muted/70">
                 {unfiledCount} 条
@@ -510,21 +489,15 @@ export function CollectionView(props: Props) {
             <EmptyState
               icon={<InboxIcon size={22} />}
               title={
-                showArchived
-                  ? "归档是空的"
-                  : query || tag || folder
-                    ? "没有匹配的收藏"
-                    : "还没有收藏"
+                query || tag || folder ? "没有匹配的收藏" : "还没有收藏"
               }
               description={
-                showArchived
-                  ? "归档的条目会保留在这里，随时可以恢复。"
-                  : query || tag || folder
-                    ? "换个关键词，或清除文件夹与标签筛选。"
-                    : "粘贴一个网址，自动读取标题、摘要与封面。"
+                query || tag || folder
+                  ? "换个关键词，或清除文件夹与标签筛选。"
+                  : "粘贴一个网址，自动读取标题、摘要与封面。"
               }
               action={
-                !showArchived && !query && !tag && !folder
+                !query && !tag && !folder
                   ? {
                       label: "新增第一条",
                       icon: <PlusIcon size={14} />,
@@ -539,12 +512,10 @@ export function CollectionView(props: Props) {
                 <BookmarkCard
                   key={item.id}
                   item={item}
-                  archivedView={showArchived}
                   selecting={selecting}
                   selected={selected.has(item.id)}
                   onToggleSelect={toggleSelect}
                   onEdit={() => setDialog({ mode: "edit", item })}
-                  onArchive={() => handleArchive(item)}
                   onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
                 />
               ))}
@@ -555,12 +526,10 @@ export function CollectionView(props: Props) {
                 <BookmarkRow
                   key={item.id}
                   item={item}
-                  archivedView={showArchived}
                   selecting={selecting}
                   selected={selected.has(item.id)}
                   onToggleSelect={toggleSelect}
                   onEdit={() => setDialog({ mode: "edit", item })}
-                  onArchive={() => handleArchive(item)}
                   onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
                 />
               ))}

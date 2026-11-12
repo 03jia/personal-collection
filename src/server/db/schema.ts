@@ -1,5 +1,4 @@
 import {
-  boolean,
   index,
   integer,
   jsonb,
@@ -82,7 +81,6 @@ export const bookmarks = pgTable(
     faviconUrl: text("favicon_url"),
     coverUrl: text("cover_url"),
     meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
-    archived: boolean("archived").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -91,12 +89,7 @@ export const bookmarks = pgTable(
     uniqueIndex("bookmarks_user_kind_external_unique")
       .on(table.userId, table.kind, table.externalId)
       .where(sql`${table.externalId} is not null`),
-    index("bookmarks_user_kind_archived_created_idx").on(
-      table.userId,
-      table.kind,
-      table.archived,
-      table.createdAt,
-    ),
+    index("bookmarks_user_kind_created_idx").on(table.userId, table.kind, table.createdAt),
     index("bookmarks_user_kind_folder_idx").on(table.userId, table.kind, table.folderId),
   ],
 );
