@@ -15,7 +15,7 @@ import {
   type SortKey,
 } from "@/server/db/bookmarks";
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 15;
 const MAX_IDS = 5000;
 
 const querySchema = z.object({
@@ -97,7 +97,6 @@ const tagSchema = z.string().trim().min(1).max(20);
 function revalidateCollections() {
   revalidatePath("/sites");
   revalidatePath("/skills");
-  revalidatePath("/models");
 }
 
 export async function renameTagAction(

@@ -17,7 +17,7 @@ export type CollectionQuery = {
   partialOnly?: boolean;
 };
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 15;
 
 export function usePagedBookmarks({
   initialItems,

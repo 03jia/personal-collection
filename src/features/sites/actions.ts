@@ -19,7 +19,7 @@ import {
   updateBookmark,
 } from "@/server/db/bookmarks";
 import { normalizeUrl, toHttpUrl } from "@/lib/validation";
-import { isCollectionKind, type CollectionKind } from "@/lib/kinds";
+import type { CollectionKind } from "@/lib/kinds";
 import { listLocalBookmarkSources, readLocalBookmarks } from "./local-bookmarks";
 import { fetchSitePreview, PreviewError } from "./preview";
 
@@ -41,24 +41,11 @@ const saveSchema = z.object({
   siteName: z.string().trim().max(80).nullable().default(null),
   faviconUrl: z.string().url().nullable().default(null),
   coverUrl: z.string().url().nullable().default(null),
-  provider: z.string().trim().max(80).nullable().default(null),
-  contextWindow: z.number().int().positive().max(10_000_000).nullable().default(null),
-  pricing: z.string().trim().max(120).nullable().default(null),
 });
-
-function buildMeta(kind: CollectionKind, data: z.infer<typeof saveSchema>) {
-  if (kind !== "model") return {};
-  const meta: Record<string, unknown> = {};
-  if (data.provider) meta.provider = data.provider;
-  if (data.contextWindow) meta.contextWindow = data.contextWindow;
-  if (data.pricing) meta.pricing = data.pricing;
-  return meta;
-}
 
 function revalidateCollection() {
   revalidatePath("/sites");
   revalidatePath("/skills");
-  revalidatePath("/models");
 }
 
 async function guard<T>(run: () => Promise<T>): Promise<T | { ok: false; message: string }> {
@@ -98,33 +85,27 @@ export async function previewSiteAction(rawUrl: string) {
   });
 }
 
-export async function createBookmarkAction(
-  kind: CollectionKind,
-  input: unknown,
-): Promise<ActionResult<{ id: string }>> {
+export async function createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   return guard(async () => {
     const user = await requireUser();
-    if (!isCollectionKind(kind)) {
-      return { ok: false as const, message: "收藏类型不正确" };
-    }
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
 
     const normalized = normalizeUrl(parsed.data.url);
     if (!normalized) return { ok: false as const, message: "链接格式不正确" };
 
-    const existing = await findBookmarkByUrl(user.id, kind, normalized);
+    const existing = await findBookmarkByUrl(user.id, "site", normalized);
     if (existing) {
       return { ok: false as const, message: "这个链接已经收藏过了", id: existing.id };
     }
 
-    if (parsed.data.folderId && !(await folderBelongsTo(user.id, kind, parsed.data.folderId))) {
+    if (parsed.data.folderId && !(await folderBelongsTo(user.id, "site", parsed.data.folderId))) {
       return { ok: false as const, message: "文件夹不存在" };
     }
 
     const bookmark = await createBookmark({
       userId: user.id,
-      kind,
+      kind: "site",
       externalId: null,
       folderId: parsed.data.folderId,
       url: normalized,
@@ -132,10 +113,10 @@ export async function createBookmarkAction(
       summary: parsed.data.summary,
       note: parsed.data.note || null,
       tags: parsed.data.tags,
-      siteName: parsed.data.siteName ?? (kind === "model" ? parsed.data.provider : null),
+      siteName: parsed.data.siteName,
       faviconUrl: parsed.data.faviconUrl,
       coverUrl: parsed.data.coverUrl,
-      meta: buildMeta(kind, parsed.data),
+      meta: {},
     });
 
     revalidateCollection();
@@ -144,33 +125,27 @@ export async function createBookmarkAction(
 }
 
 export async function updateBookmarkAction(
-  kind: CollectionKind,
   id: string,
   input: unknown,
 ): Promise<ActionResult> {
   return guard(async () => {
     const user = await requireUser();
-    if (!isCollectionKind(kind)) {
-      return { ok: false as const, message: "收藏类型不正确" };
-    }
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
 
-    if (parsed.data.folderId && !(await folderBelongsTo(user.id, kind, parsed.data.folderId))) {
+    if (parsed.data.folderId && !(await folderBelongsTo(user.id, "site", parsed.data.folderId))) {
       return { ok: false as const, message: "文件夹不存在" };
     }
 
     const updated = await updateBookmark(user.id, id, {
-      kind,
       folderId: parsed.data.folderId,
       title: parsed.data.title,
       summary: parsed.data.summary,
       note: parsed.data.note || null,
       tags: parsed.data.tags,
-      siteName: parsed.data.siteName ?? (kind === "model" ? parsed.data.provider : null),
+      siteName: parsed.data.siteName,
       faviconUrl: parsed.data.faviconUrl,
       coverUrl: parsed.data.coverUrl,
-      ...(kind === "model" ? { meta: buildMeta(kind, parsed.data) } : {}),
     });
     if (!updated) return { ok: false as const, message: "条目不存在" };
 
@@ -207,7 +182,7 @@ export async function moveBookmarksAction(
 ): Promise<ActionResult<{ moved: number }>> {
   return guard(async () => {
     const user = await requireUser();
-    if (!isCollectionKind(kind)) {
+    if (kind !== "site" && kind !== "skill") {
       return { ok: false as const, message: "收藏类型不正确" };
     }
     const parsed = z.array(z.string().uuid()).min(1).max(500).safeParse(ids);
@@ -229,7 +204,7 @@ export async function createFolderAction(
 ): Promise<ActionResult<{ id: string }>> {
   return guard(async () => {
     const user = await requireUser();
-    if (!isCollectionKind(kind)) {
+    if (kind !== "site" && kind !== "skill") {
       return { ok: false as const, message: "收藏类型不正确" };
     }
     const parsed = z.string().trim().min(1).max(24).safeParse(rawName);

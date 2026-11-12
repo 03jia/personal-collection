@@ -4,7 +4,6 @@ import Link, { useLinkStatus } from "next/link";
 import {
   ArchiveIcon,
   BookmarkIcon,
-  CpuIcon,
   FolderIcon,
   InboxIcon,
   LogoutIcon,
@@ -160,13 +159,7 @@ export function CollectionSidebar(props: SidebarProps) {
             )}
           >
             <span className={cn("shrink-0", item === kind ? "opacity-85" : "opacity-65")}>
-              {item === "site" ? (
-                <InboxIcon size={16} />
-              ) : item === "skill" ? (
-                <SparklesIcon size={16} />
-              ) : (
-                <CpuIcon size={16} />
-              )}
+              {item === "site" ? <InboxIcon size={16} /> : <SparklesIcon size={16} />}
             </span>
             {!collapsed && (
               <>
@@ -272,31 +265,6 @@ export function CollectionSidebar(props: SidebarProps) {
                 <span className="font-mono text-[10px] tabular-nums opacity-55">{item.count}</span>
               </button>
             ))}
-          </div>
-        </div>
-      )}
-
-      {!collapsed && (
-        <div className="mt-3 border-t border-border pt-3">
-          <div className="side-group">
-            <span className="section-label">导出</span>
-            <span className="font-mono text-[10px] text-muted/60">BACKUP</span>
-          </div>
-          <div className="flex gap-1.5 px-1">
-            <a
-              href={`/api/export?kind=${kind}&format=html`}
-              download
-              className="btn btn-ghost btn-sm flex-1"
-            >
-              HTML
-            </a>
-            <a
-              href={`/api/export?kind=${kind}&format=json`}
-              download
-              className="btn btn-ghost btn-sm flex-1"
-            >
-              JSON
-            </a>
           </div>
         </div>
       )}

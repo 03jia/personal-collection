@@ -165,9 +165,7 @@ export function CollectionView(props: Props) {
       ? "未归档"
       : folder
         ? path[path.length - 1]?.name ?? "收藏"
-        : kind === "model"
-          ? "全部模型"
-          : "全部收藏";
+        : "全部收藏";
   const headingCount = rootMode
     ? folders.length + (unfiledCount > 0 ? 1 : 0)
     : total;
@@ -273,7 +271,6 @@ export function CollectionView(props: Props) {
         stats,
         unfiledCount,
         archivedCount,
-        actionLabel: kind === "model" ? "新增模型" : undefined,
         onCreate: () => setDialog({ mode: "create" }),
         onImport: kind === "site" ? () => setImportOpen(true) : undefined,
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
@@ -297,7 +294,7 @@ export function CollectionView(props: Props) {
           <button
             type="button"
             onClick={() => setDialog({ mode: "create" })}
-            aria-label={kind === "model" ? "新增模型" : "新增收藏"}
+            aria-label="新增收藏"
             className="icon-button bg-ink text-bg sm:hidden"
           >
             <PlusIcon size={15} />
@@ -308,7 +305,7 @@ export function CollectionView(props: Props) {
             className="btn btn-primary hidden sm:inline-flex"
           >
             <PlusIcon size={14} />
-            {kind === "model" ? "新增模型" : "新增收藏"}
+            新增收藏
           </button>
         </>
       }
@@ -363,9 +360,7 @@ export function CollectionView(props: Props) {
             ? "归档的条目会保留在这里，随时可以恢复。"
             : folder
               ? "这个文件夹里的收藏，按你的节奏整理。"
-              : kind === "model"
-                ? "常用的 AI 模型与文档，收在一处。"
-                : "值得回看的网页，收在一处。"
+              : "值得回看的网页，收在一处。"
         }
         count={headingCount}
         unit={headingUnit}

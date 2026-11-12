@@ -1,6 +1,6 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.5
+- 版本：v1.4
 - 日期：2026-11-12
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
@@ -8,9 +8,7 @@
 
 单体 Next.js 应用，部署在 Vercel；页面与 Server Actions 运行在 Node runtime；数据全部存放在 Supabase Postgres。
 
-网站收藏、Skills 与 AI 模型共用一套数据模型：`bookmarks` 与 `folders` 都带 `kind` 字段（`site` / `skill` / `model`），页面按分类过滤。新增分类不需要复制表结构与数据访问层；分类差异放在 `kind`、`external_id` 与 `meta` 中。
-
-`meta` 的结构按分类定义：网站为空对象；Skills 使用 `skillMetaSchema`；AI 模型使用 `modelMetaSchema`（`provider`、`contextWindow`、`pricing`），文档链接直接使用 `bookmarks.url`。
+网站收藏与 Skills 共用一套数据模型：`bookmarks` 与 `folders` 都带 `kind` 字段（`site` / `skill`），页面按分类过滤。这样新增分类不需要复制表结构与数据访问层。
 
 ```text
 浏览器
@@ -31,7 +29,7 @@ Supabase Postgres
 - **不用 RLS 作为唯一隔离**：应用只通过服务端连接串访问数据库，所有 repository 方法强制传入 `userId`。RLS 关闭，隔离由代码保证；这要求任何新增查询都必须带归属条件。
 - **不用 Edge runtime**：`pg`、`node:crypto`、`node:dns` 都需要 Node runtime。
 - **不做静态导出**：页面依赖 Cookie 与实时数据库，必须动态渲染。
-- **统一表 + `kind` 分类**：不为不同分类各建一套表；差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
+- **统一表 + `kind` 分类**：不为网站和 Skills 各建一套表；分类差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
 
 ## 2. 技术选型
 
@@ -100,7 +98,7 @@ src/server/db
   bookmarks.ts            # 收藏与文件夹数据访问
 
 src/lib
-  kinds.ts                # 分类定义、分类元数据、Skill 与 model meta schema
+  kinds.ts                # 分类定义、分类元数据、Skill meta schema
   format.ts               # 日期、安装量等展示格式化
   validation.ts           # URL 归一化、私有地址判断
   utils.ts                # cn()
@@ -298,7 +296,7 @@ components/icons ← 任意层
 
 删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与移动端抽屉的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，覆盖数据库唯一索引无法约束的根级文件夹。
 
-`/sites`、`/skills` 与 `/models` 各自提供 `loading.tsx` 骨架屏；分类导航使用 `useLinkStatus` 显示 pending 指示，切换时先给出即时反馈，再等待服务端数据。
+`/sites` 与 `/skills` 各自提供 `loading.tsx` 骨架屏；分类导航使用 `useLinkStatus` 显示 pending 指示，切换时先给出即时反馈，再等待服务端数据。
 
 ### 5.6 浏览器书签导入
 
@@ -345,14 +343,13 @@ components/icons ← 任意层
 
 文件夹创建在事务内按深度批量插入；`folders_user_kind_parent_name_unique` 对根级 `NULL` 不生效，因此代码用 `(parentId, name)` 映射在应用层去重。
 
-### 5.7 标签整理与数据导出
+### 5.7 标签整理
 
 - 标签不单独存表，直接保存在 `bookmarks.tags` 数组中；统计由 `unnest(tags)` 聚合得到。
 - 重命名与合并共用一条 SQL：`array_replace(tags, from, to)` 后按首次出现顺序去重并截断到 8 个，只更新包含 `from` 的行。
 - 删除标签使用 `array_remove(tags, name)`，只移除标签，不删除收藏。
 - “清理未被引用的标签”在数据模型上不适用；对应操作是清理空白标签、重复标签与超过 8 个的尾部标签，并跳过标签未变化的行，避免无谓更新 `updated_at`。
-- 标签操作只作用于当前 `(userId, kind)`，完成后刷新 `/sites`、`/skills` 与 `/models`。
-- 导出由 `GET /api/export` 处理：HTML 走 Netscape Bookmark 格式并保留文件夹层级，导出未归档条目；JSON 导出全部条目，包含备注、标签、归档状态、`meta` 与文件夹路径。导出不分页，单次读取当前分类全部数据。
+- 标签操作只作用于当前 `(userId, kind)`，完成后刷新 `/sites` 与 `/skills`。
 
 ## 6. 数据访问约定
 
@@ -368,7 +365,7 @@ components/icons ← 任意层
 
 ## 7. 渲染与状态
 
-- `/sites`、`/skills` 与 `/models` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 60 条收藏，以及文件夹、标签、统计与计数。
+- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计与计数。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
 - 写操作通过 Server Action 完成，成功后调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态。
@@ -417,9 +414,8 @@ npm run build    # 生产构建
 1. **已完成**：服务端分页、检索与计数。
 2. **已完成**：注册与登录限流、失败延迟、抓取配额。
 3. **已完成**：bookmarklet 一键保存、编辑态元信息重新读取。
-4. **已完成**：AI 模型收藏（`kind = "model"`），复用统一表与分类导航。
-5. **已完成**：标签管理、数据导出。
-6. **P2 体验**：仪表盘、密码自助重置。
+4. **已完成**：标签管理。
+5. **P2 体验**：仪表盘、密码自助重置。
 
 ## 12. 决策记录
 
@@ -428,7 +424,7 @@ npm run build    # 生产构建
 | 自建认证而非 Supabase Auth | 邀请码与 Session 可控，无额外 SDK | 需自行处理限流、重置与安全加固 |
 | Session 存库 | 可立即吊销，服务端可审计 | 每次鉴权多一次查询 |
 | 关闭 RLS | 应用不使用 Supabase 客户端，连接串为服务端专用 | 隔离完全依赖代码纪律 |
-| 收藏筛选下沉到 SQL | 大数据量下只取当前页，统计与全选结果准确 | 每次筛选变化都要请求服务端，需要防抖与丢弃过期响应 |
+| 收藏筛选下沉到 SQL | 大数据量下只取当前页，统计与全选结果准确 | 每次筛选变化都要求请求服务端，需要防抖与丢弃过期响应 |
 | 删除文件夹保留收藏 | 避免误删用户资料 | 与参考项目语义不同，需在 UI 明确说明 |
-| 统一 `bookmarks` 表 + `kind` | 网站、Skills 与 AI 模型共用文件夹、标签、归档与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
+| 统一 `bookmarks` 表 + `kind` | 网站、Skills 与未来模型共用文件夹、标签、归档与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
 | Skills 快照存 `meta` JSONB | 上游字段可能变化，JSONB 无需频繁迁移 | 读取时需要 schema 校验，无法用 SQL 直接检索内部字段 |

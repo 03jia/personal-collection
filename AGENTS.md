@@ -4,7 +4,7 @@
 
 ## 1. 项目与文档
 
-这是一个部署在 Vercel 的私人收藏夹网站：Next.js App Router、Supabase Postgres、自建邮箱密码认证。收藏分为“网站”“Skills”和“AI 模型”三个分类，每个用户只能访问自己的数据。
+这是一个部署在 Vercel 的私人收藏夹网站：Next.js App Router、Supabase Postgres、自建邮箱密码认证。收藏分为“网站”和“Skills”两个分类，每个用户只能访问自己的数据。
 
 | 文档 | 内容 |
 | --- | --- |
@@ -50,7 +50,7 @@
 ## 4. 代码地图与依赖方向
 
 ```text
-src/app/                    路由、根布局、登录页、/sites、/skills、/models、/save 与导出路由
+src/app/                    路由、根布局、登录页、/sites 与 /skills
 src/features/auth/          注册、登录、退出、页面鉴权
 src/features/sites/         网站收藏/文件夹 Server Actions、抓取、交互组件
 src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
@@ -88,7 +88,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 ## 6. 数据与认证约束
 
 - 表：`users`、`sessions`、`folders`、`bookmarks`、`rate_limits`。
-- `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill` / `model`；新增分类时先扩展 `src/lib/kinds.ts`。
+- `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill`；新增分类时先扩展 `src/lib/kinds.ts`。
 - 密码使用 scrypt 加盐哈希，格式 `scrypt$16384$salt$hash`；校验使用 `timingSafeEqual`。
 - Session token 为 32 字节随机值，数据库只保存 SHA-256；Cookie 名 `collection_session`，30 天，`httpOnly`、`SameSite=Lax`、生产环境 `secure`。
 - 邀请码来自 `SIGNUP_INVITE_CODE`，所有受邀用户共用一个码；未配置时关闭注册，登录仍可用。
@@ -110,7 +110,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 
 ### 7.1 新增收藏分类
 
-新增分类（例如 `model`）时必须同步：
+新增分类（例如后续的第三种分类）时必须同步：
 
 1. `src/lib/kinds.ts`：加入 `collectionKinds` 与 `collectionKindMeta`。
 2. 路由与页面：新增 `src/app/<route>/page.tsx`，调用 `requirePageUser()` 并按 `kind` 取数。

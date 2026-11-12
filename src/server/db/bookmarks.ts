@@ -451,7 +451,6 @@ export async function updateBookmark(
   userId: string,
   id: string,
   input: {
-    kind?: CollectionKind;
     folderId: string | null;
     title: string;
     summary: string | null;
@@ -464,17 +463,10 @@ export async function updateBookmark(
     archived?: boolean;
   },
 ): Promise<boolean> {
-  const { kind, ...changes } = input;
   const rows = await getDb()
     .update(bookmarks)
-    .set({ ...changes, updatedAt: new Date() })
-    .where(
-      and(
-        eq(bookmarks.id, id),
-        eq(bookmarks.userId, userId),
-        kind ? eq(bookmarks.kind, kind) : undefined,
-      ),
-    )
+    .set({ ...input, updatedAt: new Date() })
+    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId)))
     .returning({ id: bookmarks.id });
   return rows.length > 0;
 }

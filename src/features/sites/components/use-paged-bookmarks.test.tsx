@@ -72,7 +72,7 @@ describe("usePagedBookmarks", () => {
       items: [bookmark("match")],
       total: 1,
       page: 1,
-      pageSize: 60,
+      pageSize: 15,
     });
 
     const { result, rerender } = renderHook(
@@ -101,14 +101,14 @@ describe("usePagedBookmarks", () => {
         items: [bookmark("first")],
         total: 2,
         page: 1,
-        pageSize: 60,
+        pageSize: 15,
       })
       .mockResolvedValueOnce({
         ok: true,
         items: [bookmark("second")],
         total: 2,
         page: 2,
-        pageSize: 60,
+        pageSize: 15,
       });
 
     const { result, rerender } = renderHook(

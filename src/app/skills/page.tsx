@@ -14,7 +14,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 15;
 
 export default async function SkillsPage() {
   const user = await requirePageUser();
