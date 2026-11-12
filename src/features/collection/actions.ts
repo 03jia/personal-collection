@@ -1,12 +1,16 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { collectionKinds } from "@/lib/kinds";
+import { collectionKinds, type CollectionKind } from "@/lib/kinds";
 import { requireUser } from "@/server/auth/session";
 import {
+  cleanupTags,
   countBookmarks,
+  deleteTag,
   listBookmarkIds,
   listBookmarks,
+  renameTag,
   type Bookmark,
   type SortKey,
 } from "@/server/db/bookmarks";
@@ -84,6 +88,74 @@ export async function listBookmarkIdsAction(
       ids: ids.slice(0, MAX_IDS),
       truncated: ids.length > MAX_IDS,
     };
+  });
+}
+
+const kindSchema = z.enum(collectionKinds);
+const tagSchema = z.string().trim().min(1).max(20);
+
+function revalidateCollections() {
+  revalidatePath("/sites");
+  revalidatePath("/skills");
+}
+
+export async function renameTagAction(
+  kind: CollectionKind,
+  from: string,
+  to: string,
+): Promise<{ ok: true; updated: number } | Failure> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsedKind = kindSchema.safeParse(kind);
+    const parsedFrom = tagSchema.safeParse(from);
+    const parsedTo = tagSchema.safeParse(to);
+    if (!parsedKind.success || !parsedFrom.success || !parsedTo.success) {
+      return { ok: false as const, message: "标签名称需为 1–20 个字符" };
+    }
+    if (parsedFrom.data === parsedTo.data) return { ok: true as const, updated: 0 };
+
+    const updated = await renameTag(
+      user.id,
+      parsedKind.data,
+      parsedFrom.data,
+      parsedTo.data,
+    );
+    revalidateCollections();
+    return { ok: true as const, updated };
+  });
+}
+
+export async function deleteTagAction(
+  kind: CollectionKind,
+  name: string,
+): Promise<{ ok: true; updated: number } | Failure> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsedKind = kindSchema.safeParse(kind);
+    const parsedName = tagSchema.safeParse(name);
+    if (!parsedKind.success || !parsedName.success) {
+      return { ok: false as const, message: "标签名称不正确" };
+    }
+
+    const updated = await deleteTag(user.id, parsedKind.data, parsedName.data);
+    revalidateCollections();
+    return { ok: true as const, updated };
+  });
+}
+
+export async function cleanupTagsAction(
+  kind: CollectionKind,
+): Promise<{ ok: true; updated: number } | Failure> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsedKind = kindSchema.safeParse(kind);
+    if (!parsedKind.success) {
+      return { ok: false as const, message: "收藏类型不正确" };
+    }
+
+    const updated = await cleanupTags(user.id, parsedKind.data);
+    revalidateCollections();
+    return { ok: true as const, updated };
   });
 }
 

@@ -19,6 +19,7 @@ import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { BookmarkletDialog } from "./bookmarklet-dialog";
+import { TagManagerDialog } from "./tag-manager-dialog";
 import { CollectionMasthead, EmptyState, FolderBand, SelectionBar } from "./collection-parts";
 import { CollectionShell } from "./collection-shell";
 import { UNFILED } from "./folder-rail";
@@ -73,6 +74,7 @@ export function CollectionView(props: Props) {
   );
   const [importOpen, setImportOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -272,6 +274,7 @@ export function CollectionView(props: Props) {
         onCreate: () => setDialog({ mode: "create" }),
         onImport: kind === "site" ? () => setImportOpen(true) : undefined,
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
+        onManageTags: () => setTagManagerOpen(true),
         onFolder: (id) => {
           setFolder(id);
           setShowArchived(false);
@@ -321,6 +324,18 @@ export function CollectionView(props: Props) {
           {importOpen && <BookmarkImportDialog onClose={() => setImportOpen(false)} />}
 
           {bookmarkletOpen && <BookmarkletDialog onClose={() => setBookmarkletOpen(false)} />}
+
+          {tagManagerOpen && (
+            <TagManagerDialog
+              kind={kind}
+              tags={tags}
+              onClose={() => setTagManagerOpen(false)}
+              onChanged={() => {
+                setTag(null);
+                void reload();
+              }}
+            />
+          )}
 
           {confirmDelete && (
             <Confirm

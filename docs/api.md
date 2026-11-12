@@ -579,6 +579,50 @@ listBookmarkIdsAction(raw: CollectionQuery): Promise<
 - 最多返回 5000 个 id；超过时 `truncated: true`，前端提示只选择了前 5000 条。
 - 批量删除与移动沿用每次 500 条分块调用。
 
+### 3.17 `renameTagAction`
+
+重命名标签；目标名称已存在时即为合并。
+
+```ts
+renameTagAction(
+  kind: CollectionKind,
+  from: string,
+  to: string,
+): Promise<{ ok: true; updated: number } | { ok: false; message: string }>
+```
+
+- `kind` 必须是 `collectionKinds` 中的值；`from` 与 `to` 为 1–20 字符。
+- 只更新当前用户、当前分类下包含 `from` 的收藏；`array_replace` 后按首次出现顺序去重并截断到 8 个。
+- 返回更新条数；`from === to` 时返回 0，不写库。
+- 成功后 `revalidatePath("/sites")` 与 `/skills`。
+
+### 3.18 `deleteTagAction`
+
+从当前用户、当前分类的所有收藏中移除一个标签。
+
+```ts
+deleteTagAction(
+  kind: CollectionKind,
+  name: string,
+): Promise<{ ok: true; updated: number } | { ok: false; message: string }>
+```
+
+- 只移除标签本身，不删除收藏。
+- 返回受影响条数。
+
+### 3.19 `cleanupTagsAction`
+
+整理当前用户、当前分类的标签数组：去掉空白标签、按首次出现顺序去重、截断到 8 个。
+
+```ts
+cleanupTagsAction(
+  kind: CollectionKind,
+): Promise<{ ok: true; updated: number } | { ok: false; message: string }>
+```
+
+- 只更新标签数组确实发生变化的条目，不无谓修改 `updated_at`。
+- 标签不单独存表，因此不存在“未被引用的标签”；清理针对收藏上的数组值。
+
 ## 4. Skills 接口
 
 Skills 相关 Action 均位于 `src/features/skills/actions.ts`，全部要求登录。外部请求固定指向 skills.sh 与 raw.githubusercontent.com，不接受客户端传入任意抓取地址。
@@ -760,28 +804,41 @@ getSkillSaveStateAction(
 - `source` 与 `skillId` 先经过格式校验；非法时按未保存处理。
 - 只按当前用户与 `externalId = source/skillId` 查询，不读取其他账号数据。
 
-## 5. 页面路由
+## 5. 页面与导出路由
 
-项目没有 Route Handler；页面路由如下。
+页面路由如下；除导出外没有其他 Route Handler。
 
 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- |
 | `/login` | 公开 | 登录与注册。已登录访问会重定向 `/` |
 | `/` | 公开 | 重定向到 `/sites` |
+| `/save` | 需要登录 | Bookmarklet 落点页，预填标题与链接 |
 | `/sites` | 需要登录 | 网站收藏页。未登录重定向 `/login` |
 | `/skills` | 需要登录 | Skills 收藏页。未登录重定向 `/login` |
+| `/api/export` | 需要登录 | 导出当前分类数据 |
 
-`/sites` 与 `/skills` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
+`/sites`、`/skills` 与 `/api/export` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
+
+### 5.1 `GET /api/export`
+
+```text
+GET /api/export?kind=site|skill&format=html|json
+```
+
+- 未登录返回 401；`kind` 或 `format` 非法返回 400。
+- `html` 导出未归档条目为 Netscape Bookmark HTML，保留文件夹层级；根级条目直接位于顶层。
+- `json` 导出全部条目（含归档），字段包括标题、URL、摘要、备注、标签、站点名、图标、封面、`meta`、归档状态、文件夹路径与时间。
+- 响应头 `Content-Disposition: attachment; filename="<kind>-<date>.<format>"`，`Cache-Control: no-store`。
+- 导出不做分页，读取当前分类的全部条目。
 
 ## 6. 后续接口规划
 
 按优先级排列，实际实现前需先更新本文档与 PRD：
 
-已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索。
+已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理、数据导出。
 
 | 优先级 | 能力 | 说明 |
 | --- | --- | --- |
-| P2 | 数据导出 | 导出浏览器书签 HTML 或 JSON |
 | P2 | 密码自助重置 | 邮件一次性链接 |
 | P2 | AI 模型收藏 | 新增 `kind = "model"` 与对应的搜索、保存 Action |
 

@@ -272,6 +272,91 @@ export async function listTags(
   return rows;
 }
 
+const normalizedTagsSql = sql`(
+  select coalesce(array_agg(tag order by ord), '{}')
+  from (
+    select btrim(tag) as tag, min(ord) as ord
+    from unnest(${bookmarks.tags}) with ordinality as u(tag, ord)
+    where btrim(tag) <> ''
+    group by btrim(tag)
+    order by ord
+    limit 8
+  ) normalized
+)`;
+
+export async function renameTag(
+  userId: string,
+  kind: CollectionKind,
+  from: string,
+  to: string,
+): Promise<number> {
+  const rows = await getDb()
+    .update(bookmarks)
+    .set({
+      tags: sql`(
+        select coalesce(array_agg(tag order by ord), '{}')
+        from (
+          select btrim(tag) as tag, min(ord) as ord
+          from unnest(array_replace(${bookmarks.tags}, ${from}, ${to})) with ordinality as u(tag, ord)
+          where btrim(tag) <> ''
+          group by btrim(tag)
+          order by ord
+          limit 8
+        ) normalized
+      )`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        sql`${from} = any(${bookmarks.tags})`,
+      ),
+    )
+    .returning({ id: bookmarks.id });
+  return rows.length;
+}
+
+export async function deleteTag(
+  userId: string,
+  kind: CollectionKind,
+  name: string,
+): Promise<number> {
+  const rows = await getDb()
+    .update(bookmarks)
+    .set({
+      tags: sql`array_remove(${bookmarks.tags}, ${name})`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        sql`${name} = any(${bookmarks.tags})`,
+      ),
+    )
+    .returning({ id: bookmarks.id });
+  return rows.length;
+}
+
+export async function cleanupTags(
+  userId: string,
+  kind: CollectionKind,
+): Promise<number> {
+  const rows = await getDb()
+    .update(bookmarks)
+    .set({ tags: normalizedTagsSql, updatedAt: new Date() })
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        sql`${bookmarks.tags} is distinct from ${normalizedTagsSql}`,
+      ),
+    )
+    .returning({ id: bookmarks.id });
+  return rows.length;
+}
+
 export async function findBookmarkByUrl(
   userId: string,
   kind: CollectionKind,

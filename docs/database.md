@@ -243,6 +243,21 @@ from (
 group by tag
 order by tag;
 
+-- 重命名/合并标签：替换后按首次出现顺序去重并截断到 8 个
+update bookmarks
+set tags = (
+  select coalesce(array_agg(tag order by ord), '{}')
+  from (
+    select btrim(tag) as tag, min(ord) as ord
+    from unnest(array_replace(tags, $3, $4)) with ordinality as u(tag, ord)
+    where btrim(tag) <> ''
+    group by btrim(tag)
+    order by ord
+    limit 8
+  ) normalized
+)
+where user_id = $1 and kind = $2 and $3 = any(tags);
+
 -- 检查根级同名文件夹
 select user_id, name, count(*)
 from folders

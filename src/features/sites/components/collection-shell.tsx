@@ -23,6 +23,7 @@ type SidebarConfig = {
   onCreate: () => void;
   onImport?: () => void;
   onBookmarklet?: () => void;
+  onManageTags?: () => void;
   onFolder: (id: string | null) => void;
   onArchived: () => void;
   onTag: (name: string | null) => void;

@@ -24,6 +24,7 @@ import {
 } from "@/features/sites/components/collection-parts";
 import { CollectionShell } from "@/features/sites/components/collection-shell";
 import { UNFILED } from "@/features/sites/components/folder-rail";
+import { TagManagerDialog } from "@/features/sites/components/tag-manager-dialog";
 import {
   useBookmarkSelection,
   useFolderNavigation,
@@ -121,6 +122,7 @@ export function SkillsView(props: Props) {
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 300);
@@ -376,6 +378,7 @@ export function SkillsView(props: Props) {
         unfiledCount,
         archivedCount,
         actionLabel: "搜索 Skills",
+        onManageTags: () => setTagManagerOpen(true),
         onCreate: openDiscover,
         onFolder: (id) => {
           setFolder(id);
@@ -414,6 +417,18 @@ export function SkillsView(props: Props) {
               onClose={() => setDrawer(null)}
               onSaved={() => {
                 setTab("library");
+                void reload();
+              }}
+            />
+          )}
+
+          {tagManagerOpen && (
+            <TagManagerDialog
+              kind="skill"
+              tags={tags}
+              onClose={() => setTagManagerOpen(false)}
+              onChanged={() => {
+                setTag(null);
                 void reload();
               }}
             />

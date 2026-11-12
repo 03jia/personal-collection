@@ -34,6 +34,7 @@ export type SidebarProps = {
   onCreate: () => void;
   onImport?: () => void;
   onBookmarklet?: () => void;
+  onManageTags?: () => void;
   onFolder: (id: string | null) => void;
   onArchived: () => void;
   onTag: (name: string | null) => void;
@@ -239,6 +240,15 @@ export function CollectionSidebar(props: SidebarProps) {
         <div className="mt-3 border-t border-border pt-3">
           <div className="side-group">
             <span className="section-label">标签</span>
+            {props.onManageTags && (
+              <button
+                type="button"
+                onClick={props.onManageTags}
+                className="text-[10px] text-muted transition-colors hover:text-ink"
+              >
+                管理
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-1.5 px-1">
             {tags.slice(0, 10).map((item) => (
@@ -255,6 +265,31 @@ export function CollectionSidebar(props: SidebarProps) {
                 <span className="font-mono text-[10px] tabular-nums opacity-55">{item.count}</span>
               </button>
             ))}
+          </div>
+        </div>
+      )}
+
+      {!collapsed && (
+        <div className="mt-3 border-t border-border pt-3">
+          <div className="side-group">
+            <span className="section-label">导出</span>
+            <span className="font-mono text-[10px] text-muted/60">BACKUP</span>
+          </div>
+          <div className="flex gap-1.5 px-1">
+            <a
+              href={`/api/export?kind=${kind}&format=html`}
+              download
+              className="btn btn-ghost btn-sm flex-1"
+            >
+              HTML
+            </a>
+            <a
+              href={`/api/export?kind=${kind}&format=json`}
+              download
+              className="btn btn-ghost btn-sm flex-1"
+            >
+              JSON
+            </a>
           </div>
         </div>
       )}
