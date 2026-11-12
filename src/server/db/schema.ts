@@ -115,14 +115,33 @@ export const rateLimits = pgTable(
   ],
 );
 
+export const aiAccounts = pgTable(
+  "ai_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    label: text("label"),
+    keyEncrypted: text("key_encrypted").notNull(),
+    keyHint: text("key_hint").notNull(),
+    model: text("model").notNull(),
+    models: jsonb("models").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("ai_accounts_user_idx").on(table.userId)],
+);
+
 export const userSettings = pgTable("user_settings", {
   userId: uuid("user_id")
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
   displayName: text("display_name"),
   avatarUrl: text("avatar_url"),
-  aiKeyEncrypted: text("ai_key_encrypted"),
-  aiKeyHint: text("ai_key_hint"),
+  aiActiveAccountId: uuid("ai_active_account_id").references(() => aiAccounts.id, {
+    onDelete: "set null",
+  }),
   aiPrompt: text("ai_prompt"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -132,3 +151,4 @@ export type UserRow = typeof users.$inferSelect;
 export type BookmarkRow = typeof bookmarks.$inferSelect;
 export type FolderRow = typeof folders.$inferSelect;
 export type UserSettingsRow = typeof userSettings.$inferSelect;
+export type AiAccountRow = typeof aiAccounts.$inferSelect;

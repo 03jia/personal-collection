@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { generateSiteIntroAction } from "@/features/settings/actions";
+import { NoteField } from "@/features/settings/components/note-field";
 import {
   createBookmarkAction,
   createFolderAction,
@@ -54,6 +55,8 @@ export function BookmarkDialog({
   const [saving, setSaving] = useState(false);
   const [generatingNote, setGeneratingNote] = useState(false);
   const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pastedContent, setPastedContent] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
   const creatingFolderRef = useRef(false);
@@ -110,13 +113,21 @@ export function BookmarkDialog({
     }
   }
 
-  async function runAiNote() {
+  async function runAiNote(pasted?: string) {
     if (!url.trim()) return toast.error("请先填写链接");
     setGeneratingNote(true);
-    const result = await generateSiteIntroAction(url.trim());
+    const result = await generateSiteIntroAction(
+      pasted ? { url: url.trim(), content: pasted } : url.trim(),
+    );
     setGeneratingNote(false);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) {
+      // 抓不到正文时给出可操作的补救路径：粘贴正文再生成。
+      if (/无法读取页面内容|页面内容不足/.test(result.message)) setPasteOpen(true);
+      return toast.error(result.message);
+    }
     setNote(result.value ?? "");
+    setPasteOpen(false);
+    setPastedContent("");
     toast.success("备注已生成，可继续修改");
   }
 
@@ -246,28 +257,55 @@ export function BookmarkDialog({
         </div>
 
         <div className="mt-4">
-          <div className="flex items-center justify-between gap-2">
-            <label className={LABEL} htmlFor="note">
-              备注
-            </label>
-            <button
-              type="button"
-              onClick={handleAiNote}
-              disabled={generatingNote}
-              className="btn btn-ghost btn-sm -mt-1 text-[11.5px] disabled:opacity-45"
-            >
-              {generatingNote ? "生成中…" : "AI 生成"}
-            </button>
-          </div>
-          <textarea
-            id="note"
+          <NoteField
             value={note}
-            onChange={(event) => setNote(event.target.value)}
-            rows={2}
-            maxLength={2000}
+            onChange={setNote}
+            onGenerate={handleAiNote}
+            generating={generatingNote}
             placeholder="为什么值得收藏？"
-            className={TEXTAREA}
+            hint="点击右下角图标，让 AI 提炼功能；结果只填入本框，不会自动保存。"
           />
+          {pasteOpen && (
+            <div className="mt-2 rounded-[12px] border border-border bg-bg/45 px-3.5 py-3">
+              <label className={LABEL} htmlFor="ai-pasted-content">
+                页面抓不到？粘贴正文再生成
+              </label>
+              <textarea
+                id="ai-pasted-content"
+                value={pastedContent}
+                onChange={(event) => setPastedContent(event.target.value)}
+                rows={4}
+                maxLength={20000}
+                placeholder="把页面上的正文复制粘贴到这里（至少 80 字）"
+                className={cn(TEXTAREA, "min-h-[6rem] text-[13px]")}
+              />
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <p className="text-[11px] text-muted">
+                  只把这段文字发给 AI，不再抓取页面，也不消耗抓取配额。
+                </p>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasteOpen(false);
+                      setPastedContent("");
+                    }}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    收起
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runAiNote(pastedContent)}
+                    disabled={generatingNote || !pastedContent.trim()}
+                    className="btn btn-secondary btn-sm disabled:opacity-45"
+                  >
+                    {generatingNote ? "生成中…" : "用这段正文生成"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="mt-4">

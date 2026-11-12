@@ -9,7 +9,7 @@ vi.mock("node:dns/promises", () => ({
   lookup: mocks.lookup,
 }));
 
-import { fetchSitePreview } from "./preview";
+import { fetchSitePreview, fetchSiteContent, PreviewError } from "./preview";
 
 describe("fetchSitePreview", () => {
   beforeEach(() => {
@@ -41,4 +41,71 @@ describe("fetchSitePreview", () => {
     expect(preview.siteName?.endsWith("…")).toBe(true);
     vi.unstubAllGlobals();
   });
+
+  it("decodes non-UTF-8 pages using the declared charset", async () => {
+    const html = `<html><head><meta charset="gbk"><title>中文标题</title></head>
+      <body><main>${"这是正文内容。".repeat(20)}</main></body></html>`;
+    const bytes = gbkBytes(html);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(bytes, { headers: { "content-type": "text/html" } })),
+    );
+
+    const content = await fetchSiteContent("https://example.com");
+
+    expect(content.title).toBe("中文标题");
+    expect(content.text).toContain("这是正文内容");
+    vi.unstubAllGlobals();
+  });
+
+  it("falls back to JSON-LD description when meta tags are missing", async () => {
+    const html = `<html><head><title>Page</title>
+      <script type="application/ld+json">{"@type":"Article","description":"来自 JSON-LD 的描述"}</script>
+      </head><body><main>${"x".repeat(200)}</main></body></html>`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(html, { headers: { "content-type": "text/html" } })),
+    );
+
+    const preview = await fetchSitePreview("https://example.com");
+
+    expect(preview.summary).toBe("来自 JSON-LD 的描述");
+    vi.unstubAllGlobals();
+  });
+
+  it("maps blocked responses to a readable error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("blocked", { status: 403 })),
+    );
+
+    await expect(fetchSiteContent("https://example.com")).rejects.toThrow(
+      "目标站点拒绝访问（可能需要登录或禁止抓取）",
+    );
+    await expect(fetchSiteContent("https://example.com")).rejects.toBeInstanceOf(PreviewError);
+    vi.unstubAllGlobals();
+  });
 });
+
+/** 用 GBK 编码字符串，模拟 GBK 站点返回的字节。 */
+function gbkBytes(text: string): ArrayBuffer {
+  const table: Record<string, number[]> = {
+    中: [0xd6, 0xd0],
+    文: [0xce, 0xc4],
+    标: [0xb1, 0xea],
+    题: [0xcc, 0xe2],
+    这: [0xd5, 0xe2],
+    是: [0xca, 0xc7],
+    正: [0xd5, 0xfd],
+    内: [0xc4, 0xda],
+    容: [0xc8, 0xdd],
+    "。": [0xa1, 0xa3],
+  };
+  const out: number[] = [];
+  for (const char of text) {
+    const mapped = table[char];
+    if (mapped) out.push(...mapped);
+    else out.push(char.charCodeAt(0) & 0xff);
+  }
+  return new Uint8Array(out).buffer;
+}

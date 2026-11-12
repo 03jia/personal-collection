@@ -1,8 +1,8 @@
 # 个人收藏夹 · 数据库设计
 
-- 版本：v1.4
+- 版本：v1.5
 - 日期：2026-11-12
-- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` + `drizzle/0001_collection_kinds.sql` + `drizzle/0002_volatile_manta.sql` + `drizzle/0003_cold_wendigo.sql` 一致
+- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` 至 `drizzle/0005_sudden_storm.sql` 一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
 
 ## 1. 数据库与访问方式
@@ -15,7 +15,8 @@
 
 ```text
 users 1 ─── n sessions
-users 1 ─── 1 user_settings（个人资料与加密后的 AI 配置）
+users 1 ─── 1 user_settings（个人资料、当前账户与 Prompt）
+users 1 ─── n ai_accounts（每个账户一份加密 Key 与模型选择）
 users 1 ─── n folders ─── n folders（自引用 parent_id）
 users 1 ─── n bookmarks（kind = site / skill）
 folders 1 ─── n bookmarks（folder_id 可为 NULL）
@@ -198,8 +199,7 @@ create index rate_limits_window_idx on rate_limits (window_start);
 | `user_id` | `uuid` | PK，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
 | `display_name` | `text` | 可空 | 应用层限制 40 个字符 |
 | `avatar_url` | `text` | 可空 | 头像图片 URL，应用层要求 http/https |
-| `ai_key_encrypted` | `text` | 可空 | DeepSeek API Key 的 AES-256-GCM 密文，格式 `v1:<iv>:<tag>:<ciphertext>` |
-| `ai_key_hint` | `text` | 可空 | Key 末 4 位，仅用于界面展示 |
+| `ai_active_account_id` | `uuid` | 可空，FK → `ai_accounts.id`，`ON DELETE SET NULL` | 当前使用的 DeepSeek 账户 |
 | `ai_prompt` | `text` | 可空 | 自定义 Prompt，应用层限制 2000 个字符；为空时使用默认 Prompt |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
 | `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
@@ -207,10 +207,37 @@ create index rate_limits_window_idx on rate_limits (window_start);
 行为：
 
 - 主键即 `user_id`，不存在按用户查询到多行的可能；所有读写由应用层带当前 `userId`。
-- 保存资料、Key、Prompt 都使用 `insert ... on conflict (user_id) do update`，不会覆盖未提交的其它字段。
-- 清除 Key 只把 `ai_key_encrypted` 与 `ai_key_hint` 置空，不影响资料与 Prompt。
-- 密文使用环境变量 `AI_KEY_SECRET` 解密；该变量缺失或更换后，旧密文无法解密，用户需重新保存 Key。
-- 查询公开设置时不读取 `ai_key_encrypted`；明文 Key 不落库、不返回客户端。
+- 保存资料、Prompt 都使用 `insert ... on conflict (user_id) do update`，不会覆盖未提交的其它字段。
+- `ai_active_account_id` 指向当前账户；账户被删除时外键置空，应用层随后回退到最近添加的账户。
+- 查询公开设置时不读取任何密文；明文 Key 不落库、不返回客户端。
+
+### 2.7 `ai_accounts`
+
+每个用户可保存多个 DeepSeek 账户，每个账户独立保存 Key、可用模型与当前模型。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，默认 `gen_random_uuid()` | 账户 ID |
+| `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `label` | `text` | 可空 | 备注名称，应用层限制 40 个字符 |
+| `key_encrypted` | `text` | NOT NULL | API Key 的 AES-256-GCM 密文，格式 `v1:<iv>:<tag>:<ciphertext>` |
+| `key_hint` | `text` | NOT NULL | Key 末 4 位，仅用于界面展示 |
+| `model` | `text` | NOT NULL | 当前选中的模型 |
+| `models` | `jsonb` | NOT NULL，默认 `[]` | 添加或刷新时从 `/models` 读取的可用模型 |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+| `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
+
+```sql
+create index ai_accounts_user_idx on ai_accounts (user_id);
+```
+
+行为：
+
+- 添加账户前先调用 DeepSeek `/models` 校验 Key，校验失败不写入。
+- 所有读写都带 `user_id`；删除按 `(id, user_id)` 双条件。
+- 密文使用环境变量 `AI_KEY_SECRET` 解密；该变量缺失或更换后，旧密文无法解密，用户需重新添加账户。
+- 明文 Key 不落库、不返回客户端，界面只显示末 4 位。
+- 删除账户后，`user_settings.ai_active_account_id` 由外键置空，应用层自动切到最近添加的账户。
 
 ## 3. 密码哈希格式
 
@@ -322,8 +349,10 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0001_collection_kinds.sql` | 为 `bookmarks` 增加 `kind`、`external_id`、`meta`，为 `folders` 增加 `kind`，并重建分类相关索引 |
 | `drizzle/0002_volatile_manta.sql` | 创建 `rate_limits` 表与 `window_start` 索引 |
 | `drizzle/0003_cold_wendigo.sql` | 创建 `user_settings` 表及指向 `users` 的级联外键 |
+| `drizzle/0004_pretty_wolf_cub.sql` | 创建 `ai_accounts` 表与索引，为 `user_settings` 增加 `ai_active_account_id` 外键 |
+| `drizzle/0005_sudden_storm.sql` | 删除 `user_settings.ai_key_encrypted` 与 `ai_key_hint`，Key 改由 `ai_accounts` 保存 |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存 AI 配置会失败。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败。执行前先确认目标数据库，再按文件名顺序运行。
 
 ## 6. 维护脚本
 
@@ -355,7 +384,7 @@ create unique index folders_user_root_name_unique
 
 - 不启用 RLS 意味着数据库连接串一旦泄露，攻击者可读取所有账号数据。连接串只放在服务端环境变量中。
 - 所有新增查询必须包含 `where user_id = $currentUser`；更新与删除必须同时匹配 `id` 与 `user_id`。
-- 不把 `password_hash`、`token_hash`、`ai_key_encrypted` 或连接串写入日志。
-- `ai_key_encrypted` 只是密文；没有 `AI_KEY_SECRET` 无法还原。备份数据库时不要把该密钥与备份放在同一位置。
+- 不把 `password_hash`、`token_hash`、`ai_accounts.key_encrypted` 或连接串写入日志。
+- `ai_accounts.key_encrypted` 只是密文；没有 `AI_KEY_SECRET` 无法还原。备份数据库时不要把该密钥与备份放在同一位置。
 - 备份建议使用 Supabase 控制台的数据库备份能力，或在维护窗口用 `pg_dump` 导出；备份文件不得提交到仓库。
 - 恢复备份前先停止写入，确认目标数据库与环境变量指向正确。

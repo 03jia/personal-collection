@@ -1586,7 +1586,7 @@ body {
     display: flex;
     height: 100%;
     width: 100%;
-    max-width: 46rem;
+    max-width: 60rem;
     flex-direction: column;
     border-left: 1px solid var(--border);
     background: var(--surface);

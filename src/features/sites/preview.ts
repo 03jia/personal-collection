@@ -47,7 +47,8 @@ async function request(
     redirect: "manual",
     signal,
     headers: {
-      accept: "text/html,application/xhtml+xml",
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
       "user-agent": "PersonalCollection/0.1 (+bookmark metadata fetcher)",
     },
   });
@@ -62,13 +63,12 @@ async function request(
   return response;
 }
 
-async function readLimited(response: Response): Promise<string> {
+async function readLimited(response: Response): Promise<Uint8Array> {
   const reader = response.body?.getReader();
-  if (!reader) return "";
+  if (!reader) return new Uint8Array();
 
-  const decoder = new TextDecoder("utf-8");
+  const chunks: Uint8Array[] = [];
   let received = 0;
-  let html = "";
 
   while (true) {
     const { done, value } = await reader.read();
@@ -78,14 +78,97 @@ async function readLimited(response: Response): Promise<string> {
       await reader.cancel();
       throw new PreviewError("页面超过 2MB，无法抓取");
     }
-    html += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
 
-  return html + decoder.decode();
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+function headerCharset(contentType: string | null): string | null {
+  const match = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType ?? "");
+  return match ? match[1] : null;
+}
+
+function metaCharset(bytes: Uint8Array): string | null {
+  // 头部按 latin1 预读，避免在未知编码下解码失败；只用于找 charset 声明。
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 2048));
+  const match = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head);
+  return match ? match[1] : null;
+}
+
+function decodeHtml(bytes: Uint8Array, contentType: string | null): string {
+  const charset = headerCharset(contentType) ?? metaCharset(bytes) ?? "utf-8";
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+}
+
+function statusError(status: number): PreviewError {
+  if (status === 401 || status === 403) {
+    return new PreviewError("目标站点拒绝访问（可能需要登录或禁止抓取）");
+  }
+  if (status === 404) return new PreviewError("目标页面不存在");
+  if (status === 429) return new PreviewError("目标站点限流，请稍后重试");
+  if (status >= 500) return new PreviewError("目标站点暂时不可用");
+  return new PreviewError(`目标站点返回 ${status}`);
+}
+
+function networkError(error: unknown): PreviewError {
+  if (error instanceof PreviewError) return error;
+  if (error instanceof Error && error.name === "AbortError") return new PreviewError("抓取超时");
+
+  const code = (error as { cause?: { code?: string } })?.cause?.code;
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new PreviewError("域名解析失败");
+  if (code === "UND_ERR_CONNECT_TIMEOUT" || code === "ETIMEDOUT") {
+    return new PreviewError("连接目标站点超时");
+  }
+  if (code === "ECONNREFUSED") return new PreviewError("目标站点拒绝连接");
+  if (code === "ECONNRESET") return new PreviewError("连接被目标站点中断");
+  if (code?.startsWith("CERT_") || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE") {
+    return new PreviewError("目标站点证书无效");
+  }
+  return new PreviewError("无法访问该链接");
 }
 
 function metaContent($: cheerio.CheerioAPI, selector: string): string | null {
   return $(selector).first().attr("content")?.trim() || null;
+}
+
+function jsonLdDescription($: cheerio.CheerioAPI): string | null {
+  for (const element of $('script[type="application/ld+json"]').toArray()) {
+    const raw = $(element).text().trim();
+    if (!raw) continue;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const nodes = Array.isArray(parsed) ? parsed : [parsed];
+      for (const node of nodes) {
+        const description = (node as { description?: unknown })?.description;
+        if (typeof description === "string" && description.trim()) {
+          return description.trim();
+        }
+      }
+    } catch {
+      // 非 JSON 的 ld+json 直接跳过。
+    }
+  }
+  return null;
+}
+
+function pageDescription($: cheerio.CheerioAPI): string | null {
+  return (
+    metaContent($, 'meta[property="og:description"]') ??
+    metaContent($, 'meta[name="description"]') ??
+    metaContent($, 'meta[name="twitter:description"]') ??
+    jsonLdDescription($)
+  );
 }
 
 function resolveUrl(value: string | undefined, base: string): string | null {
@@ -122,14 +205,15 @@ async function loadPage(rawUrl: string, deadline?: number): Promise<LoadedPage> 
 
   try {
     const response = await request(new URL(normalized), MAX_REDIRECTS, controller.signal);
-    if (!response.ok) throw new PreviewError(`目标站点返回 ${response.status}`);
+    if (!response.ok) throw statusError(response.status);
 
     const contentType = response.headers.get("content-type") ?? "";
     if (contentType && !contentType.includes("html") && !contentType.includes("text/plain")) {
       throw new PreviewError("该链接不是网页");
     }
 
-    const html = await readLimited(response);
+    const bytes = await readLimited(response);
+    const html = decodeHtml(bytes, contentType);
     const finalUrl = response.url || normalized;
     return {
       $: cheerio.load(html),
@@ -148,10 +232,7 @@ export async function fetchSitePreview(
   try {
     const { $, finalUrl, origin } = await loadPage(rawUrl, options.deadline);
 
-    const description =
-      metaContent($, 'meta[property="og:description"]') ??
-      metaContent($, 'meta[name="description"]') ??
-      metaContent($, 'meta[name="twitter:description"]');
+    const description = pageDescription($);
 
     const title =
       clamp(metaContent($, 'meta[property="og:title"]'), 200) ??
@@ -173,9 +254,7 @@ export async function fetchSitePreview(
         resolveUrl(metaContent($, 'meta[name="twitter:image"]') ?? undefined, finalUrl),
     };
   } catch (error) {
-    if (error instanceof PreviewError) throw error;
-    if (error instanceof Error && error.name === "AbortError") throw new PreviewError("抓取超时");
-    throw new PreviewError("无法访问该链接");
+    throw networkError(error);
   }
 }
 
@@ -189,10 +268,7 @@ export async function fetchSiteContent(rawUrl: string): Promise<SiteContent> {
   try {
     const { $, origin } = await loadPage(rawUrl);
 
-    const description =
-      metaContent($, 'meta[property="og:description"]') ??
-      metaContent($, 'meta[name="description"]') ??
-      metaContent($, 'meta[name="twitter:description"]');
+    const description = pageDescription($);
     const title =
       clamp(metaContent($, 'meta[property="og:title"]'), 200) ??
       clamp($("title").first().text(), 200) ??
@@ -214,8 +290,6 @@ export async function fetchSiteContent(rawUrl: string): Promise<SiteContent> {
       text,
     };
   } catch (error) {
-    if (error instanceof PreviewError) throw error;
-    if (error instanceof Error && error.name === "AbortError") throw new PreviewError("抓取超时");
-    throw new PreviewError("无法访问该链接");
+    throw networkError(error);
   }
 }

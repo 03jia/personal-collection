@@ -32,7 +32,8 @@ Supabase Postgres                    api.deepseek.com
 - **不做静态导出**：页面依赖 Cookie 与实时数据库，必须动态渲染。
 - **统一表 + `kind` 分类**：不为网站和 Skills 各建一套表；分类差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
 - **AI 生成走服务端、按用户自带 Key**：浏览器不直接调用 DeepSeek，Key 只在服务端解密使用；用户 Key 用 AES-256-GCM 加密存库，客户端只拿到末 4 位。代价是生成请求占用 Server Action 时长，页面需设置 `maxDuration = 60`。
-- **只接 DeepSeek**：固定地址与模型 `deepseek-chat`，不做多供应商抽象；用户 Prompt 与生成结果长度都受限，避免长输出拖慢函数。
+- **多账户而非单 Key**：每个用户可保存多个 DeepSeek 账户，分别记录可用模型与当前模型，便于切换额度与模型。代价是新增一张表与一层账户解析逻辑。
+- **只接 DeepSeek**：固定地址，不做多供应商抽象；模型列表从上游 `/models` 读取而不是硬编码，避免上游调整后失效。用户 Prompt 与生成结果长度都受限，避免长输出拖慢函数。
 
 ## 2. 技术选型
 
@@ -111,7 +112,8 @@ src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
   bookmarks.ts            # 收藏与文件夹数据访问
-  user-settings.ts        # 个人资料、AI Key 与 Prompt 读写
+  ai-accounts.ts          # DeepSeek 账户、当前账户与模型读写
+  user-settings.ts        # 个人资料、Prompt 与公开设置快照
 
 src/lib
   kinds.ts                # 分类定义、分类元数据、Skill meta schema
@@ -304,7 +306,10 @@ components/icons ← 任意层
 | 超时 | 8 秒 `AbortController` |
 | 体积 | 流式读取，超过 2MB 立即取消 |
 | 内容类型 | 仅 HTML 或 `text/plain` |
+| 编码 | 按响应头 `charset` → `<meta charset>` → UTF-8 解码；GBK / GB18030 页面不再乱码 |
 | 凭据 | 归一化时清除 URL 内嵌账号密码 |
+
+抓取失败按上游状态与网络错误码映射成可读文案：401/403 提示目标站点拒绝访问，404 提示页面不存在，429 提示站点限流，5xx 提示站点不可用；`ENOTFOUND` / `EAI_AGAIN`、`UND_ERR_CONNECT_TIMEOUT`、`ECONNREFUSED`、`ECONNRESET` 与证书错误分别给出对应原因。请求头只带 `accept`、`accept-language` 与项目 UA，不伪造浏览器指纹，也不做代理或反爬绕过。
 
 已知边界：DNS 校验与实际连接之间仍存在 DNS rebinding 的理论窗口；当前通过校验所有解析地址降低风险，未做自定义 `lookup` 绑定。
 
@@ -373,28 +378,36 @@ components/icons ← 任意层
 
 ```text
 设置
-  → updateProfileAction / saveAiKeyAction / clearAiKeyAction / updateAiPromptAction
+  → updateProfileAction / updateAiPromptAction
       → requireUser + zod
-      → saveProfile / saveAiKey / saveAiPrompt（user_settings 按 user_id upsert）
-      → Key 用 AI_KEY_SECRET 做 AES-256-GCM 加密，只把末 4 位 hint 返回客户端
-  → testAiKeyAction
-      → 解密已保存的 Key，调用 DeepSeek 最小请求
+      → saveProfile / saveAiPrompt（user_settings 按 user_id upsert）
+  → addAiAccountAction
+      → requireUser + zod
+      → GET https://api.deepseek.com/models 校验 Key 并读取可用模型
+      → 默认模型优先 deepseek-chat，否则取第一个
+      → Key 用 AI_KEY_SECRET 做 AES-256-GCM 加密后写入 ai_accounts
+      → 第一个账户自动设为 user_settings.ai_active_account_id
+  → deleteAiAccountAction / setActiveAiAccountAction / updateAiModelAction
+  → refreshAiModelsAction：重新读取模型列表并回退到可用模型
+  → testAiAccountAction：用该账户的 Key 与模型调用一次最小请求
 
 生成（网站）
-  → generateSiteIntroAction(rawUrl)
-      → normalizeUrl，读取并解密 Key，扣减 ai-user 配额（30 次 / 小时）
-      → 扣减 fetch-user 配额（600 次 / 小时）
-      → fetchSiteContent：复用 SSRF 抓取，去掉 script/style/nav 等，取 main / article / body 正文
+  → generateSiteIntroAction(url | { url, content })
+      → normalizeUrl，解析当前账户并解密 Key，扣减 ai-user 配额（30 次 / 小时）
+      → 有 ≥80 字的 content：直接用该正文，不抓取、不扣 fetch-user 配额
+      → 否则扣减 fetch-user 配额（600 次 / 小时）
+      → fetchSiteContent：复用 SSRF 抓取，按 charset 解码，去掉 script/style/nav 等，取 main / article / body 正文
       → description + 正文不足 80 字：直接报错，不调用模型
-      → buildIntroMessages（正文截断 6000 字）+ generateIntro
+      → buildIntroMessages（正文截断 6000 字）+ generateIntro(当前模型)
+      → 模型因 token 上限返回空正文时，以更大上限重试一次
 
 生成（Skill）
   → generateSkillIntroAction({ source, skillId })
-      → 校验 source / skillId 格式，读取并解密 Key，扣减 ai-user 配额
+      → 校验 source / skillId 格式，解析当前账户并解密 Key，扣减 ai-user 配额
       → 读取当前用户已保存的 Skill 快照（meta.skillMd / 简介 / 安装命令）
       → 没有 skillMd 时扣减抓取配额并重新调用 fetchSkillDetail
       → 内容不足 80 字：直接报错，不调用模型
-      → buildIntroMessages（正文截断 8000 字）+ generateIntro
+      → buildIntroMessages（正文截断 8000 字）+ generateIntro(当前模型)
 
 返回
   → 结果只填入备注输入框，不写库；用户保存收藏后才持久化
@@ -403,13 +416,14 @@ components/icons ← 任意层
 
 | 约束 | 值 |
 | --- | --- |
-| 提供方与模型 | 固定 `https://api.deepseek.com/chat/completions`、`deepseek-chat` |
+| 提供方 | 固定 `https://api.deepseek.com`，不接受客户端传入地址 |
+| 账户与模型 | 每用户可存多个账户；模型来自 `/models`，默认 `deepseek-chat` |
 | 请求参数 | `temperature: 0.3`、`max_tokens: 160`、非流式 |
-| 超时 | 30 秒；页面与保存页设置 `maxDuration = 60` |
+| 超时 | 生成 30 秒、模型列表 15 秒；页面与保存页设置 `maxDuration = 60` |
 | 输入长度 | 网站 6000 字、Skill 8000 字，最少 80 个非空白字符 |
 | 输出清洗 | 去掉代码围栏、引号与“介绍：”前缀，压缩空白，截断 200 字 |
 | 错误映射 | 401 Key 无效、402 余额不足、429 上游限流、5xx 服务不可用；不把上游响应原文返回客户端 |
-| 密钥缺失 | 未配置 Key 或 `AI_KEY_SECRET` 时拒绝生成，提示到设置中配置 |
+| 密钥缺失 | 未添加账户或 `AI_KEY_SECRET` 不可用时拒绝生成，提示到设置中处理 |
 
 防编造分两层：服务端在调用模型前检查正文长度，Prompt 要求“只依据给定内容、不得推测、信息不足时只回复：信息不足”，返回后再次识别该标记并转成错误。因此抓取失败或正文缺失不会产生“看起来合理”的备注。
 
@@ -424,7 +438,8 @@ components/icons ← 任意层
 - 排序支持 `recent`、`oldest`、`title`、`updated` 与 `installs`（读取 `meta.installs`）；每种排序都以 `id` 作为稳定次序的次级键，避免翻页时条目跳动。
 - 关键词使用 `ilike` 匹配标题、摘要、备注、URL、站点名、标签以及 Skills 的 `meta.source` / `meta.skillId`。
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
-- `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；公开快照只包含显示名称、头像链接、Key 末 4 位与 Prompt，不包含密文。
+- `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；`ai_accounts` 的读写同样带 `userId`，删除使用 `(id, userId)`。
+- 公开设置只包含显示名称、头像链接、Prompt 与账户摘要（末 4 位、模型、可用模型、添加时间），不包含任何密文。
 
 ## 7. 渲染与状态
 

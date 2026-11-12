@@ -813,7 +813,7 @@ getSkillSaveStateAction(
 
 ## 5. 设置与 AI 生成接口
 
-设置与 AI 生成 Action 均位于 `src/features/settings/actions.ts`，全部要求登录。对 DeepSeek 的外部请求固定指向 `https://api.deepseek.com/chat/completions`，模型固定 `deepseek-chat`。
+设置与 AI 生成 Action 均位于 `src/features/settings/actions.ts`，全部要求登录。对 DeepSeek 的外部请求固定指向 `https://api.deepseek.com`，不接受客户端传入地址或提供方；模型由用户在账户中选择，默认 `deepseek-chat`。
 
 AI 生成共用每用户 30 次 / 小时的配额（`ai-user`），超限返回“请求过于频繁，请 N 分钟后再试”；网站抓取与缺失快照时的 Skill 详情抓取另扣每用户 600 次 / 小时的抓取配额。
 
@@ -834,35 +834,94 @@ updateProfileAction(input: unknown): Promise<Result>
 - 成功后重新校验 `/sites` 与 `/skills`，侧栏在 `router.refresh()` 后显示新资料。
 - 错误：`填写内容不完整`、`头像链接需为 http/https 地址`。
 
-### 5.2 `saveAiKeyAction`
+### 5.2 `getAiSettingsAction`
 
-加密保存 DeepSeek API Key，返回末 4 位提示。
+读取当前用户的账户列表与当前账户，用于设置弹窗在增删改后刷新。
 
 ```ts
-saveAiKeyAction(input: unknown): Promise<Result<string>>
+getAiSettingsAction(): Promise<Result<{ accounts: PublicAiAccount[]; activeId: string | null }>>
+```
+
+- 只返回 Key 末 4 位、模型列表与添加时间，不含密文。
+- `PublicAiAccount` 字段：`id`、`label`、`keyHint`、`model`、`models`、`createdAt`。
+
+### 5.3 `addAiAccountAction`
+
+校验并新增一个 DeepSeek 账户；校验通过后才写入数据库。
+
+```ts
+addAiAccountAction(input: unknown): Promise<Result<string>>
 ```
 
 | 字段 | 规则 |
 | --- | --- |
 | `apiKey` | trim 后 20–200 字符 |
+| `label` | 可选，最多 40 字符；空字符串存为 `null` |
 
-- 使用 `AI_KEY_SECRET` 做 AES-256-GCM 加密，数据库只存密文与末 4 位。
-- 明文 Key 不返回客户端，也不写入日志。
+- 先调用 `GET https://api.deepseek.com/models` 校验 Key 并读取可用模型，失败不落库。
+- 默认模型优先 `deepseek-chat`，否则取上游返回的第一个。
+- 使用 `AI_KEY_SECRET` 做 AES-256-GCM 加密，数据库只存密文与末 4 位；明文不返回客户端、不写日志。
+- 第一个账户自动设为当前账户。
 - 未配置 `AI_KEY_SECRET` 返回 `服务器未配置 AI 加密密钥`；格式不是 32 字节 base64 时返回 `服务器 AI 加密密钥格式不正确`。
-- 密文损坏或 `AI_KEY_SECRET` 已更换导致无法解密时返回 `API Key 配置无效，请重新保存`。
-- 错误：`API Key 格式不正确`。
+- 错误：`API Key 格式不正确`、`API Key 无效，请在设置中更新`、`该 Key 没有可用模型`。
 
-### 5.3 `clearAiKeyAction`
+### 5.4 `deleteAiAccountAction`
 
-清除当前用户的 API Key 密文与末 4 位提示。
+删除账户，并把当前账户切到剩余账户中最近添加的一个。
 
 ```ts
-clearAiKeyAction(): Promise<Result>
+deleteAiAccountAction(id: unknown): Promise<Result>
 ```
 
-- 不影响显示名称、头像与自定义 Prompt。
+- `id` 必须是 UUID，且属于当前用户。
+- 没有剩余账户时当前账户置空，生成提示去设置添加。
+- 错误：`账户不存在`。
 
-### 5.4 `updateAiPromptAction`
+### 5.5 `setActiveAiAccountAction`
+
+切换当前使用的账户。
+
+```ts
+setActiveAiAccountAction(id: unknown): Promise<Result>
+```
+
+- 账户必须属于当前用户；成功后 `user_settings.ai_active_account_id` 更新。
+
+### 5.6 `updateAiModelAction`
+
+切换某个账户使用的模型。
+
+```ts
+updateAiModelAction(input: unknown): Promise<Result>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `id` | UUID，属于当前用户 |
+| `model` | trim 后 1–120 字符 |
+
+### 5.7 `refreshAiModelsAction`
+
+重新读取该账户的可用模型，并在当前模型不在列表时回退到默认模型。
+
+```ts
+refreshAiModelsAction(id: unknown): Promise<Result<string[]>>
+```
+
+- 返回最新的模型 ID 列表，同时写回 `ai_accounts.models`。
+
+### 5.8 `testAiAccountAction`
+
+用指定账户已保存的 Key 与其当前模型调用一次最小请求。
+
+```ts
+testAiAccountAction(id: unknown): Promise<Result>
+```
+
+- 不消耗 `ai-user` 配额。
+- 上游 401 返回 `API Key 无效，请在设置中更新`；402 返回 `DeepSeek 账户余额不足`。
+
+### 5.9 `updateAiPromptAction`
 
 保存自定义 Prompt。
 
@@ -876,47 +935,53 @@ updateAiPromptAction(input: unknown): Promise<Result>
 
 - 错误：`Prompt 最多 2000 个字符`。
 
-### 5.5 `testAiKeyAction`
-
-用已保存的 Key 调用一次最小 DeepSeek 请求，验证 Key 是否可用。
-
-```ts
-testAiKeyAction(): Promise<Result>
-```
-
-- 不消耗 `ai-user` 配额。
-- 未保存 Key 时返回 `请先保存 DeepSeek API Key`。
-- 上游 401 返回 `API Key 无效，请在设置中更新`；402 返回 `DeepSeek 账户余额不足`。
-
-### 5.6 `generateSiteIntroAction`
+### 5.10 `generateSiteIntroAction`
 
 抓取网页正文并生成一句功能提炼，返回值只用于填入备注。
 
 ```ts
-generateSiteIntroAction(rawUrl: string): Promise<Result<string>>
+generateSiteIntroAction(
+  input: string | { url: string; content?: string },
+): Promise<Result<string>>
 ```
 
 规则：
 
-- `rawUrl` 先经过 `normalizeUrl`，非法时返回 `链接格式不正确`。
-- 依次检查 Key、`ai-user` 配额与 `fetch-user` 配额，任一不满足直接返回错误，不发起抓取。
-- 抓取复用 `fetchSiteContent`：SSRF 校验、8 秒超时、2MB 上限，去掉脚本、样式、导航等节点，取 `main` → `article` → `body` 正文。
-- `description` 与正文合计少于 80 个非空白字符时返回 `页面内容不足，无法生成，请手动填写`，**不调用模型**。
-- 正文截断 6000 字后调用 DeepSeek；模型回复以“信息不足”开头时返回 `页面信息不足，无法可靠生成，请手动填写`。
+- 兼容旧调用：`input` 为字符串时等价于 `{ url: input }`。
+- `url` 先经过 `normalizeUrl`，非法时返回 `链接格式不正确`。
+- 依次检查当前账户与 `ai-user` 配额，任一不满足直接返回错误。
+- `content` 去掉首尾空白后达到 80 个非空白字符时，直接使用该正文生成：**不发起抓取，也不扣 `fetch-user` 配额**，正文截断 20000 字符。
+- 没有可用 `content` 时才扣 `fetch-user` 配额并调用 `fetchSiteContent`：SSRF 校验、8 秒超时、2MB 上限、按响应头或 `<meta charset>` 解码，去掉脚本、样式、导航等节点，取 `main` → `article` → `body` 正文。
+- 描述按 `og:description` → `meta[name=description]` → `twitter:description` → JSON-LD `description` 顺序取第一个非空值。
+- `description` 与正文合计少于 80 个非空白字符时返回 `页面内容不足，无法生成，请手动填写或粘贴正文`，**不调用模型**。
+- 正文截断 6000 字后，用当前账户与其选中的模型调用 DeepSeek；模型回复以“信息不足”开头时返回 `页面信息不足，无法可靠生成，请手动填写`。
 - 成功返回清洗后的单句文本，不写数据库。
 
 错误：
 
 | 条件 | `message` |
 | --- | --- |
-| 未配置 Key | `请先在设置中配置 DeepSeek API Key` |
+| 未添加账户 | `请先在设置中添加 DeepSeek 账户` |
 | AI 或抓取配额超限 | `请求过于频繁，请 N 分钟后再试` / `请求过于频繁，请稍后再试` |
-| 抓取失败 | `无法读取页面内容：<原因>` |
-| 正文不足 | `页面内容不足，无法生成，请手动填写` |
+| 抓取失败 | `无法读取页面内容：<原因>`，原因见下表 |
+| 正文不足 | `页面内容不足，无法生成，请手动填写或粘贴正文` |
 | 模型判定信息不足 | `页面信息不足，无法可靠生成，请手动填写` |
-| DeepSeek 超时、401、402、429、5xx | 见 §5.9 |
+| DeepSeek 超时、401、402、429、5xx | 见 §5.13 |
 
-### 5.7 `generateSkillIntroAction`
+抓取失败原因：
+
+| 上游情况 | 原因文案 |
+| --- | --- |
+| 401 / 403 | `目标站点拒绝访问（可能需要登录或禁止抓取）` |
+| 404 | `目标页面不存在` |
+| 429 | `目标站点限流，请稍后重试` |
+| 5xx | `目标站点暂时不可用` |
+| DNS 失败 | `域名解析失败` |
+| 连接超时 | `连接目标站点超时` |
+| 连接被拒绝 / 重置 | `目标站点拒绝连接` / `连接被目标站点中断` |
+| 证书无效 | `目标站点证书无效` |
+
+### 5.11 `generateSkillIntroAction`
 
 读取已保存的 Skill 快照或重新抓取详情，生成一句功能提炼。
 
@@ -938,13 +1003,13 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 - 正文截断 8000 字；模型回复“信息不足”时返回 `Skill 信息不足，无法可靠生成，请手动填写`。
 - 成功返回清洗后的单句文本，不写数据库。
 
-### 5.8 生成结果清洗
+### 5.12 生成结果清洗
 
 - 去掉代码围栏、成对引号与“介绍 / 简介 / 摘要 / 总结：”前缀，压缩空白，截断 200 字。
 - 结果为空时返回 `AI 没有返回有效内容，请稍后重试`。
 - 组件端把结果填入`备注`输入框；备注已有内容时先确认覆盖，用户点击保存后才持久化。
 
-### 5.9 DeepSeek 错误映射
+### 5.13 DeepSeek 错误映射
 
 | 上游状态 / 情况 | `message` |
 | --- | --- |

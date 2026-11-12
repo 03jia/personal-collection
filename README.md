@@ -25,8 +25,9 @@
 - Skills 子文件夹：进入文件夹后以卡片展示下一级，条目按当前层级直接展示
 - Skills 刷新：单条或批量重新抓取元信息；抓取失败时保留旧快照并标记“信息不完整”
 - Skills 支持归档/恢复、批量删除、复制安装命令；重新保存已归档条目会自动恢复
-- AI 生成备注：在设置中配置 DeepSeek API Key 与自定义 Prompt，网站抓正文、Skill 读 `SKILL.md`，生成一句功能提炼；抓取失败或内容不足时直接提示，不让模型猜测
-- 个人设置：显示名称、头像链接、DeepSeek API Key（加密保存、只显示末 4 位）与测试连接
+- AI 生成备注：备注框内图标一键生成；网站抓正文、Skill 读 `SKILL.md`，生成一句功能提炼；抓取失败或内容不足时直接提示，不让模型猜测，并可就地粘贴正文再生成
+- 个人设置：显示名称、头像链接、自定义 Prompt
+- DeepSeek 账户管理：可添加多个账户，保存时校验 Key 并读取可用模型，支持切换当前账户、切换模型、测试与删除
 - 移动端侧边栏抽屉
 - 密码显示/隐藏、注册确认密码
 
@@ -65,9 +66,11 @@ npm run db:migrate -- drizzle/0000_loud_shotgun.sql
 npm run db:migrate -- drizzle/0001_collection_kinds.sql
 npm run db:migrate -- drizzle/0002_volatile_manta.sql
 npm run db:migrate -- drizzle/0003_cold_wendigo.sql
+npm run db:migrate -- drizzle/0004_pretty_wolf_cub.sql
+npm run db:migrate -- drizzle/0005_sudden_storm.sql
 ```
 
-四个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败；`0003` 创建 `user_settings`，未执行时设置页与 AI 生成会失败。
+六个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败；`0003` 创建 `user_settings`，未执行时设置页会失败；`0004` 创建 `ai_accounts`，`0005` 移除 `user_settings` 中的旧 Key 字段，未执行时 AI 账户与生成会失败。
 
 启动开发服务器：
 
@@ -87,7 +90,7 @@ npm run dev
 | `POSTGRES_URL` | 可选 | `DATABASE_URL` 未设置时的池化连接回退 |
 | `POSTGRES_URL_NON_POOLING` | 可选 | 前两者都未设置时的直连回退，仅建议本地迁移或管理脚本使用 |
 | `SIGNUP_INVITE_CODE` | 是 | 注册邀请码。留空或未配置时关闭注册，登录仍可用 |
-| `AI_KEY_SECRET` | AI 功能必填 | 用户 DeepSeek API Key 的加密密钥，32 字节随机值的 base64（`openssl rand -base64 32`） |
+| `AI_KEY_SECRET` | AI 功能必填 | 用户 DeepSeek 账户 Key 的加密密钥，32 字节随机值的 base64（`openssl rand -base64 32`） |
 
 连接串优先级为 `DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。代码会移除 `sslmode` 与 `uselibpqcompat`，并以 `rejectUnauthorized: false` 连接 Supabase pooler；连接串中不要再手工追加 `sslmode`。
 
@@ -107,7 +110,7 @@ npm run user:reset -- <email> <新密码>    # 重置密码
 npm run user:delete -- <email>           # 删除账号及其全部数据
 ```
 
-自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入、登录回跳参数、分页加载、API Key 加解密、Prompt 构建与 DeepSeek 错误映射。认证、数据隔离、限流、URL 归一化和抓取逻辑的改动仍需手工验证。
+自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入、登录回跳参数、分页加载、API Key 加解密、Prompt 构建、模型列表读取、charset 解码、JSON-LD 描述兜底、抓取错误映射与 DeepSeek 错误映射。认证、数据隔离、限流、URL 归一化和抓取逻辑的改动仍需手工验证。
 
 ## 部署到 Vercel
 
@@ -161,9 +164,10 @@ docs                            # 产品、架构、数据库、接口、设计�
 - 删除文件夹不会删除其中收藏，收藏会变为未归档。
 - Skills 数据依赖 skills.sh 与 raw.githubusercontent.com。外部站点不可用时搜索与详情会失败；详情页抓取失败时仍会保存可用部分，并标记为“信息不完整”。
 - Skills 的 `SKILL.md` 快照保存在 `bookmarks.meta`，不会自动跟随上游更新，需要手动刷新。
-- AI 生成只支持 DeepSeek `deepseek-chat`，使用用户自己的 API Key；Key 用 `AI_KEY_SECRET` 加密后存库，清除或更换需在设置中操作。
+- AI 生成只支持 DeepSeek，使用用户自己添加的账户；模型从 `/models` 读取，默认 `deepseek-chat`。Key 用 `AI_KEY_SECRET` 加密后存库，删除或更换账户需在设置中操作。
 - AI 生成每用户限 30 次/小时；网站抓取另受 600 次/小时配额限制。
-- 登录墙、纯客户端渲染或正文少于 80 字的页面无法可靠提炼，会直接提示手动填写，不调用模型。
+- 登录墙、禁止抓取（401/403）、纯客户端渲染或正文少于 80 字的页面无法可靠提炼；此时会提示原因，并可在弹窗里粘贴页面正文再生成，这条路径不再抓取页面。
+- 抓取只做一次普通 HTTP 请求，不执行 JavaScript、不使用代理或反爬绕过；知乎、小红书这类返回 403 或空壳 HTML 的站点只能靠粘贴正文。
 - 头像只保存图片 URL，不提供文件上传与对象存储；链接失效时显示首字母。
 
 ## 安全提醒

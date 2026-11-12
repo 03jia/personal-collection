@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AiError, generateIntro, isInsufficientText, sanitizeAiText, testDeepSeekKey } from "./deepseek";
+import {
+  AiError,
+  generateIntro,
+  isInsufficientText,
+  listDeepSeekModels,
+  pickDefaultModel,
+  sanitizeAiText,
+  testDeepSeekKey,
+} from "./deepseek";
 
 const messages = [
   { role: "system" as const, content: "prompt" },
@@ -38,28 +46,80 @@ describe("deepseek", () => {
       ),
     );
 
-    await expect(generateIntro("sk-test", messages)).resolves.toBe("拒绝口水话，节约 token。");
+    await expect(generateIntro("sk-test", "deepseek-chat", messages)).resolves.toBe("拒绝口水话，节约 token。");
   });
 
   it("maps an invalid key to a readable error", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 401)));
 
-    await expect(generateIntro("sk-test", messages)).rejects.toThrow("API Key 无效");
+    await expect(generateIntro("sk-test", "deepseek-chat", messages)).rejects.toThrow("API Key 无效");
   });
 
   it("maps balance and rate-limit errors", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 402)));
-    await expect(generateIntro("sk-test", messages)).rejects.toThrow("余额不足");
+    await expect(generateIntro("sk-test", "deepseek-chat", messages)).rejects.toThrow("余额不足");
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 429)));
-    await expect(generateIntro("sk-test", messages)).rejects.toThrow("过于频繁");
+    await expect(generateIntro("sk-test", "deepseek-chat", messages)).rejects.toThrow("过于频繁");
   });
 
   it("reports timeout", async () => {
     const timeout = Object.assign(new Error("timeout"), { name: "TimeoutError" });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(timeout));
 
-    await expect(generateIntro("sk-test", messages)).rejects.toBeInstanceOf(AiError);
+    await expect(generateIntro("sk-test", "deepseek-chat", messages)).rejects.toBeInstanceOf(AiError);
+  });
+
+  it("lists available models and drops duplicates", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          data: [{ id: "deepseek-reasoner" }, { id: "deepseek-chat" }, { id: "deepseek-chat" }],
+        }),
+      ),
+    );
+
+    await expect(listDeepSeekModels("sk-test")).resolves.toEqual([
+      "deepseek-reasoner",
+      "deepseek-chat",
+    ]);
+  });
+
+  it("rejects an invalid key when listing models", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 401)));
+    await expect(listDeepSeekModels("sk-test")).rejects.toThrow("API Key 无效");
+  });
+
+  it("rejects an empty model list", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ data: [] })));
+    await expect(listDeepSeekModels("sk-test")).rejects.toThrow("没有可用模型");
+  });
+
+  it("prefers deepseek-chat as the default model", () => {
+    expect(pickDefaultModel(["deepseek-reasoner", "deepseek-chat"])).toBe("deepseek-chat");
+    expect(pickDefaultModel(["custom-model"])).toBe("custom-model");
+  });
+
+  it("retries with a larger budget when a reasoning model spends all tokens", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ choices: [{ message: { content: "" }, finish_reason: "length" }] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          choices: [
+            { message: { content: "一个用来看清需求边界的功能。" }, finish_reason: "stop" },
+          ],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(generateIntro("sk-test", "deepseek-reasoner", messages)).resolves.toBe(
+      "一个用来看清需求边界的功能。",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("accepts a successful test connection", async () => {
@@ -68,6 +128,6 @@ describe("deepseek", () => {
       vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { content: "ok" } }] })),
     );
 
-    await expect(testDeepSeekKey("sk-test")).resolves.toBeUndefined();
+    await expect(testDeepSeekKey("sk-test", "deepseek-chat")).resolves.toBeUndefined();
   });
 });

@@ -10,12 +10,16 @@ import {
   rateLimitMessage,
 } from "@/server/auth/rate-limit";
 import {
-  clearAiKey,
-  getAiCredentials,
-  saveAiKey,
-  saveAiPrompt,
-  saveProfile,
-} from "@/server/db/user-settings";
+  createAiAccount,
+  deleteAiAccount,
+  getAccountCredentials,
+  listAiAccounts,
+  resolveActiveAccount,
+  setActiveAccount,
+  updateAiAccountModel,
+} from "@/server/db/ai-accounts";
+import { getPublicSettings, saveAiPrompt, saveProfile } from "@/server/db/user-settings";
+import type { PublicSettings } from "./types";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
 import { parseSkillMeta } from "@/lib/kinds";
 import { normalizeUrl } from "@/lib/validation";
@@ -26,7 +30,14 @@ import {
   isSafeSource,
   SkillsError,
 } from "@/features/skills/skills";
-import { AiError, generateIntro, isInsufficientText, testDeepSeekKey } from "@/server/ai/deepseek";
+import {
+  AiError,
+  generateIntro,
+  isInsufficientText,
+  listDeepSeekModels,
+  pickDefaultModel,
+  testDeepSeekKey,
+} from "@/server/ai/deepseek";
 import { AiKeyConfigError, apiKeyHint, decryptApiKey, encryptApiKey } from "@/server/ai/key-crypto";
 import { buildIntroMessages, hasEnoughContent } from "@/server/ai/prompt";
 
@@ -40,12 +51,20 @@ const profileSchema = z.object({
   avatarUrl: z.string().max(500).nullable().default(null),
 });
 
-const aiKeySchema = z.object({
+const aiAccountSchema = z.object({
   apiKey: z.string().trim().min(20).max(200),
+  label: z.string().max(40).nullable().default(null),
 });
 
 const aiPromptSchema = z.object({
   prompt: z.string().max(2000),
+});
+
+const idSchema = z.string().uuid();
+
+const modelSchema = z.object({
+  id: z.string().uuid(),
+  model: z.string().trim().min(1).max(120),
 });
 
 const skillTargetSchema = z.object({
@@ -81,6 +100,19 @@ async function guard<T>(run: () => Promise<T>): Promise<T | Failure> {
   }
 }
 
+export async function getAiSettingsAction(): Promise<
+  Result<{ accounts: PublicSettings["aiAccounts"]; activeId: string | null }>
+> {
+  return guard(async () => {
+    const user = await requireUser();
+    const settings = await getPublicSettings(user.id);
+    return {
+      ok: true as const,
+      value: { accounts: settings.aiAccounts, activeId: settings.aiActiveAccountId },
+    };
+  });
+}
+
 export async function updateProfileAction(raw: unknown): Promise<Result> {
   return guard(async () => {
     const user = await requireUser();
@@ -99,23 +131,95 @@ export async function updateProfileAction(raw: unknown): Promise<Result> {
   });
 }
 
-export async function saveAiKeyAction(raw: unknown): Promise<Result<string>> {
+export async function addAiAccountAction(raw: unknown): Promise<Result<string>> {
   return guard(async () => {
     const user = await requireUser();
-    const parsed = aiKeySchema.safeParse(raw);
+    const parsed = aiAccountSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "API Key 格式不正确" };
 
-    const encrypted = encryptApiKey(parsed.data.apiKey);
-    const hint = apiKeyHint(parsed.data.apiKey);
-    await saveAiKey(user.id, { encrypted, hint });
-    return { ok: true as const, value: hint };
+    // 先用上游模型列表验证 Key：无效的 Key 不落库。
+    const models = await listDeepSeekModels(parsed.data.apiKey);
+
+    const id = await createAiAccount(user.id, {
+      label: parsed.data.label?.trim() || null,
+      keyEncrypted: encryptApiKey(parsed.data.apiKey),
+      keyHint: apiKeyHint(parsed.data.apiKey),
+      model: pickDefaultModel(models),
+      models,
+    });
+
+    return { ok: true as const, value: id };
   });
 }
 
-export async function clearAiKeyAction(): Promise<Result> {
+export async function deleteAiAccountAction(raw: unknown): Promise<Result> {
   return guard(async () => {
     const user = await requireUser();
-    await clearAiKey(user.id);
+    const parsed = idSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, message: "账户不存在" };
+
+    await deleteAiAccount(user.id, parsed.data);
+
+    const remaining = await listAiAccounts(user.id);
+    await setActiveAccount(user.id, remaining[0]?.id ?? null);
+    return { ok: true as const };
+  });
+}
+
+export async function setActiveAiAccountAction(raw: unknown): Promise<Result> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = idSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, message: "账户不存在" };
+
+    const account = await getAccountCredentials(user.id, parsed.data);
+    if (!account) return { ok: false as const, message: "账户不存在" };
+
+    await setActiveAccount(user.id, parsed.data);
+    return { ok: true as const };
+  });
+}
+
+export async function updateAiModelAction(raw: unknown): Promise<Result> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = modelSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, message: "模型不可用" };
+
+    const account = await getAccountCredentials(user.id, parsed.data.id);
+    if (!account) return { ok: false as const, message: "账户不存在" };
+
+    await updateAiAccountModel(user.id, parsed.data.id, { model: parsed.data.model });
+    return { ok: true as const };
+  });
+}
+
+export async function refreshAiModelsAction(raw: unknown): Promise<Result<string[]>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = idSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, message: "账户不存在" };
+
+    const account = await getAccountCredentials(user.id, parsed.data);
+    if (!account) return { ok: false as const, message: "账户不存在" };
+
+    const models = await listDeepSeekModels(decryptApiKey(account.keyEncrypted));
+    const model = models.includes(account.model) ? account.model : pickDefaultModel(models);
+    await updateAiAccountModel(user.id, parsed.data, { model, models });
+    return { ok: true as const, value: models };
+  });
+}
+
+export async function testAiAccountAction(raw: unknown): Promise<Result> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = idSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, message: "账户不存在" };
+
+    const account = await getAccountCredentials(user.id, parsed.data);
+    if (!account) return { ok: false as const, message: "账户不存在" };
+
+    await testDeepSeekKey(decryptApiKey(account.keyEncrypted), account.model);
     return { ok: true as const };
   });
 }
@@ -131,26 +235,13 @@ export async function updateAiPromptAction(raw: unknown): Promise<Result> {
   });
 }
 
-export async function testAiKeyAction(): Promise<Result> {
-  return guard(async () => {
-    const user = await requireUser();
-    const credentials = await getAiCredentials(user.id);
-    if (!credentials.aiKeyEncrypted) {
-      return { ok: false as const, message: "请先保存 DeepSeek API Key" };
-    }
-
-    await testDeepSeekKey(decryptApiKey(credentials.aiKeyEncrypted));
-    return { ok: true as const };
-  });
-}
-
 async function readyToGenerate(userId: string): Promise<
-  | { ok: true; apiKey: string; prompt: string | null }
+  | { ok: true; apiKey: string; model: string; prompt: string | null }
   | Failure
 > {
-  const credentials = await getAiCredentials(userId);
-  if (!credentials.aiKeyEncrypted) {
-    return { ok: false, message: "请先在设置中配置 DeepSeek API Key" };
+  const account = await resolveActiveAccount(userId);
+  if (!account) {
+    return { ok: false, message: "请先在设置中添加 DeepSeek 账户" };
   }
 
   const limited = await consumeRateLimit({
@@ -165,42 +256,59 @@ async function readyToGenerate(userId: string): Promise<
 
   return {
     ok: true,
-    apiKey: decryptApiKey(credentials.aiKeyEncrypted),
-    prompt: credentials.aiPrompt,
+    apiKey: decryptApiKey(account.keyEncrypted),
+    model: account.model,
+    prompt: account.prompt,
   };
 }
 
-export async function generateSiteIntroAction(rawUrl: string): Promise<Result<string>> {
+export async function generateSiteIntroAction(
+  input: string | { url: string; content?: string },
+): Promise<Result<string>> {
   return guard(async () => {
     const user = await requireUser();
+    const rawUrl = typeof input === "string" ? input : input.url;
+    const pasted =
+      typeof input === "string" ? "" : (input.content ?? "").trim().slice(0, 20_000);
+
     const normalized = normalizeUrl(rawUrl);
     if (!normalized) return { ok: false as const, message: "链接格式不正确" };
 
     const ready = await readyToGenerate(user.id);
     if (!ready.ok) return ready;
-    if (!(await consumeFetchQuota(user.id))) {
-      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
+
+    let title = normalized;
+    let body = pasted;
+
+    if (!hasEnoughContent(pasted)) {
+      // 没有可用的手动正文时才发起抓取，并扣减抓取配额。
+      if (!(await consumeFetchQuota(user.id))) {
+        return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
+      }
+
+      let content: Awaited<ReturnType<typeof fetchSiteContent>>;
+      try {
+        content = await fetchSiteContent(normalized);
+      } catch (error) {
+        const reason = error instanceof PreviewError ? error.message : "无法访问该链接";
+        return { ok: false as const, message: `无法读取页面内容：${reason}` };
+      }
+
+      title = content.title;
+      body = [content.description, content.text].filter(Boolean).join("\n");
     }
 
-    let content: Awaited<ReturnType<typeof fetchSiteContent>>;
-    try {
-      content = await fetchSiteContent(normalized);
-    } catch (error) {
-      const reason = error instanceof PreviewError ? error.message : "无法访问该链接";
-      return { ok: false as const, message: `无法读取页面内容：${reason}` };
-    }
-
-    const body = [content.description, content.text].filter(Boolean).join("\n");
     if (!hasEnoughContent(body)) {
-      return { ok: false as const, message: "页面内容不足，无法生成，请手动填写" };
+      return { ok: false as const, message: "页面内容不足，无法生成，请手动填写或粘贴正文" };
     }
 
     const text = await generateIntro(
       ready.apiKey,
+      ready.model,
       buildIntroMessages(
         {
           kind: "site",
-          title: content.title,
+          title,
           url: normalized,
           content: body,
         },
@@ -254,11 +362,7 @@ export async function generateSkillIntroAction(raw: unknown): Promise<Result<str
       }
     }
 
-    const body = [
-      summary,
-      installCommand ? `安装命令：${installCommand}` : "",
-      skillMd,
-    ]
+    const body = [summary, installCommand ? `安装命令：${installCommand}` : "", skillMd]
       .filter(Boolean)
       .join("\n");
     if (!hasEnoughContent(body)) {
@@ -267,6 +371,7 @@ export async function generateSkillIntroAction(raw: unknown): Promise<Result<str
 
     const text = await generateIntro(
       ready.apiKey,
+      ready.model,
       buildIntroMessages(
         {
           kind: "skill",

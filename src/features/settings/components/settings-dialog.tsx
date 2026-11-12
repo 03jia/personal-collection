@@ -3,18 +3,22 @@
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CloseIcon } from "@/components/icons";
+import { CheckIcon, CloseIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
 import {
-  clearAiKeyAction,
-  saveAiKeyAction,
-  testAiKeyAction,
+  addAiAccountAction,
+  deleteAiAccountAction,
+  getAiSettingsAction,
+  refreshAiModelsAction,
+  setActiveAiAccountAction,
+  testAiAccountAction,
+  updateAiModelAction,
   updateAiPromptAction,
   updateProfileAction,
 } from "../actions";
-import type { PublicSettings } from "../types";
+import type { PublicAiAccount, PublicSettings } from "../types";
 import { UserAvatar } from "./user-avatar";
 
 type Tab = "profile" | "ai";
@@ -41,23 +45,37 @@ export function SettingsDialog({
   const [avatarUrl, setAvatarUrl] = useState(settings.avatarUrl ?? "");
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [hint, setHint] = useState(settings.aiKeyHint);
-  const [editingKey, setEditingKey] = useState(!settings.aiKeyHint);
+  const [accounts, setAccounts] = useState<PublicAiAccount[]>(settings.aiAccounts);
+  const [activeId, setActiveId] = useState(settings.aiActiveAccountId);
+  const [adding, setAdding] = useState(settings.aiAccounts.length === 0);
   const [keyInput, setKeyInput] = useState("");
+  const [labelInput, setLabelInput] = useState("");
   const [savingKey, setSavingKey] = useState(false);
-  const [testingKey, setTestingKey] = useState(false);
-  const [clearOpen, setClearOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PublicAiAccount | null>(null);
 
   const [prompt, setPrompt] = useState(settings.aiPrompt ?? "");
   const [savingPrompt, setSavingPrompt] = useState(false);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !clearOpen) onClose();
+      if (event.key === "Escape" && !deleteTarget) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, clearOpen]);
+  }, [onClose, deleteTarget]);
+
+  function applyAccounts(next: PublicAiAccount[], nextActive?: string | null) {
+    setAccounts(next);
+    setActiveId(nextActive !== undefined ? nextActive : (next[0]?.id ?? null));
+  }
+
+  async function reload() {
+    const result = await getAiSettingsAction();
+    if (!result.ok || !result.value) return toast.error("读取账户失败，请重新打开设置");
+    applyAccounts(result.value.accounts, result.value.activeId);
+    router.refresh();
+  }
 
   async function handleSaveProfile() {
     setSavingProfile(true);
@@ -72,38 +90,80 @@ export function SettingsDialog({
     router.refresh();
   }
 
-  async function handleSaveKey() {
+  async function handleAddAccount() {
     if (!keyInput.trim()) return toast.error("请填写 API Key");
     setSavingKey(true);
-    const result = await saveAiKeyAction({ apiKey: keyInput });
+    const result = await addAiAccountAction({ apiKey: keyInput, label: labelInput.trim() || null });
     setSavingKey(false);
     if (!result.ok) return toast.error(result.message);
 
-    setHint(result.value ?? "");
     setKeyInput("");
-    setEditingKey(false);
-    toast.success("API Key 已保存");
+    setLabelInput("");
+    setAdding(false);
+    toast.success("账户已添加");
+    await reload();
+  }
+
+  async function handleDeleteAccount() {
+    const target = deleteTarget;
+    if (!target) return;
+    setDeleteTarget(null);
+    setBusyId(target.id);
+    const result = await deleteAiAccountAction(target.id);
+    setBusyId(null);
+    if (!result.ok) return toast.error(result.message);
+
+    toast.success("账户已删除");
+    await reload();
+  }
+
+  async function handleActivate(account: PublicAiAccount) {
+    if (account.id === activeId) return;
+    setBusyId(account.id);
+    const result = await setActiveAiAccountAction(account.id);
+    setBusyId(null);
+    if (!result.ok) return toast.error(result.message);
+
+    setActiveId(account.id);
     router.refresh();
   }
 
-  async function handleTestKey() {
-    setTestingKey(true);
-    const result = await testAiKeyAction();
-    setTestingKey(false);
+  async function handleModelChange(account: PublicAiAccount, model: string) {
+    setBusyId(account.id);
+    const result = await updateAiModelAction({ id: account.id, model });
+    setBusyId(null);
     if (!result.ok) return toast.error(result.message);
-    toast.success("连接成功，Key 可用");
+
+    setAccounts((prev) =>
+      prev.map((item) => (item.id === account.id ? { ...item, model } : item)),
+    );
+    router.refresh();
   }
 
-  async function handleClearKey() {
-    setClearOpen(false);
-    const result = await clearAiKeyAction();
+  async function handleRefreshModels(account: PublicAiAccount) {
+    setBusyId(account.id);
+    const result = await refreshAiModelsAction(account.id);
+    setBusyId(null);
     if (!result.ok) return toast.error(result.message);
 
-    setHint(null);
-    setKeyInput("");
-    setEditingKey(true);
-    toast.success("API Key 已清除");
+    const models = result.value ?? [];
+    setAccounts((prev) =>
+      prev.map((item) =>
+        item.id === account.id
+          ? { ...item, models, model: models.includes(item.model) ? item.model : models[0] }
+          : item,
+      ),
+    );
+    toast.success(`已读取 ${models.length} 个可用模型`);
     router.refresh();
+  }
+
+  async function handleTest(account: PublicAiAccount) {
+    setBusyId(account.id);
+    const result = await testAiAccountAction(account.id);
+    setBusyId(null);
+    if (!result.ok) return toast.error(result.message);
+    toast.success(`连接成功，${account.model} 可用`);
   }
 
   async function handleSavePrompt() {
@@ -221,93 +281,178 @@ export function SettingsDialog({
           </div>
         ) : (
           <div className="mt-5">
-            <div className="rounded-[14px] border border-border bg-bg/45 px-4 py-3">
-              <div className="flex items-center justify-between text-[12.5px]">
-                <span className="text-muted">提供方</span>
-                <span className="font-mono">DeepSeek</span>
-              </div>
-              <div className="mt-2 flex items-center justify-between text-[12.5px]">
-                <span className="text-muted">模型</span>
-                <span className="font-mono">deepseek-chat</span>
-              </div>
+            <div className="flex items-center justify-between">
+              <span className={LABEL}>DeepSeek 账户</span>
+              {!adding && (
+                <button
+                  type="button"
+                  onClick={() => setAdding(true)}
+                  className="btn btn-secondary btn-sm -mt-1.5"
+                >
+                  <PlusIcon size={13} />
+                  添加账户
+                </button>
+              )}
             </div>
 
-            <div className="mt-4">
-              <label className={LABEL} htmlFor="settings-api-key">
-                API Key
-              </label>
-              {hint && !editingKey ? (
-                <div className="flex items-center gap-2">
-                  <div className="field flex flex-1 items-center font-mono text-[12.5px] text-muted">
-                    sk-…{hint}
+            {accounts.length === 0 && !adding && (
+              <p className="rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted">
+                还没有添加账户，添加后即可生成备注。
+              </p>
+            )}
+
+            <div className="space-y-2">
+              {accounts.map((account) => {
+                const active = account.id === activeId;
+                const busy = busyId === account.id;
+                return (
+                  <div
+                    key={account.id}
+                    className={cn(
+                      "rounded-[14px] border px-3.5 py-3 transition-colors",
+                      active ? "border-ink/35 bg-bg/60" : "border-border bg-bg/30",
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void handleActivate(account)}
+                        aria-pressed={active}
+                        className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                      >
+                        <span
+                          className={cn(
+                            "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border",
+                            active
+                              ? "border-ink bg-ink text-bg"
+                              : "border-border text-transparent",
+                          )}
+                          aria-hidden
+                        >
+                          <CheckIcon size={10} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[13px] font-medium">
+                            {account.label || `sk-…${account.keyHint}`}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[11px] text-muted">
+                            {account.label && (
+                              <span className="font-mono">sk-…{account.keyHint}</span>
+                            )}
+                            {account.label && active && " · "}
+                            {active && "当前使用"}
+                          </span>
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleTest(account)}
+                          disabled={busy}
+                          className="btn btn-ghost btn-sm text-[11.5px] disabled:opacity-45"
+                        >
+                          {busy ? "处理中…" : "测试"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(account)}
+                          disabled={busy}
+                          aria-label={`删除账户 ${account.label || account.keyHint}`}
+                          className="icon-button disabled:opacity-45"
+                        >
+                          <TrashIcon size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center gap-2 pl-6">
+                      <select
+                        value={account.model}
+                        onChange={(event) => void handleModelChange(account, event.target.value)}
+                        disabled={busy || account.models.length === 0}
+                        aria-label="选择模型"
+                        className="select h-8 flex-1 font-mono text-[12px]"
+                      >
+                        {account.models.length === 0 && (
+                          <option value={account.model}>{account.model}</option>
+                        )}
+                        {account.models.map((model) => (
+                          <option key={model} value={model}>
+                            {model}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void handleRefreshModels(account)}
+                        disabled={busy}
+                        className="btn btn-ghost btn-sm shrink-0 text-[11.5px] disabled:opacity-45"
+                      >
+                        刷新模型
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditingKey(true)}
-                    className="btn btn-secondary shrink-0"
-                  >
-                    更新
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setClearOpen(true)}
-                    className="btn btn-secondary shrink-0"
-                  >
-                    清除
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <input
-                    id="settings-api-key"
-                    type="password"
-                    value={keyInput}
-                    onChange={(event) => setKeyInput(event.target.value)}
-                    maxLength={200}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="sk-…"
-                    className={cn(FIELD, "flex-1 font-mono")}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveKey()}
-                    disabled={savingKey}
-                    className="btn btn-primary shrink-0 disabled:opacity-50"
-                  >
-                    {savingKey ? "保存中…" : "保存"}
-                  </button>
-                  {hint && (
+                );
+              })}
+            </div>
+
+            {adding && (
+              <div className="mt-3 rounded-[14px] border border-border bg-bg/45 px-4 py-3.5">
+                <label className={LABEL} htmlFor="settings-api-key">
+                  API Key
+                </label>
+                <input
+                  id="settings-api-key"
+                  type="password"
+                  value={keyInput}
+                  onChange={(event) => setKeyInput(event.target.value)}
+                  maxLength={200}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="sk-…"
+                  className={cn(FIELD, "font-mono")}
+                />
+                <label className={cn(LABEL, "mt-3")} htmlFor="settings-account-label">
+                  备注名称（可选）
+                </label>
+                <input
+                  id="settings-account-label"
+                  value={labelInput}
+                  onChange={(event) => setLabelInput(event.target.value)}
+                  maxLength={40}
+                  placeholder="例如：个人账户"
+                  className={FIELD}
+                />
+                <p className="mt-2 text-[11.5px] text-muted">
+                  保存前会校验 Key 并读取可用模型；Key 由服务端加密保存，不会回传到浏览器。
+                </p>
+                <div className="mt-3 flex justify-end gap-2">
+                  {accounts.length > 0 && (
                     <button
                       type="button"
                       onClick={() => {
-                        setEditingKey(false);
+                        setAdding(false);
                         setKeyInput("");
+                        setLabelInput("");
                       }}
-                      className="btn btn-secondary shrink-0"
+                      className="btn btn-secondary"
                     >
                       取消
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => void handleAddAccount()}
+                    disabled={savingKey}
+                    className="btn btn-primary disabled:opacity-50"
+                  >
+                    {savingKey ? "校验中…" : "添加账户"}
+                  </button>
                 </div>
-              )}
-              <p className="mt-1.5 text-[11.5px] text-muted">
-                Key 由服务端加密保存，只用于生成备注，不会回传到浏览器。
-              </p>
-            </div>
+              </div>
+            )}
 
-            <div className="mt-3 flex justify-end">
-              <button
-                type="button"
-                onClick={() => void handleTestKey()}
-                disabled={!hint || testingKey}
-                className="btn btn-secondary disabled:opacity-45"
-              >
-                {testingKey ? "测试中…" : "测试连接"}
-              </button>
-            </div>
-
-            <div className="mt-4">
+            <div className="mt-5">
               <label className={LABEL} htmlFor="settings-ai-prompt">
                 用户 Prompt
               </label>
@@ -338,13 +483,14 @@ export function SettingsDialog({
         )}
       </div>
 
-      {clearOpen && (
+      {deleteTarget && (
         <Confirm
-          title="清除 API Key"
-          message="清除后 AI 生成将不可用，直到重新配置。"
-          confirmLabel="清除"
-          onCancel={() => setClearOpen(false)}
-          onConfirm={() => void handleClearKey()}
+          title="删除 DeepSeek 账户"
+          message={`删除后该 Key 将从数据库移除；${
+            deleteTarget.id === activeId ? "删除的是当前账户，AI 生成会切换到剩余账户。" : "不影响其他账户。"
+          }`}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => void handleDeleteAccount()}
         />
       )}
     </Modal>

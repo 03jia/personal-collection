@@ -6,8 +6,10 @@ import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { formatCount } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { generateSkillIntroAction } from "@/features/settings/actions";
+import { NoteField } from "@/features/settings/components/note-field";
 import { saveSkillAction } from "../actions";
 import { FolderPicker } from "@/features/sites/components/folder-picker";
 
@@ -153,7 +155,99 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
           </button>
         </div>
 
-        <div className="scroll-area min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-8 sm:py-7">
+        <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:overflow-hidden">
+          {/* 移动端先显示可填写项，桌面端固定在右栏。 */}
+          <div className="flex flex-col border-b border-border px-6 py-6 sm:px-8 lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-l lg:px-5 lg:py-6">
+            <div className="grid gap-4 sm:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-1">
+              <div className="flex flex-col gap-2">
+                <span className="form-label mb-0">文件夹</span>
+                <FolderPicker
+                  folders={folders}
+                  value={folderId || null}
+                  onChange={(id) => setFolderId(id ?? "")}
+                  disabled={saving}
+                  triggerClassName="h-10"
+                />
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="form-label mb-0">标签</span>
+                <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-control border border-border bg-bg px-2.5 py-1.5">
+                  {tags.map((tag) => (
+                    <span key={tag} className="tag h-6 gap-1 bg-surface px-2 text-[11px]">
+                      {tag}
+                      <button
+                        type="button"
+                        aria-label={`移除标签 ${tag}`}
+                        onClick={() => setTags(tags.filter((item) => item !== tag))}
+                        className="text-muted hover:text-ink"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  {tags.length < 8 && (
+                    <input
+                      value={tagDraft}
+                      onChange={(event) => setTagDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === ",") {
+                          event.preventDefault();
+                          addTag(tagDraft);
+                        }
+                        if (event.key === "Backspace" && !tagDraft && tags.length > 0) {
+                          setTags(tags.slice(0, -1));
+                        }
+                      }}
+                      placeholder={tags.length === 0 ? "输入后回车" : ""}
+                      className="h-6 min-w-[5rem] flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-muted/55"
+                    />
+                  )}
+                </div>
+                {suggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {suggestions
+                      .filter((item) => !tags.includes(item))
+                      .slice(0, 6)
+                      .map((item) => (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => addTag(item)}
+                          className="chip h-6 px-2 text-[11px]"
+                        >
+                          + {item}
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <NoteField
+                value={note}
+                onChange={setNote}
+                onGenerate={handleAiNote}
+                generating={generatingNote}
+                placeholder="备注：准备用这个技能做什么"
+                hint="点击右下角图标，让 AI 根据 SKILL.md 提炼功能；结果只填入本框，不会自动保存。"
+              />
+            </div>
+
+            <div className="sticky bottom-0 mt-4 -mx-6 flex justify-end border-t border-border bg-surface px-6 py-4 sm:-mx-8 sm:px-8 lg:-mx-5 lg:px-5">
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="btn btn-primary shrink-0 disabled:opacity-50"
+              >
+                {saving ? "保存中…" : existing ? "保存修改" : "保存到我的 Skills"}
+              </button>
+            </div>
+          </div>
+
+          <div className="scroll-area px-6 py-6 sm:px-8 sm:py-7 lg:order-1 lg:min-h-0 lg:overflow-y-auto">
           <div className="grid grid-cols-2 gap-2.5">
             <MetaCell
               label="Installs"
@@ -165,6 +259,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
               label="Repository"
               value={detail.repository ? detail.repository.replace("https://github.com/", "") : "—"}
               href={detail.repository ?? undefined}
+              wrap
             />
           </div>
 
@@ -202,109 +297,13 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
           <section className="mt-8 border-t border-border pt-6">
             <h3 className="section-label mb-2.5">SKILL.md</h3>
             {detail.skillMd ? (
-              <pre className="scroll-area max-h-[30rem] overflow-auto whitespace-pre-wrap rounded-[14px] border border-border bg-bg px-4 py-4 font-mono text-[12px] leading-[1.75] text-ink/90">
+              <pre className="whitespace-pre-wrap break-words rounded-[14px] border border-border bg-bg px-4 py-4 font-mono text-[12px] leading-[1.75] text-ink/90">
                 {detail.skillMd}
               </pre>
             ) : (
               <p className="text-[13.5px] text-muted">没有读到 SKILL.md，可保存后稍后刷新。</p>
             )}
           </section>
-        </div>
-
-        <div className="border-t border-border bg-surface px-6 py-5 sm:px-8">
-          <div className="grid gap-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
-            <div className="flex flex-col gap-2">
-              <span className="form-label mb-0">文件夹</span>
-              <FolderPicker
-                folders={folders}
-                value={folderId || null}
-                onChange={(id) => setFolderId(id ?? "")}
-                disabled={saving}
-                triggerClassName="h-10"
-              />
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="form-label mb-0">标签</span>
-              <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-control border border-border bg-bg px-2.5 py-1.5">
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="tag h-6 gap-1 bg-surface px-2 text-[11px]"
-                  >
-                    {tag}
-                    <button
-                      type="button"
-                      aria-label={`移除标签 ${tag}`}
-                      onClick={() => setTags(tags.filter((item) => item !== tag))}
-                      className="text-muted hover:text-ink"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-                {tags.length < 8 && (
-                  <input
-                    value={tagDraft}
-                    onChange={(event) => setTagDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === ",") {
-                        event.preventDefault();
-                        addTag(tagDraft);
-                      }
-                      if (event.key === "Backspace" && !tagDraft && tags.length > 0) {
-                        setTags(tags.slice(0, -1));
-                      }
-                    }}
-                    placeholder={tags.length === 0 ? "输入后回车" : ""}
-                    className="h-6 min-w-[5rem] flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-muted/55"
-                  />
-                )}
-              </div>
-              {suggestions.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {suggestions
-                    .filter((item) => !tags.includes(item))
-                    .slice(0, 6)
-                    .map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        onClick={() => addTag(item)}
-                        className="chip h-6 px-2 text-[11px]"
-                      >
-                        + {item}
-                      </button>
-                    ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              maxLength={2000}
-              placeholder="备注：准备用这个技能做什么"
-              className="field flex-1"
-            />
-            <button
-              type="button"
-              onClick={handleAiNote}
-              disabled={generatingNote}
-              className="btn btn-secondary shrink-0 disabled:opacity-45"
-            >
-              {generatingNote ? "生成中…" : "AI 生成"}
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="btn btn-primary shrink-0 disabled:opacity-50"
-            >
-              {saving ? "保存中…" : existing ? "保存修改" : "保存到我的 Skills"}
-            </button>
           </div>
         </div>
       </div>
@@ -326,7 +325,22 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   );
 }
 
-function MetaCell({ label, value, href }: { label: string; value: string; href?: string }) {
+function MetaCell({
+  label,
+  value,
+  href,
+  wrap,
+}: {
+  label: string;
+  value: string;
+  href?: string;
+  wrap?: boolean;
+}) {
+  const valueClass = cn(
+    "mt-1.5 block font-mono text-[12.5px] leading-[1.5]",
+    wrap ? "break-all" : "truncate",
+  );
+
   return (
     <div className="rounded-[14px] border border-border bg-bg/45 px-4 py-3.5 transition-colors hover:border-ink/20">
       <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted/75">{label}</p>
@@ -335,12 +349,12 @@ function MetaCell({ label, value, href }: { label: string; value: string; href?:
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-1.5 block truncate font-mono text-[12.5px] underline-offset-4 hover:underline"
+          className={cn(valueClass, "underline-offset-4 hover:underline")}
         >
           {value}
         </a>
       ) : (
-        <p className="mt-1.5 truncate font-mono text-[13px]">{value}</p>
+        <p className={valueClass}>{value}</p>
       )}
     </div>
   );

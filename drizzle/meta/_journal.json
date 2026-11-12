@@ -29,6 +29,20 @@
       "when": 1794476115511,
       "tag": "0003_cold_wendigo",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794489821250,
+      "tag": "0004_pretty_wolf_cub",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794490008428,
+      "tag": "0005_sudden_storm",
+      "breakpoints": true
     }
   ]
 }

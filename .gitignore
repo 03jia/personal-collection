@@ -13,3 +13,6 @@ build/
 next-env.d.ts
 
 .taste-skill/
+
+# 本地预览配置（Claude Code Browser）
+.claude/

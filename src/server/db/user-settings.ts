@@ -1,17 +1,21 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "./client";
 import { userSettings } from "./schema";
+import { getActiveAccountId, listAiAccounts } from "./ai-accounts";
 
 export type PublicUserSettings = {
   displayName: string | null;
   avatarUrl: string | null;
-  aiKeyHint: string | null;
   aiPrompt: string | null;
-};
-
-export type AiCredentials = {
-  aiKeyEncrypted: string | null;
-  aiPrompt: string | null;
+  aiActiveAccountId: string | null;
+  aiAccounts: {
+    id: string;
+    label: string | null;
+    keyHint: string;
+    model: string;
+    models: string[];
+    createdAt: string;
+  }[];
 };
 
 export async function getPublicSettings(userId: string): Promise<PublicUserSettings> {
@@ -19,29 +23,27 @@ export async function getPublicSettings(userId: string): Promise<PublicUserSetti
     .select({
       displayName: userSettings.displayName,
       avatarUrl: userSettings.avatarUrl,
-      aiKeyHint: userSettings.aiKeyHint,
       aiPrompt: userSettings.aiPrompt,
     })
     .from(userSettings)
     .where(eq(userSettings.userId, userId))
     .limit(1);
 
-  return (
-    rows[0] ?? { displayName: null, avatarUrl: null, aiKeyHint: null, aiPrompt: null }
-  );
-}
+  const [accounts, activeId] = await Promise.all([
+    listAiAccounts(userId),
+    getActiveAccountId(userId),
+  ]);
 
-export async function getAiCredentials(userId: string): Promise<AiCredentials> {
-  const rows = await getDb()
-    .select({
-      aiKeyEncrypted: userSettings.aiKeyEncrypted,
-      aiPrompt: userSettings.aiPrompt,
-    })
-    .from(userSettings)
-    .where(eq(userSettings.userId, userId))
-    .limit(1);
-
-  return rows[0] ?? { aiKeyEncrypted: null, aiPrompt: null };
+  return {
+    displayName: rows[0]?.displayName ?? null,
+    avatarUrl: rows[0]?.avatarUrl ?? null,
+    aiPrompt: rows[0]?.aiPrompt ?? null,
+    aiActiveAccountId: activeId,
+    aiAccounts: accounts.map((account) => ({
+      ...account,
+      createdAt: account.createdAt.toISOString(),
+    })),
+  };
 }
 
 export async function saveProfile(
@@ -54,33 +56,6 @@ export async function saveProfile(
     .onConflictDoUpdate({
       target: userSettings.userId,
       set: { ...input, updatedAt: new Date() },
-    });
-}
-
-export async function saveAiKey(
-  userId: string,
-  input: { encrypted: string; hint: string },
-): Promise<void> {
-  await getDb()
-    .insert(userSettings)
-    .values({ userId, aiKeyEncrypted: input.encrypted, aiKeyHint: input.hint })
-    .onConflictDoUpdate({
-      target: userSettings.userId,
-      set: {
-        aiKeyEncrypted: input.encrypted,
-        aiKeyHint: input.hint,
-        updatedAt: new Date(),
-      },
-    });
-}
-
-export async function clearAiKey(userId: string): Promise<void> {
-  await getDb()
-    .insert(userSettings)
-    .values({ userId })
-    .onConflictDoUpdate({
-      target: userSettings.userId,
-      set: { aiKeyEncrypted: null, aiKeyHint: null, updatedAt: new Date() },
     });
 }
 
