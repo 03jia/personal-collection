@@ -3,6 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import {
   ArchiveIcon,
+  BookmarkIcon,
   FolderIcon,
   InboxIcon,
   LogoutIcon,
@@ -32,6 +33,7 @@ export type SidebarProps = {
   archivedCount: number;
   onCreate: () => void;
   onImport?: () => void;
+  onBookmarklet?: () => void;
   onFolder: (id: string | null) => void;
   onArchived: () => void;
   onTag: (name: string | null) => void;
@@ -117,6 +119,22 @@ export function CollectionSidebar(props: SidebarProps) {
         >
           <UploadIcon size={13} />
           {!collapsed && "导入书签"}
+        </button>
+      )}
+
+      {props.onBookmarklet && (
+        <button
+          type="button"
+          onClick={() => {
+            props.onBookmarklet?.();
+            props.onNavigate?.();
+          }}
+          className={cn("side-action-secondary", collapsed && "is-compact")}
+          aria-label="一键保存"
+          title={collapsed ? "一键保存" : undefined}
+        >
+          <BookmarkIcon size={13} />
+          {!collapsed && "一键保存"}
         </button>
       )}
 

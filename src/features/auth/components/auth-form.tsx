@@ -77,7 +77,7 @@ function PasswordField({
   );
 }
 
-export function AuthForm() {
+export function AuthForm({ next }: { next?: string | null }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loginState, login] = useActionState(loginAction, initial);
   const [registerState, register] = useActionState(registerAction, initial);
@@ -154,6 +154,8 @@ export function AuthForm() {
         noValidate
         className="mt-8"
       >
+        {next && <input type="hidden" name="next" value={next} />}
+
         <label className={LABEL} htmlFor="email">
           邮箱
         </label>

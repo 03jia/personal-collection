@@ -1,7 +1,7 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.3
-- 日期：2026-11-11
+- 版本：v1.4
+- 日期：2026-11-12
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
 ## 1. 架构结论
@@ -58,6 +58,7 @@ src/app
   page.tsx                # 重定向到 /sites
   sites/page.tsx          # 网站收藏页，服务端取数
   skills/page.tsx         # Skills 收藏页，服务端取数
+  save/page.tsx           # Bookmarklet 保存页，服务端鉴权并预填
   login/page.tsx          # 登录 / 注册页
 
 src/features/auth
@@ -76,6 +77,8 @@ src/features/sites
     folder-rail.tsx
     bookmark-card.tsx
     bookmark-dialog.tsx
+    bookmarklet-dialog.tsx # 一键保存书签代码
+    quick-save.tsx        # /save 容器，复用新增收藏弹窗
 
 src/features/skills
   actions.ts              # Skills 搜索、详情、保存、刷新 Actions
@@ -155,7 +158,8 @@ components/icons ← 任意层
 
 ### 4.4 页面与 Action 鉴权
 
-- 页面：`requirePageUser()`，未登录 `redirect("/login")`。
+- 页面：`requirePageUser(nextPath?)`，未登录 `redirect("/login")`；传入 `nextPath` 时跳转 `/login?next=...`，登录或注册成功后回到该路径。`next` 由 `safeNextPath` 校验，只允许站内路径。
+- 登录页读取并校验 `next` 后传给 `AuthForm`；登录与注册 Action 使用同一校验函数，拒绝 `//`、反斜杠与控制字符，避免开放重定向。
 - 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `guard()` 转成 `{ ok: false, message }`。
 - 外部抓取 Action（`previewSiteAction`、Skills 搜索与详情）同样先调用 `requireUser()`；当前尚未限流，新增抓取入口必须复用鉴权。
 - 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。
@@ -180,6 +184,25 @@ components/icons ← 任意层
       → 插入 bookmarks
       → revalidatePath("/sites") 与 "/skills"
 ```
+
+编辑已有收藏时，「重新读取」复用 `previewSiteAction` 重新抓取，只更新表单；用户点击保存后才写入。
+
+### 5.1.1 Bookmarklet 一键保存
+
+```text
+侧栏「一键保存」
+  → 读取 window.location.origin，生成 javascript: 书签代码
+  → 用户复制代码并保存为浏览器书签
+  → 在第三方页面点击书签
+      → 打开 /save?url=<当前地址>&title=<当前标题>
+      → requirePageUser("/save?...")；未登录跳 /login?next=...
+      → 登录 / 注册成功后 safeNextPath 校验并回跳
+      → /save 复用 BookmarkDialog，预填标题与链接
+      → createBookmarkAction 保存
+      → 成功或取消后进入 /sites
+```
+
+书签代码只读取当前页面标题与地址，不向第三方页面注入脚本或读取其他数据。
 
 ### 5.2 Skills 保存与刷新
 
@@ -361,7 +384,7 @@ npm run build    # 生产构建
 
 1. **P1 数据层**：服务端分页、检索与计数；修复根级文件夹同名问题。
 2. **P1 安全**：注册与登录限流、失败延迟。
-3. **P1 迁移能力**：bookmarklet、元信息刷新。
+3. **已完成**：bookmarklet 一键保存、编辑态元信息重新读取。
 4. **P2 新分类**：AI 模型收藏（`kind = "model"`），复用统一表与分类导航。
 5. **P2 体验**：仪表盘、标签管理、数据导出、密码自助重置。
 

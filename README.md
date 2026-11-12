@@ -12,6 +12,7 @@
 - 粘贴链接自动抓取标题、摘要、站点名、图标与封面
 - 收藏增删改查，同一账号内按 URL 去重
 - 浏览器书签批量导入：支持 Netscape HTML、Chromium JSON 与本机 Chrome / Edge / Brave / Arc 书签，保留文件夹层级、按 URL 去重
+- Bookmarklet 一键保存：复制书签代码，在任意页面点击即可打开预填标题与链接的保存页；未登录会先登录再回跳
 - 导入前可选批量读取标题、摘要与图标；先展示成功/失败结果，可只重试失败项，确认后才写库
 - 多级文件夹、弹窗新建/重命名、子文件夹入口；删除文件夹时收藏移到“未归档”
 - 标签筛选、关键词搜索、最新/最早/标题排序
@@ -99,7 +100,7 @@ npm run user:reset -- <email> <新密码>    # 重置密码
 npm run user:delete -- <email>           # 删除账号及其全部数据
 ```
 
-自动化测试覆盖文件夹创建提交锁与删除确认框的 portal 结构。认证、数据隔离、URL 归一化和抓取逻辑的改动仍需手工验证。
+自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入与登录回跳参数校验。认证、数据隔离、URL 归一化和抓取逻辑的改动仍需手工验证。
 
 ## 部署到 Vercel
 
@@ -111,7 +112,7 @@ npm run user:delete -- <email>           # 删除账号及其全部数据
 ## 项目结构
 
 ```text
-src/app                         # 路由、根布局、登录页、`/sites` 与 `/skills`
+src/app                         # 路由、根布局、登录页、`/sites`、`/skills` 与 `/save`
 src/features/auth               # 注册、登录、退出、页面鉴权
 src/features/sites              # 网站收藏与文件夹的 Server Actions、抓取与组件
 src/features/skills             # Skills 搜索/抓取、Server Actions 与页面组件

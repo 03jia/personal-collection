@@ -1,7 +1,7 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.3
-- 日期：2026-11-11
+- 版本：v1.4
+- 日期：2026-11-12
 - 状态：与当前 Server Actions 实现一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
 
@@ -45,7 +45,7 @@ type AuthState = { error: string | null };
 
 | 函数 | 用途 | 未登录行为 |
 | --- | --- | --- |
-| `requirePageUser()` | 页面取数前校验 | `redirect("/login")` |
+| `requirePageUser(nextPath?)` | 页面取数前校验 | `redirect("/login")` 或携带 `next` 跳转 |
 | `requireUser()` | Server Action 内校验 | 抛出 `UNAUTHENTICATED` |
 | `guard()` | 包装 Action，转换异常 | 返回 `{ ok: false, message: "登录状态已失效，请重新登录" }` |
 
@@ -80,13 +80,14 @@ registerAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | `password` | string | 10–200 字符 |
 | `confirmPassword` | string | 与 `password` 一致 |
 | `invite` | string | 与 `SIGNUP_INVITE_CODE` 去空格后完全一致 |
+| `next` | string | 可选，站内路径；登录成功后回跳，非法值忽略 |
 
 成功行为：
 
 1. 插入 `users`。
 2. 创建 Session，写入 `collection_session` Cookie。
 3. `revalidatePath("/", "layout")`。
-4. `redirect("/")`。
+4. `redirect(next ?? "/")`。
 
 可能的错误：
 
@@ -119,8 +120,9 @@ loginAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | --- | --- | --- |
 | `email` | string | trim、转小写、合法邮箱、最多 200 字符 |
 | `password` | string | 1–200 字符 |
+| `next` | string | 可选，站内路径；登录成功后回跳，非法值忽略 |
 
-成功行为：创建 Session，`revalidatePath("/", "layout")`，`redirect("/")`。
+成功行为：创建 Session，`revalidatePath("/", "layout")`，`redirect(next ?? "/")`。
 
 错误：
 
@@ -146,16 +148,18 @@ logoutAction(): Promise<void>
 页面专用鉴权。
 
 ```ts
-requirePageUser(): Promise<{ id: string; email: string }>
+requirePageUser(nextPath?: string): Promise<{ id: string; email: string }>
 ```
 
-未登录时重定向 `/login`；已登录返回用户。
+未登录时重定向 `/login`；传入 `nextPath` 时重定向 `/login?next=<encodeURIComponent(nextPath)>`。已登录返回用户。
+
+`next` 由 `safeNextPath` 校验：只接受以单个 `/` 开头的站内路径，拒绝 `//`、反斜杠与控制字符，长度上限 500。该规则同时用于登录页展示与登录/注册成功后的回跳。
 
 ## 3. 收藏与文件夹接口
 
 ### 3.1 `previewSiteAction`
 
-抓取网页元信息，用于新增或编辑收藏时预填。
+抓取网页元信息，用于新增或编辑收藏时预填。编辑收藏时的「重新读取」复用该 Action，只更新表单，不直接写库；用户点击保存后才持久化。
 
 ```ts
 previewSiteAction(rawUrl: string): Promise<

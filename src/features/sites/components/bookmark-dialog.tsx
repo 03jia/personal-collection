@@ -25,17 +25,21 @@ export function BookmarkDialog({
   folders,
   tagSuggestions,
   editing,
+  initial,
+  redirectOnSave,
   onClose,
 }: {
   kind: CollectionKind;
   folders: Folder[];
   tagSuggestions: string[];
   editing: Bookmark | null;
+  initial?: { url: string; title: string };
+  redirectOnSave?: string;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const [url, setUrl] = useState(editing?.url ?? "");
-  const [title, setTitle] = useState(editing?.title ?? "");
+  const [url, setUrl] = useState(editing?.url ?? initial?.url ?? "");
+  const [title, setTitle] = useState(editing?.title ?? initial?.title ?? "");
   const [summary, setSummary] = useState(editing?.summary ?? "");
   const [note, setNote] = useState(editing?.note ?? "");
   const [folderId, setFolderId] = useState(editing?.folderId ?? "");
@@ -126,6 +130,10 @@ export function BookmarkDialog({
 
     if (!result.ok) return toast.error(result.message);
     toast.success(editing ? "已保存" : "已收藏");
+    if (redirectOnSave) {
+      router.push(redirectOnSave);
+      return;
+    }
     onClose();
     router.refresh();
   }
@@ -148,7 +156,9 @@ export function BookmarkDialog({
               {editing ? "编辑收藏" : "新增收藏"}
             </h2>
             <p className="modal-hint">
-              {editing ? "修改标题、备注与归类。" : "粘贴链接后自动读取页面信息。"}
+              {editing
+                ? "修改标题、备注与归类；需要更新页面信息时点「重新读取」。"
+                : "粘贴链接后自动读取页面信息。"}
             </p>
           </div>
           <button
@@ -180,7 +190,7 @@ export function BookmarkDialog({
               disabled={fetching}
               className="btn btn-secondary shrink-0"
             >
-              {fetching ? "读取中" : "读取"}
+              {fetching ? "读取中" : editing ? "重新读取" : "读取"}
             </button>
           </div>
         </div>

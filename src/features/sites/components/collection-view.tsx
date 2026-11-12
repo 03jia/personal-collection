@@ -17,6 +17,7 @@ import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
+import { BookmarkletDialog } from "./bookmarklet-dialog";
 import { CollectionMasthead, EmptyState, FolderBand, SelectionBar } from "./collection-parts";
 import { CollectionShell } from "./collection-shell";
 import { UNFILED } from "./folder-rail";
@@ -47,6 +48,7 @@ export function CollectionView(props: Props) {
     null,
   );
   const [importOpen, setImportOpen] = useState(false);
+  const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [unfiledExpanded, setUnfiledExpanded] = useState(false);
 
@@ -260,6 +262,7 @@ export function CollectionView(props: Props) {
         archivedCount,
         onCreate: () => setDialog({ mode: "create" }),
         onImport: kind === "site" ? () => setImportOpen(true) : undefined,
+        onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
         onFolder: (id) => {
           setFolder(id);
           setShowArchived(false);
@@ -307,6 +310,10 @@ export function CollectionView(props: Props) {
           )}
 
           {importOpen && <BookmarkImportDialog onClose={() => setImportOpen(false)} />}
+
+          {bookmarkletOpen && (
+            <BookmarkletDialog onClose={() => setBookmarkletOpen(false)} />
+          )}
 
           {confirmDelete && (
             <Confirm

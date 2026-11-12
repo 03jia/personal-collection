@@ -8,6 +8,7 @@ import { getDb } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { createSession, destroySession, getSessionUser } from "@/server/auth/session";
+import { safeNextPath } from "./next-path";
 
 export type AuthState = { error: string | null };
 
@@ -61,7 +62,7 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
 
   await createSession(rows[0].id);
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect(safeNextPath(formData.get("next")) ?? "/");
 }
 
 export async function loginAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
@@ -84,7 +85,7 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
 
   await createSession(user.id);
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect(safeNextPath(formData.get("next")) ?? "/");
 }
 
 export async function logoutAction(): Promise<void> {
@@ -93,8 +94,12 @@ export async function logoutAction(): Promise<void> {
   redirect("/login");
 }
 
-export async function requirePageUser() {
+export async function requirePageUser(nextPath?: string) {
   const user = await getSessionUser();
-  if (!user) redirect("/login");
+  if (!user) {
+    redirect(
+      nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login",
+    );
+  }
   return user;
 }

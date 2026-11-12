@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowUpRight,
+  Bookmark,
   Check,
   ChevronRight,
   Copy,
@@ -35,6 +36,7 @@ function createIcon(Icon: LucideIcon, defaultSize: number) {
 }
 
 export const PlusIcon = createIcon(Plus, 14);
+export const BookmarkIcon = createIcon(Bookmark, 14);
 export const SearchIcon = createIcon(Search, 14);
 export const ArrowUpRightIcon = createIcon(ArrowUpRight, 14);
 export const PenIcon = createIcon(Pencil, 14);

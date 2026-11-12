@@ -2,12 +2,19 @@ import { redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
 import { getSessionUser } from "@/server/auth/session";
 import { AuthForm } from "@/features/auth/components/auth-form";
+import { safeNextPath } from "@/features/auth/next-path";
 
 export const metadata = { title: "登录" };
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
-  if (await getSessionUser()) redirect("/");
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const next = safeNextPath(params.next);
+  if (await getSessionUser()) redirect(next ?? "/");
 
   return (
     <main className="login-shell">
@@ -46,7 +53,7 @@ export default async function LoginPage() {
 
       <section className="login-panel">
         <div className="enter enter-2 mx-auto w-full max-w-[24rem]">
-          <AuthForm />
+          <AuthForm next={next} />
         </div>
       </section>
     </main>
