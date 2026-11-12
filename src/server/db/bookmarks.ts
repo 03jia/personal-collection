@@ -30,7 +30,7 @@ export type Folder = {
   count: number;
 };
 
-export type SortKey = "recent" | "oldest" | "title";
+export type SortKey = "recent" | "oldest" | "title" | "updated" | "installs";
 
 export type ListInput = {
   userId: string;
@@ -41,6 +41,9 @@ export type ListInput = {
   tag?: string | null;
   q?: string | null;
   sort?: SortKey;
+  partialOnly?: boolean;
+  limit?: number;
+  offset?: number;
 };
 
 const toBookmark = (row: typeof bookmarks.$inferSelect): Bookmark => ({
@@ -50,7 +53,7 @@ const toBookmark = (row: typeof bookmarks.$inferSelect): Bookmark => ({
   updatedAt: row.updatedAt.toISOString(),
 });
 
-export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
+function listConditions(input: Omit<ListInput, "limit" | "offset">): SQL[] {
   const conditions: SQL[] = [
     eq(bookmarks.userId, input.userId),
     eq(bookmarks.kind, input.kind),
@@ -65,6 +68,10 @@ export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
 
   if (input.tag) conditions.push(sql`${input.tag} = any(${bookmarks.tags})`);
 
+  if (input.partialOnly) {
+    conditions.push(sql`(${bookmarks.meta}->>'partial') is distinct from 'false'`);
+  }
+
   const keyword = input.q?.trim();
   if (keyword) {
     const term = `%${keyword}%`;
@@ -73,25 +80,107 @@ export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
       sql`${bookmarks.summary} ilike ${term}`,
       sql`${bookmarks.note} ilike ${term}`,
       sql`${bookmarks.url} ilike ${term}`,
+      sql`${bookmarks.siteName} ilike ${term}`,
+      sql`${bookmarks.meta}->>'source' ilike ${term}`,
+      sql`${bookmarks.meta}->>'skillId' ilike ${term}`,
       sql`exists (select 1 from unnest(${bookmarks.tags}) as tag where tag ilike ${term})`,
     );
     if (search) conditions.push(search);
   }
 
-  const order =
-    input.sort === "oldest"
-      ? asc(bookmarks.createdAt)
-      : input.sort === "title"
-        ? asc(bookmarks.title)
-        : desc(bookmarks.createdAt);
+  return conditions;
+}
 
-  const rows = await getDb()
+function orderBy(sort?: SortKey): SQL[] {
+  switch (sort) {
+    case "oldest":
+      return [asc(bookmarks.createdAt), asc(bookmarks.id)];
+    case "title":
+      return [asc(bookmarks.title), asc(bookmarks.id)];
+    case "updated":
+      return [desc(bookmarks.updatedAt), desc(bookmarks.id)];
+    case "installs":
+      return [
+        desc(sql`coalesce((${bookmarks.meta}->>'installs')::int, -1)`),
+        desc(bookmarks.id),
+      ];
+    default:
+      return [desc(bookmarks.createdAt), desc(bookmarks.id)];
+  }
+}
+
+export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
+  const base = getDb()
     .select()
     .from(bookmarks)
-    .where(and(...conditions))
-    .orderBy(order);
+    .where(and(...listConditions(input)))
+    .orderBy(...orderBy(input.sort));
+
+  const rows = input.limit
+    ? await base.limit(input.limit).offset(input.offset ?? 0)
+    : await base;
 
   return rows.map(toBookmark);
+}
+
+export async function countBookmarks(
+  input: Omit<ListInput, "limit" | "offset">,
+): Promise<number> {
+  const rows = await getDb()
+    .select({ value: sql<number>`count(*)::int` })
+    .from(bookmarks)
+    .where(and(...listConditions(input)));
+  return rows[0]?.value ?? 0;
+}
+
+export async function listBookmarkIds(
+  input: Omit<ListInput, "limit" | "offset">,
+  limit = 5000,
+): Promise<string[]> {
+  const rows = await getDb()
+    .select({ id: bookmarks.id })
+    .from(bookmarks)
+    .where(and(...listConditions(input)))
+    .orderBy(...orderBy(input.sort))
+    .limit(limit);
+  return rows.map((row) => row.id);
+}
+
+export async function listExternalIds(
+  userId: string,
+  kind: CollectionKind,
+): Promise<string[]> {
+  const rows = await getDb()
+    .select({ externalId: bookmarks.externalId })
+    .from(bookmarks)
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        sql`${bookmarks.externalId} is not null`,
+      ),
+    );
+  return rows
+    .map((row) => row.externalId)
+    .filter((value): value is string => Boolean(value));
+}
+
+export async function countPartialBookmarks(
+  userId: string,
+  kind: CollectionKind,
+): Promise<number> {
+  const rows = await getDb()
+    .select({ value: sql<number>`count(*)::int` })
+    .from(bookmarks)
+    .where(
+      and(
+        eq(bookmarks.userId, userId),
+        eq(bookmarks.kind, kind),
+        eq(bookmarks.archived, false),
+        sql`(${bookmarks.meta}->>'partial') is distinct from 'false'`,
+      ),
+    );
+  return rows[0]?.value ?? 0;
 }
 
 export async function listFolders(userId: string, kind: CollectionKind): Promise<Folder[]> {

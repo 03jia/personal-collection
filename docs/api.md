@@ -535,6 +535,50 @@ readLocalBookmarksAction(id: string): Promise<ActionResult<{ name: string; text:
 - 文件超过 5MB 时拒绝读取。
 - 读取结果交给浏览器端 `parseBookmarkFile` 解析，后续流程与文件导入一致。
 
+### 3.15 `listBookmarksAction`
+
+按筛选条件分页读取当前用户的收藏。筛选、排序与计数全部在 SQL 中完成，前端不再对全量数据过滤。
+
+```ts
+listBookmarksAction(raw: CollectionQuery & {
+  page: number;
+  pageSize: number;
+}): Promise<
+  | { ok: true; items: Bookmark[]; total: number; page: number; pageSize: number }
+  | { ok: false; message: string }
+>
+```
+
+`CollectionQuery`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `kind` | `site` / `skill` / `model` | 收藏分类 |
+| `archived` | boolean | 是否读取归档 |
+| `folderIds` | string[] \| null | 文件夹子树；与 `unfiled` 互斥 |
+| `unfiled` | boolean | 只看未归档条目 |
+| `tag` | string \| null | 单标签精确匹配 |
+| `q` | string | 关键词，最多 120 字符；匹配标题、摘要、备注、URL、站点名、标签与 Skill 来源 |
+| `sort` | `recent` / `oldest` / `title` / `updated` / `installs` | 排序；`installs` 读取 `meta.installs` |
+| `partialOnly` | boolean? | 只看 Skills 信息不完整的条目 |
+
+- `page` 从 1 开始，`pageSize` 默认 60，最大 120。
+- 返回 `total` 为同条件总数，用于“加载更多”和“选择全部 N 条结果”。
+- 所有条件始终附加 `userId`；客户端传入的文件夹 id 不额外校验归属，跨账号 id 只会得到空结果。
+
+### 3.16 `listBookmarkIdsAction`
+
+返回当前筛选条件下的全部条目 id，供批量选择使用。
+
+```ts
+listBookmarkIdsAction(raw: CollectionQuery): Promise<
+  { ok: true; ids: string[]; truncated: boolean } | { ok: false; message: string }
+>
+```
+
+- 最多返回 5000 个 id；超过时 `truncated: true`，前端提示只选择了前 5000 条。
+- 批量删除与移动沿用每次 500 条分块调用。
+
 ## 4. Skills 接口
 
 Skills 相关 Action 均位于 `src/features/skills/actions.ts`，全部要求登录。外部请求固定指向 skills.sh 与 raw.githubusercontent.com，不接受客户端传入任意抓取地址。
@@ -699,6 +743,23 @@ refreshSkillsAction(
 
 错误：`请选择要刷新的条目`、`登录状态已失效，请重新登录`。
 
+### 4.6 `getSkillSaveStateAction`
+
+查询某个 Skill 是否已保存，并返回保存时的文件夹、标签与备注，用于从搜索结果打开详情抽屉。
+
+```ts
+getSkillSaveStateAction(
+  source: string,
+  skillId: string,
+): Promise<
+  | { ok: true; existing: { id: string; folderId: string | null; tags: string[]; note: string | null } | null }
+  | { ok: false; message: string }
+>
+```
+
+- `source` 与 `skillId` 先经过格式校验；非法时按未保存处理。
+- 只按当前用户与 `externalId = source/skillId` 查询，不读取其他账号数据。
+
 ## 5. 页面路由
 
 项目没有 Route Handler；页面路由如下。
@@ -716,11 +777,10 @@ refreshSkillsAction(
 
 按优先级排列，实际实现前需先更新本文档与 PRD：
 
-已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新。
+已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索。
 
 | 优先级 | 能力 | 说明 |
 | --- | --- | --- |
-| P1 | 服务端分页与检索 | 列表接口接受 `page`、`pageSize`、`q`、`tag`、`folderId` |
 | P2 | 数据导出 | 导出浏览器书签 HTML 或 JSON |
 | P2 | 密码自助重置 | 邮件一次性链接 |
 | P2 | AI 模型收藏 | 新增 `kind = "model"` 与对应的搜索、保存 Action |

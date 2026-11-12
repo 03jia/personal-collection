@@ -349,15 +349,19 @@ components/icons ← 任意层
 - 分类查询同时带 `kind`；文件夹、标签、统计与去重都按 `(userId, kind)` 隔离。
 - 更新与删除必须同时匹配 `id` 与 `userId`。
 - 文件夹父级在创建前校验属于同一用户且 `kind` 相同。
-- 列表查询先按 `userId`、`kind` 与 `archived` 过滤，再叠加文件夹、标签与关键词。
+- 列表查询先按 `userId`、`kind` 与 `archived` 过滤，再叠加文件夹、标签、关键词与信息完整性条件。
+- 列表查询统一支持 `limit` / `offset`；`countBookmarks` 复用同一组条件返回总数，`listBookmarkIds` 返回筛选结果的全部 id（上限 5000）。
+- 排序支持 `recent`、`oldest`、`title`、`updated` 与 `installs`（读取 `meta.installs`）；每种排序都以 `id` 作为稳定次序的次级键，避免翻页时条目跳动。
+- 关键词使用 `ilike` 匹配标题、摘要、备注、URL、站点名、标签以及 Skills 的 `meta.source` / `meta.skillId`。
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
 
 ## 7. 渲染与状态
 
-- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`，一次取回当前账号、当前分类的收藏、归档、文件夹、标签与统计。
-- `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态。
-- 写操作通过 Server Action 完成，成功后 `router.refresh()` 让 Server Component 重新取数。
-- 当前筛选在客户端内存中执行，适合个人数据量；大数据量时需改为服务端查询。
+- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 60 条收藏，以及文件夹、标签、统计与计数。
+- `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
+- 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
+- 写操作通过 Server Action 完成，成功后调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态。
+- 列表、计数、排序、标签与文件夹条件全部在 SQL 中执行，客户端不再持有全量收藏。
 
 ## 8. 数据库连接
 
@@ -395,11 +399,11 @@ npm run check    # ESLint + tsc --noEmit
 npm run build    # 生产构建
 ```
 
-自动化测试使用 Vitest + jsdom + Testing Library，测试文件与被测组件同目录，命名为 `*.test.tsx`，覆盖组件交互边界（文件夹创建提交锁、确认框 portal、书签导入流程等）。认证、数据隔离、URL 归一化与 SSRF 仍需手工验证，并在 PR 中写明步骤。
+自动化测试使用 Vitest + jsdom + Testing Library，测试文件与被测组件同目录，命名为 `*.test.tsx`，覆盖组件交互边界（文件夹创建提交锁、确认框 portal、书签导入流程、分页加载与登录回跳等）。认证、数据隔离、限流、URL 归一化与 SSRF 仍需手工验证，并在 PR 中写明步骤。
 
 ## 11. 演进路径
 
-1. **P1 数据层**：服务端分页、检索与计数。
+1. **已完成**：服务端分页、检索与计数。
 2. **已完成**：注册与登录限流、失败延迟、抓取配额。
 3. **已完成**：bookmarklet 一键保存、编辑态元信息重新读取。
 4. **P2 新分类**：AI 模型收藏（`kind = "model"`），复用统一表与分类导航。

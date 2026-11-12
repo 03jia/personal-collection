@@ -2,6 +2,7 @@ import { requirePageUser } from "@/features/auth/actions";
 import { CollectionView } from "@/features/sites/components/collection-view";
 import {
   countArchived,
+  countBookmarks,
   countUnfiled,
   getStats,
   listBookmarks,
@@ -11,13 +12,15 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const PAGE_SIZE = 60;
+
 export default async function SitesPage() {
   const user = await requirePageUser();
   const kind = "site" as const;
 
-  const [bookmarks, archived, folders, tags, unfiled, archivedCount, stats] = await Promise.all([
-    listBookmarks({ userId: user.id, kind, archived: false }),
-    listBookmarks({ userId: user.id, kind, archived: true }),
+  const [bookmarks, total, folders, tags, unfiled, archivedCount, stats] = await Promise.all([
+    listBookmarks({ userId: user.id, kind, archived: false, sort: "recent", limit: PAGE_SIZE }),
+    countBookmarks({ userId: user.id, kind, archived: false }),
     listFolders(user.id, kind),
     listTags(user.id, kind),
     countUnfiled(user.id, kind),
@@ -29,8 +32,8 @@ export default async function SitesPage() {
     <CollectionView
       kind={kind}
       email={user.email}
-      bookmarks={bookmarks}
-      archived={archived}
+      initialItems={bookmarks}
+      initialTotal={total}
       folders={folders}
       tags={tags}
       unfiledCount={unfiled}

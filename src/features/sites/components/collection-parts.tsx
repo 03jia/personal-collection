@@ -120,6 +120,9 @@ export function SelectionBar({
   onMove,
   onDelete,
   selectAllLabel,
+  total,
+  selectingAll = false,
+  onSelectAllResults,
 }: {
   selected: Set<string>;
   allSelected: boolean;
@@ -129,6 +132,9 @@ export function SelectionBar({
   onMove: (folderId: string | null) => void;
   onDelete: () => void;
   selectAllLabel: string;
+  total?: number;
+  selectingAll?: boolean;
+  onSelectAllResults?: () => void;
 }) {
   return (
     <div className="selection-bar fade-in">
@@ -141,6 +147,16 @@ export function SelectionBar({
         />
         {selectAllLabel}
       </label>
+      {onSelectAllResults && total !== undefined && total > selected.size && (
+        <button
+          type="button"
+          onClick={onSelectAllResults}
+          disabled={selectingAll}
+          className="text-[11.5px] text-muted underline decoration-border underline-offset-4 hover:text-ink disabled:opacity-50"
+        >
+          {selectingAll ? "选择中…" : `选择全部 ${total} 条结果`}
+        </button>
+      )}
       <span className="font-mono text-[12px] tabular-nums text-muted">
         已选 {selected.size} 条
       </span>

@@ -36,13 +36,16 @@ export function useBookmarkSelection({
   showArchived,
   folders,
   clearSelectingOnDelete = false,
+  onChanged,
 }: {
   kind: CollectionKind;
   showArchived: boolean;
   folders: Folder[];
   clearSelectingOnDelete?: boolean;
+  onChanged?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onChanged ?? (() => router.refresh());
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; title: string } | null>(null);
@@ -77,7 +80,7 @@ export function useBookmarkSelection({
       return;
     }
     toast.success(showArchived ? "已恢复" : "已归档");
-    router.refresh();
+    refresh();
   }
 
   async function handleDelete(ids: string[]) {
@@ -94,13 +97,13 @@ export function useBookmarkSelection({
             ? `已删除 ${deleted} 条，后续删除失败：${result.message}`
             : result.message,
         );
-        router.refresh();
+        refresh();
         return;
       }
       deleted += chunk.length;
     }
     toast.success(deleted > 1 ? `已删除 ${deleted} 条` : "已删除");
-    router.refresh();
+    refresh();
   }
 
   async function handleMove(folderId: string | null) {
@@ -116,7 +119,7 @@ export function useBookmarkSelection({
           moved > 0 ? `已移动 ${moved} 条，后续移动失败：${result.message}` : result.message,
         );
         setSelected(new Set());
-        router.refresh();
+        refresh();
         return;
       }
       moved += result.moved;
@@ -128,7 +131,7 @@ export function useBookmarkSelection({
         : `已移动 ${moved} 条到未归档`,
     );
     setSelected(new Set());
-    router.refresh();
+    refresh();
   }
 
   return {

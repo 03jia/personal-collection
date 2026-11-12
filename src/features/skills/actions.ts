@@ -188,6 +188,32 @@ export async function saveSkillAction(
   });
 }
 
+export type SkillSaveState = {
+  id: string;
+  folderId: string | null;
+  tags: string[];
+  note: string | null;
+} | null;
+
+export async function getSkillSaveStateAction(
+  source: string,
+  skillId: string,
+): Promise<{ ok: true; existing: SkillSaveState } | Failure> {
+  return guard(async () => {
+    const user = await requireUser();
+    if (!isSafeSource(source) || !isSafeSkillId(skillId)) {
+      return { ok: true as const, existing: null };
+    }
+    const item = await findBookmarkByExternalId(user.id, "skill", `${source}/${skillId}`);
+    return {
+      ok: true as const,
+      existing: item
+        ? { id: item.id, folderId: item.folderId, tags: item.tags, note: item.note }
+        : null,
+    };
+  });
+}
+
 export async function refreshSkillAction(id: string): Promise<{ ok: true } | Failure> {
   return guard(async () => {
     const user = await requireUser();
