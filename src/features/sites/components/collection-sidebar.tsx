@@ -117,43 +117,46 @@ export function CollectionSidebar(props: SidebarProps) {
         {!collapsed && (props.actionLabel ?? "新增收藏")}
       </button>
 
-      {props.onImport && (
-        <button
-          type="button"
-          onClick={() => {
-            props.onImport?.();
-            props.onNavigate?.();
-          }}
-          className={cn("side-action-secondary", collapsed && "is-compact")}
-          aria-label="导入书签"
-          title={collapsed ? "导入书签" : undefined}
-        >
-          <UploadIcon size={13} />
-          {!collapsed && "导入书签"}
-        </button>
+      {(props.onImport || props.onBookmarklet) && (
+        <div className={cn("mt-2 grid gap-1.5", collapsed ? "grid-cols-1" : "grid-cols-2")}>
+          {props.onImport && (
+            <button
+              type="button"
+              onClick={() => {
+                props.onImport?.();
+                props.onNavigate?.();
+              }}
+              className={cn("side-action-secondary", collapsed && "is-compact")}
+              aria-label="导入书签"
+              title={collapsed ? "导入书签" : undefined}
+            >
+              <UploadIcon size={13} />
+              {!collapsed && "导入书签"}
+            </button>
+          )}
+
+          {props.onBookmarklet && (
+            <button
+              type="button"
+              onClick={() => {
+                props.onBookmarklet?.();
+                props.onNavigate?.();
+              }}
+              className={cn("side-action-secondary", collapsed && "is-compact")}
+              aria-label="一键保存"
+              title={collapsed ? "一键保存" : undefined}
+            >
+              <BookmarkIcon size={13} />
+              {!collapsed && "一键保存"}
+            </button>
+          )}
+        </div>
       )}
 
-      {props.onBookmarklet && (
-        <button
-          type="button"
-          onClick={() => {
-            props.onBookmarklet?.();
-            props.onNavigate?.();
-          }}
-          className={cn("side-action-secondary", collapsed && "is-compact")}
-          aria-label="一键保存"
-          title={collapsed ? "一键保存" : undefined}
-        >
-          <BookmarkIcon size={13} />
-          {!collapsed && "一键保存"}
-        </button>
-      )}
-
-      <div className={cn("side-group mt-4", collapsed && "justify-center px-0")}>
-        {!collapsed && <span className="section-label">分类</span>}
-        {collapsed && <span className="rail-divider" aria-hidden />}
-      </div>
-      <nav aria-label="收藏分类" className="space-y-1">
+      <nav
+        aria-label="收藏分类"
+        className={cn("kind-switch mt-3", collapsed && "is-compact")}
+      >
         {collectionKinds.map((item) => (
           <Link
             key={item}
@@ -162,38 +165,22 @@ export function CollectionSidebar(props: SidebarProps) {
             prefetch
             aria-label={collectionKindMeta[item].label}
             title={collapsed ? collectionKindMeta[item].label : undefined}
-            className={cn(
-              "nav-row",
-              collapsed && "is-compact",
-              item === kind && "is-inverse",
-            )}
+            aria-current={item === kind ? "page" : undefined}
+            className={cn("kind-switch-item", item === kind && "is-active")}
           >
-            <span className={cn("shrink-0", item === kind ? "opacity-85" : "opacity-65")}>
-              {item === "site" ? <InboxIcon size={16} /> : <SparklesIcon size={16} />}
-            </span>
-            {!collapsed && (
-              <>
-                <span className="flex-1 truncate">{collectionKindMeta[item].label}</span>
-                <LinkPending />
-              </>
-            )}
+            {item === "site" ? <InboxIcon size={14} /> : <SparklesIcon size={14} />}
+            {!collapsed && <span className="truncate">{collectionKindMeta[item].label}</span>}
+            {!collapsed && <LinkPending />}
           </Link>
         ))}
       </nav>
 
-      <div className="mt-4 border-t border-border pt-3">
-        <div className={cn("side-group", collapsed && "justify-center px-0")}>
-          {!collapsed ? (
-            <>
-              <span className="section-label">{collectionKindMeta[kind].label}</span>
-              <span className="font-mono text-[10px] tabular-nums text-muted/60">
-                {stats.total + archivedCount}
-              </span>
-            </>
-          ) : (
+      <div className={cn("mt-3 border-t border-border", collapsed ? "pt-3" : "pt-2")}>
+        {collapsed && (
+          <div className="mb-2 flex justify-center">
             <span className="rail-divider" aria-hidden />
-          )}
-        </div>
+          </div>
+        )}
         <nav className="space-y-1">
           <RailButton
             active={!folder && !showArchived}
@@ -227,7 +214,7 @@ export function CollectionSidebar(props: SidebarProps) {
 
       {!collapsed && (
         <>
-          <div className="side-group mt-4">
+          <div className="side-group mt-3">
             <span className="section-label">文件夹</span>
             <span className="font-mono text-[10px] tabular-nums text-muted/60">
               {folders.length}
@@ -260,7 +247,7 @@ export function CollectionSidebar(props: SidebarProps) {
               </button>
             )}
           </div>
-          <div className="flex max-h-[4.4rem] flex-wrap gap-1.5 overflow-hidden px-1">
+          <div className="flex max-h-[3.9rem] flex-wrap gap-1.5 overflow-hidden px-1">
             {tags.slice(0, 10).map((item) => (
               <button
                 key={item.name}
@@ -269,10 +256,16 @@ export function CollectionSidebar(props: SidebarProps) {
                   props.onTag(tag === item.name ? null : item.name);
                   props.onNavigate?.();
                 }}
-                className={cn("chip max-w-full", tag === item.name && "chip-active")}
+                title={item.name}
+                className={cn(
+                  "chip h-7 max-w-[calc(50%-0.375rem)] gap-1.5 px-2.5 text-[12px]",
+                  tag === item.name && "chip-active",
+                )}
               >
-                <span className="truncate">{item.name}</span>
-                <span className="font-mono text-[10px] tabular-nums opacity-55">{item.count}</span>
+                <span className="min-w-0 flex-1 truncate text-left">{item.name}</span>
+                <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-55">
+                  {item.count}
+                </span>
               </button>
             ))}
           </div>
