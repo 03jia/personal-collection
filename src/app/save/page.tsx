@@ -4,6 +4,7 @@ import { listFolders, listTags } from "@/server/db/bookmarks";
 
 export const metadata = { title: "保存收藏" };
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export default async function SavePage({
   searchParams,

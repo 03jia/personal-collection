@@ -5,12 +5,14 @@ import { ChevronIcon, MenuIcon } from "@/components/icons";
 import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
+import type { PublicSettings } from "@/features/settings/types";
 import type { Folder } from "@/server/db/bookmarks";
 import { CollectionSidebar } from "./collection-sidebar";
 
 type SidebarConfig = {
   kind: CollectionKind;
   email: string;
+  settings: PublicSettings;
   folders: Folder[];
   tags: { name: string; count: number }[];
   folder: string | null;

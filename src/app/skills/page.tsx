@@ -11,8 +11,10 @@ import {
   listFolders,
   listTags,
 } from "@/server/db/bookmarks";
+import { getPublicSettings } from "@/server/db/user-settings";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const PAGE_SIZE = 15;
 
@@ -30,6 +32,7 @@ export default async function SkillsPage() {
     stats,
     savedExternalIds,
     partialCount,
+    settings,
   ] = await Promise.all([
     listBookmarks({ userId: user.id, kind, archived: false, sort: "updated", limit: PAGE_SIZE }),
     countBookmarks({ userId: user.id, kind, archived: false }),
@@ -40,11 +43,13 @@ export default async function SkillsPage() {
     getStats(user.id, kind),
     listExternalIds(user.id, kind),
     countPartialBookmarks(user.id, kind),
+    getPublicSettings(user.id),
   ]);
 
   return (
     <SkillsView
       email={user.email}
+      settings={settings}
       initialItems={bookmarks}
       initialTotal={total}
       folders={folders}

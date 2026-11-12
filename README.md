@@ -25,6 +25,8 @@
 - Skills 子文件夹：进入文件夹后以卡片展示下一级，条目按当前层级直接展示
 - Skills 刷新：单条或批量重新抓取元信息；抓取失败时保留旧快照并标记“信息不完整”
 - Skills 支持归档/恢复、批量删除、复制安装命令；重新保存已归档条目会自动恢复
+- AI 生成备注：在设置中配置 DeepSeek API Key 与自定义 Prompt，网站抓正文、Skill 读 `SKILL.md`，生成一句功能提炼；抓取失败或内容不足时直接提示，不让模型猜测
+- 个人设置：显示名称、头像链接、DeepSeek API Key（加密保存、只显示末 4 位）与测试连接
 - 移动端侧边栏抽屉
 - 密码显示/隐藏、注册确认密码
 
@@ -62,9 +64,10 @@ cp .env.example .env.local
 npm run db:migrate -- drizzle/0000_loud_shotgun.sql
 npm run db:migrate -- drizzle/0001_collection_kinds.sql
 npm run db:migrate -- drizzle/0002_volatile_manta.sql
+npm run db:migrate -- drizzle/0003_cold_wendigo.sql
 ```
 
-三个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败。
+四个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败；`0003` 创建 `user_settings`，未执行时设置页与 AI 生成会失败。
 
 启动开发服务器：
 
@@ -84,6 +87,7 @@ npm run dev
 | `POSTGRES_URL` | 可选 | `DATABASE_URL` 未设置时的池化连接回退 |
 | `POSTGRES_URL_NON_POOLING` | 可选 | 前两者都未设置时的直连回退，仅建议本地迁移或管理脚本使用 |
 | `SIGNUP_INVITE_CODE` | 是 | 注册邀请码。留空或未配置时关闭注册，登录仍可用 |
+| `AI_KEY_SECRET` | AI 功能必填 | 用户 DeepSeek API Key 的加密密钥，32 字节随机值的 base64（`openssl rand -base64 32`） |
 
 连接串优先级为 `DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。代码会移除 `sslmode` 与 `uselibpqcompat`，并以 `rejectUnauthorized: false` 连接 Supabase pooler；连接串中不要再手工追加 `sslmode`。
 
@@ -103,12 +107,12 @@ npm run user:reset -- <email> <新密码>    # 重置密码
 npm run user:delete -- <email>           # 删除账号及其全部数据
 ```
 
-自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入、登录回跳参数与分页加载。认证、数据隔离、限流、URL 归一化和抓取逻辑的改动仍需手工验证。
+自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入、登录回跳参数、分页加载、API Key 加解密、Prompt 构建与 DeepSeek 错误映射。认证、数据隔离、限流、URL 归一化和抓取逻辑的改动仍需手工验证。
 
 ## 部署到 Vercel
 
 1. GitHub 仓库已连接 Vercel 项目，推送到 `master` 会触发 Production 构建。
-2. 在 Vercel 的 Project Settings → Environment Variables 中配置 `DATABASE_URL` 与 `SIGNUP_INVITE_CODE`；Preview 环境也建议单独配置。
+2. 在 Vercel 的 Project Settings → Environment Variables 中配置 `DATABASE_URL`、`SIGNUP_INVITE_CODE` 与 `AI_KEY_SECRET`；Preview 环境也建议单独配置。
 3. 数据库迁移不会随部署自动执行。新增迁移后，在本地对同一个数据库执行 `npm run db:migrate -- <迁移文件>`。
 4. 部署完成后检查 `/login` 是否可访问，并用一个测试账号验证注册、登录、收藏和退出。
 
@@ -120,6 +124,8 @@ src/features/auth               # 注册、登录、退出、页面鉴权
 src/features/collection         # 分类共用的分页列表查询 Action
 src/features/sites              # 网站收藏与文件夹的 Server Actions、抓取与组件
 src/features/skills             # Skills 搜索/抓取、Server Actions 与页面组件
+src/features/settings           # 个人资料与 AI 设置、生成备注的 Server Actions 与组件
+src/server/ai                   # DeepSeek 客户端、Prompt 构建与 API Key 加解密
 src/server/auth                 # scrypt 密码哈希、Session
 src/server/db                   # Drizzle schema、连接池、数据访问
 src/lib                         # 分类定义、URL 归一化、私有地址判断、格式化工具
@@ -155,10 +161,14 @@ docs                            # 产品、架构、数据库、接口、设计�
 - 删除文件夹不会删除其中收藏，收藏会变为未归档。
 - Skills 数据依赖 skills.sh 与 raw.githubusercontent.com。外部站点不可用时搜索与详情会失败；详情页抓取失败时仍会保存可用部分，并标记为“信息不完整”。
 - Skills 的 `SKILL.md` 快照保存在 `bookmarks.meta`，不会自动跟随上游更新，需要手动刷新。
+- AI 生成只支持 DeepSeek `deepseek-chat`，使用用户自己的 API Key；Key 用 `AI_KEY_SECRET` 加密后存库，清除或更换需在设置中操作。
+- AI 生成每用户限 30 次/小时；网站抓取另受 600 次/小时配额限制。
+- 登录墙、纯客户端渲染或正文少于 80 字的页面无法可靠提炼，会直接提示手动填写，不调用模型。
+- 头像只保存图片 URL，不提供文件上传与对象存储；链接失效时显示首字母。
 
 ## 安全提醒
 
 - 不要提交 `.env.local`、数据库密码、Supabase service role key、JWT secret 或其他凭证。
 - 如果密钥曾出现在提交历史中，应立即在 Supabase 轮换，并同步更新本地与 Vercel 环境变量。
-- 本项目只需要 Postgres 连接串与邀请码；`SUPABASE_ANON_KEY`、`SERVICE_ROLE_KEY`、`JWT_SECRET` 不需要配置到 Vercel。
+- 本项目只需要 Postgres 连接串、邀请码与 `AI_KEY_SECRET`；`SUPABASE_ANON_KEY`、`SERVICE_ROLE_KEY`、`JWT_SECRET` 不需要配置到 Vercel。
 - 所有数据查询都必须带当前用户的 `userId`；新增 Server Action 必须先调用 `requireUser()`。

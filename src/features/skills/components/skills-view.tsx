@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { parseSkillMeta } from "@/lib/kinds";
+import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
 import {
@@ -42,6 +43,7 @@ import { SkillDrawer, type SkillDetailData } from "./skill-drawer";
 
 type Props = {
   email: string;
+  settings: PublicSettings;
   initialItems: Bookmark[];
   initialTotal: number;
   folders: Folder[];
@@ -100,6 +102,7 @@ function detailFromItem(item: Bookmark): SkillDetailData | null {
 export function SkillsView(props: Props) {
   const {
     email,
+    settings,
     initialItems,
     initialTotal,
     folders,
@@ -369,6 +372,7 @@ export function SkillsView(props: Props) {
       sidebar={{
         kind: "skill",
         email,
+        settings,
         folders,
         tags,
         folder,

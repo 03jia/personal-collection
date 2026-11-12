@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import {
   ArchiveIcon,
@@ -10,11 +11,15 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
+  SettingsIcon,
   SparklesIcon,
   UploadIcon,
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
 import { logoutAction } from "@/features/auth/actions";
+import { SettingsDialog } from "@/features/settings/components/settings-dialog";
+import { UserAvatar } from "@/features/settings/components/user-avatar";
+import type { PublicSettings } from "@/features/settings/types";
 import { cn } from "@/lib/utils";
 import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
@@ -23,6 +28,7 @@ import { FolderRail, UNFILED } from "./folder-rail";
 export type SidebarProps = {
   kind: CollectionKind;
   email: string;
+  settings: PublicSettings;
   folders: Folder[];
   tags: { name: string; count: number }[];
   folder: string | null;
@@ -45,9 +51,11 @@ export type SidebarProps = {
 };
 
 export function CollectionSidebar(props: SidebarProps) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const {
     kind,
     email,
+    settings,
     folders,
     tags,
     folder,
@@ -273,29 +281,56 @@ export function CollectionSidebar(props: SidebarProps) {
         className={cn(
           "flex items-center gap-2 border-t border-border",
           collapsed
-            ? "mt-auto justify-center px-0 pt-4"
+            ? "mt-auto flex-col px-0 pt-4"
             : "mt-3 justify-between px-1.5 pt-3",
         )}
       >
         {!collapsed && (
-          <div className="min-w-0 flex-1">
-            <p className="section-label">账号</p>
-            <p className="mt-1 truncate text-[12px] text-muted" title={email}>
-              {email}
-            </p>
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1">
+            <UserAvatar
+              name={settings.displayName}
+              email={email}
+              avatarUrl={settings.avatarUrl}
+              size={28}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="section-label block">账号</span>
+              <span className="mt-0.5 block truncate text-[12px] text-muted" title={email}>
+                {settings.displayName || email}
+              </span>
+            </span>
           </div>
         )}
-        <form action={logoutAction}>
+        <div className={cn("flex shrink-0 items-center", collapsed ? "flex-col gap-1" : "gap-0.5")}>
           <button
-            type="submit"
-            aria-label="退出登录"
-            title={collapsed ? "退出登录" : undefined}
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="设置"
+            title="设置"
             className="icon-button"
           >
-            <LogoutIcon size={15} />
+            <SettingsIcon size={15} />
           </button>
-        </form>
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              aria-label="退出登录"
+              title={collapsed ? "退出登录" : undefined}
+              className="icon-button"
+            >
+              <LogoutIcon size={15} />
+            </button>
+          </form>
+        </div>
       </div>
+
+      {settingsOpen && (
+        <SettingsDialog
+          email={email}
+          settings={settings}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </div>
   );
 }

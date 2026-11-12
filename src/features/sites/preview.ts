@@ -104,14 +104,17 @@ function clamp(value: string | null, max: number): string | null {
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
-export async function fetchSitePreview(
-  rawUrl: string,
-  options: { deadline?: number } = {},
-): Promise<SitePreview> {
+type LoadedPage = {
+  $: cheerio.CheerioAPI;
+  finalUrl: string;
+  origin: URL;
+};
+
+async function loadPage(rawUrl: string, deadline?: number): Promise<LoadedPage> {
   const normalized = normalizeUrl(rawUrl);
   if (!normalized) throw new PreviewError("链接格式不正确");
 
-  const remaining = options.deadline ? options.deadline - Date.now() : TIMEOUT_MS;
+  const remaining = deadline ? deadline - Date.now() : TIMEOUT_MS;
   if (remaining <= 0) throw new PreviewError("抓取超时");
 
   const controller = new AbortController();
@@ -128,8 +131,22 @@ export async function fetchSitePreview(
 
     const html = await readLimited(response);
     const finalUrl = response.url || normalized;
-    const $ = cheerio.load(html);
-    const origin = new URL(finalUrl);
+    return {
+      $: cheerio.load(html),
+      finalUrl,
+      origin: new URL(finalUrl),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchSitePreview(
+  rawUrl: string,
+  options: { deadline?: number } = {},
+): Promise<SitePreview> {
+  try {
+    const { $, finalUrl, origin } = await loadPage(rawUrl, options.deadline);
 
     const description =
       metaContent($, 'meta[property="og:description"]') ??
@@ -159,7 +176,46 @@ export async function fetchSitePreview(
     if (error instanceof PreviewError) throw error;
     if (error instanceof Error && error.name === "AbortError") throw new PreviewError("抓取超时");
     throw new PreviewError("无法访问该链接");
-  } finally {
-    clearTimeout(timer);
+  }
+}
+
+export type SiteContent = {
+  title: string;
+  description: string | null;
+  text: string;
+};
+
+export async function fetchSiteContent(rawUrl: string): Promise<SiteContent> {
+  try {
+    const { $, origin } = await loadPage(rawUrl);
+
+    const description =
+      metaContent($, 'meta[property="og:description"]') ??
+      metaContent($, 'meta[name="description"]') ??
+      metaContent($, 'meta[name="twitter:description"]');
+    const title =
+      clamp(metaContent($, 'meta[property="og:title"]'), 200) ??
+      clamp($("title").first().text(), 200) ??
+      origin.hostname.replace(/^www\./, "");
+
+    $("script, style, noscript, svg, nav, header, footer, aside, form").remove();
+    const main = $("main").first();
+    const article = $("article").first();
+    const root = main.length > 0 ? main : article.length > 0 ? article : $("body");
+    const text = root
+      .text()
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 20_000);
+
+    return {
+      title,
+      description: clamp(description, 500),
+      text,
+    };
+  } catch (error) {
+    if (error instanceof PreviewError) throw error;
+    if (error instanceof Error && error.name === "AbortError") throw new PreviewError("抓取超时");
+    throw new PreviewError("无法访问该链接");
   }
 }

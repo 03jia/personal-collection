@@ -6,11 +6,15 @@ import { Modal } from "@/components/modal";
 export function Confirm({
   title,
   message,
+  confirmLabel = "删除",
+  danger = true,
   onCancel,
   onConfirm,
 }: {
   title: string;
   message: string;
+  confirmLabel?: string;
+  danger?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -45,9 +49,9 @@ export function Confirm({
           <button
             type="button"
             onClick={onConfirm}
-            className="btn btn-danger"
+            className={danger ? "btn btn-danger" : "btn btn-primary"}
           >
-            删除
+            {confirmLabel}
           </button>
         </div>
       </div>

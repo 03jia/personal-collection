@@ -22,6 +22,13 @@
       "when": 1794469668869,
       "tag": "0002_volatile_manta",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794476115511,
+      "tag": "0003_cold_wendigo",
+      "breakpoints": true
     }
   ]
 }

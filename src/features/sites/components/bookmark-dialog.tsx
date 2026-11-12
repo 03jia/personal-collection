@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
+import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
+import { generateSiteIntroAction } from "@/features/settings/actions";
 import {
   createBookmarkAction,
   createFolderAction,
@@ -50,17 +52,19 @@ export function BookmarkDialog({
   const [coverUrl, setCoverUrl] = useState<string | null>(editing?.coverUrl ?? null);
   const [fetching, setFetching] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [generatingNote, setGeneratingNote] = useState(false);
+  const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
   const creatingFolderRef = useRef(false);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !saving) onClose();
+      if (event.key === "Escape" && !saving && !aiConfirmOpen) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, saving]);
+  }, [onClose, saving, aiConfirmOpen]);
 
   function addTag(raw: string) {
     const value = raw.trim().slice(0, 20);
@@ -104,6 +108,25 @@ export function BookmarkDialog({
     } finally {
       creatingFolderRef.current = false;
     }
+  }
+
+  async function runAiNote() {
+    if (!url.trim()) return toast.error("请先填写链接");
+    setGeneratingNote(true);
+    const result = await generateSiteIntroAction(url.trim());
+    setGeneratingNote(false);
+    if (!result.ok) return toast.error(result.message);
+    setNote(result.value ?? "");
+    toast.success("备注已生成，可继续修改");
+  }
+
+  function handleAiNote() {
+    if (!url.trim()) return toast.error("请先填写链接");
+    if (note.trim()) {
+      setAiConfirmOpen(true);
+      return;
+    }
+    void runAiNote();
   }
 
   async function handleSave() {
@@ -223,9 +246,19 @@ export function BookmarkDialog({
         </div>
 
         <div className="mt-4">
-          <label className={LABEL} htmlFor="note">
-            备注
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label className={LABEL} htmlFor="note">
+              备注
+            </label>
+            <button
+              type="button"
+              onClick={handleAiNote}
+              disabled={generatingNote}
+              className="btn btn-ghost btn-sm -mt-1 text-[11.5px] disabled:opacity-45"
+            >
+              {generatingNote ? "生成中…" : "AI 生成"}
+            </button>
+          </div>
           <textarea
             id="note"
             value={note}
@@ -362,6 +395,20 @@ export function BookmarkDialog({
         </div>
       </div>
       </div>
+
+      {aiConfirmOpen && (
+        <Confirm
+          title="覆盖当前备注"
+          message="AI 生成会替换备注中已有的内容。"
+          confirmLabel="覆盖"
+          danger={false}
+          onCancel={() => setAiConfirmOpen(false)}
+          onConfirm={() => {
+            setAiConfirmOpen(false);
+            void runAiNote();
+          }}
+        />
+      )}
     </Modal>
   );
 }

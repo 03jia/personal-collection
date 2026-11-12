@@ -1,6 +1,6 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.4
+- 版本：v1.5
 - 日期：2026-11-12
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
@@ -17,10 +17,11 @@
 Next.js App Router（Vercel / Node runtime）
   ├─ Server Component：校验 Session、读取数据、拼装页面
   ├─ Client Component：筛选、弹窗、选择与交互状态
-  └─ Server Actions：认证与收藏写操作
-        │ Drizzle ORM + pg Pool
-        ▼
-Supabase Postgres
+  ├─ Server Actions：认证、收藏写操作与 AI 生成
+  └─ /server/ai：DeepSeek 调用、Prompt 构建、API Key 加解密
+        │ Drizzle ORM + pg Pool            │ HTTPS
+        ▼                                   ▼
+Supabase Postgres                    api.deepseek.com
 ```
 
 关键取舍：
@@ -30,6 +31,8 @@ Supabase Postgres
 - **不用 Edge runtime**：`pg`、`node:crypto`、`node:dns` 都需要 Node runtime。
 - **不做静态导出**：页面依赖 Cookie 与实时数据库，必须动态渲染。
 - **统一表 + `kind` 分类**：不为网站和 Skills 各建一套表；分类差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
+- **AI 生成走服务端、按用户自带 Key**：浏览器不直接调用 DeepSeek，Key 只在服务端解密使用；用户 Key 用 AES-256-GCM 加密存库，客户端只拿到末 4 位。代价是生成请求占用 Server Action 时长，页面需设置 `maxDuration = 60`。
+- **只接 DeepSeek**：固定地址与模型 `deepseek-chat`，不做多供应商抽象；用户 Prompt 与生成结果长度都受限，避免长输出拖慢函数。
 
 ## 2. 技术选型
 
@@ -86,7 +89,19 @@ src/features/skills
   components/
     skills-view.tsx       # 页面容器、两个 Tab、筛选与批量操作
     skill-discovery.tsx   # skills.sh 搜索与结果列表
-    skill-drawer.tsx      # 详情抽屉与保存表单
+    skill-drawer.tsx      # 详情抽屉、保存表单与 AI 生成备注
+
+src/features/settings
+  actions.ts              # 个人资料、AI Key、Prompt、测试连接与生成备注 Actions
+  types.ts                # 客户端可见的设置快照类型
+  components/
+    settings-dialog.tsx   # 个人资料 / AI 设置模态框
+    user-avatar.tsx       # 头像链接与失败回退
+
+src/server/ai
+  deepseek.ts             # DeepSeek 请求、超时与错误映射
+  key-crypto.ts           # API Key 的 AES-256-GCM 加解密
+  prompt.ts               # 默认 Prompt、正文长度阈值与消息构建
 
 src/server/auth
   password.ts             # scrypt 哈希与校验
@@ -96,6 +111,7 @@ src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
   bookmarks.ts            # 收藏与文件夹数据访问
+  user-settings.ts        # 个人资料、AI Key 与 Prompt 读写
 
 src/lib
   kinds.ts                # 分类定义、分类元数据、Skill meta schema
@@ -162,6 +178,7 @@ components/icons ← 任意层
 - 登录页读取并校验 `next` 后传给 `AuthForm`；登录与注册 Action 使用同一校验函数，拒绝 `//`、反斜杠与控制字符，避免开放重定向。
 - 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `guard()` 转成 `{ ok: false, message }`。
 - 外部抓取 Action（`previewSiteAction`、Skills 搜索与详情）同样先调用 `requireUser()`，再按用户扣减抓取配额；新增抓取入口必须复用鉴权与配额检查。
+- AI 生成 Action 先 `requireUser()`，再读取并解密当前用户的 Key、扣减 `ai-user` 配额；设置类 Action 同样只读写当前 `userId` 的 `user_settings`，Key 永不下发。
 - 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。
 
 ### 4.5 限流与抓取配额
@@ -174,6 +191,7 @@ components/icons ← 任意层
 | `login-email` | 规范化邮箱 | 10 次 / 10 分钟 | 成功登录后清零，避免误伤正常用户 |
 | `register-ip` | 客户端 IP | 10 次 / 小时 | 限制邀请码与邮箱枚举 |
 | `fetch-user` | 用户 id | 600 次 / 小时 | 所有外部抓取共用；导入元数据按条目数计费 |
+| `ai-user` | 用户 id | 30 次 / 小时 | 网站与 Skill 的 AI 生成共用；测试连接不计入 |
 
 - 登录失败额外等待 300ms 再返回，降低脚本尝试速度；成功与失败提示一致，不泄露账号是否存在。
 - 超过限制时返回“尝试过于频繁，请 N 分钟后再试”，不暴露内部计数。
@@ -351,6 +369,50 @@ components/icons ← 任意层
 - “清理未被引用的标签”在数据模型上不适用；对应操作是清理空白标签、重复标签与超过 8 个的尾部标签，并跳过标签未变化的行，避免无谓更新 `updated_at`。
 - 标签操作只作用于当前 `(userId, kind)`，完成后刷新 `/sites` 与 `/skills`。
 
+### 5.8 AI 生成备注
+
+```text
+设置
+  → updateProfileAction / saveAiKeyAction / clearAiKeyAction / updateAiPromptAction
+      → requireUser + zod
+      → saveProfile / saveAiKey / saveAiPrompt（user_settings 按 user_id upsert）
+      → Key 用 AI_KEY_SECRET 做 AES-256-GCM 加密，只把末 4 位 hint 返回客户端
+  → testAiKeyAction
+      → 解密已保存的 Key，调用 DeepSeek 最小请求
+
+生成（网站）
+  → generateSiteIntroAction(rawUrl)
+      → normalizeUrl，读取并解密 Key，扣减 ai-user 配额（30 次 / 小时）
+      → 扣减 fetch-user 配额（600 次 / 小时）
+      → fetchSiteContent：复用 SSRF 抓取，去掉 script/style/nav 等，取 main / article / body 正文
+      → description + 正文不足 80 字：直接报错，不调用模型
+      → buildIntroMessages（正文截断 6000 字）+ generateIntro
+
+生成（Skill）
+  → generateSkillIntroAction({ source, skillId })
+      → 校验 source / skillId 格式，读取并解密 Key，扣减 ai-user 配额
+      → 读取当前用户已保存的 Skill 快照（meta.skillMd / 简介 / 安装命令）
+      → 没有 skillMd 时扣减抓取配额并重新调用 fetchSkillDetail
+      → 内容不足 80 字：直接报错，不调用模型
+      → buildIntroMessages（正文截断 8000 字）+ generateIntro
+
+返回
+  → 结果只填入备注输入框，不写库；用户保存收藏后才持久化
+  → 模型回复以“信息不足”开头时按错误处理，不填入备注
+```
+
+| 约束 | 值 |
+| --- | --- |
+| 提供方与模型 | 固定 `https://api.deepseek.com/chat/completions`、`deepseek-chat` |
+| 请求参数 | `temperature: 0.3`、`max_tokens: 160`、非流式 |
+| 超时 | 30 秒；页面与保存页设置 `maxDuration = 60` |
+| 输入长度 | 网站 6000 字、Skill 8000 字，最少 80 个非空白字符 |
+| 输出清洗 | 去掉代码围栏、引号与“介绍：”前缀，压缩空白，截断 200 字 |
+| 错误映射 | 401 Key 无效、402 余额不足、429 上游限流、5xx 服务不可用；不把上游响应原文返回客户端 |
+| 密钥缺失 | 未配置 Key 或 `AI_KEY_SECRET` 时拒绝生成，提示到设置中配置 |
+
+防编造分两层：服务端在调用模型前检查正文长度，Prompt 要求“只依据给定内容、不得推测、信息不足时只回复：信息不足”，返回后再次识别该标记并转成错误。因此抓取失败或正文缺失不会产生“看起来合理”的备注。
+
 ## 6. 数据访问约定
 
 - 每个方法第一个参数是 `userId`，不接受由客户端直接决定的归属。
@@ -362,10 +424,12 @@ components/icons ← 任意层
 - 排序支持 `recent`、`oldest`、`title`、`updated` 与 `installs`（读取 `meta.installs`）；每种排序都以 `id` 作为稳定次序的次级键，避免翻页时条目跳动。
 - 关键词使用 `ilike` 匹配标题、摘要、备注、URL、站点名、标签以及 Skills 的 `meta.source` / `meta.skillId`。
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
+- `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；公开快照只包含显示名称、头像链接、Key 末 4 位与 Prompt，不包含密文。
 
 ## 7. 渲染与状态
 
-- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计与计数。
+- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。
+- `settings` 快照从页面经 `CollectionShell` / `CollectionView` / `SkillsView` 传到侧栏，侧栏左下角账号区展开二级菜单并打开设置模态框；保存资料后 `router.refresh()` 重新取数。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
 - 写操作通过 Server Action 完成，成功后调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态。
@@ -390,7 +454,7 @@ new Pool({
 
 | 环境 | 触发 | 变量 |
 | --- | --- | --- |
-| Production | 推送到 `master` | `DATABASE_URL`、`SIGNUP_INVITE_CODE` |
+| Production | 推送到 `master` | `DATABASE_URL`、`SIGNUP_INVITE_CODE`、`AI_KEY_SECRET` |
 | Preview | 其他分支或 PR | 同上，需单独配置并重新部署后生效 |
 | Local | `npm run dev` | `.env.local` |
 
@@ -415,7 +479,8 @@ npm run build    # 生产构建
 2. **已完成**：注册与登录限流、失败延迟、抓取配额。
 3. **已完成**：bookmarklet 一键保存、编辑态元信息重新读取。
 4. **已完成**：标签管理。
-5. **P2 体验**：仪表盘、密码自助重置。
+5. **已完成**：AI 生成备注与个人设置（DeepSeek、用户自带 Key）。
+6. **P2 体验**：仪表盘、密码自助重置。
 
 ## 12. 决策记录
 
@@ -428,3 +493,5 @@ npm run build    # 生产构建
 | 删除文件夹保留收藏 | 避免误删用户资料 | 与参考项目语义不同，需在 UI 明确说明 |
 | 统一 `bookmarks` 表 + `kind` | 网站、Skills 与未来模型共用文件夹、标签、归档与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
 | Skills 快照存 `meta` JSONB | 上游字段可能变化，JSONB 无需频繁迁移 | 读取时需要 schema 校验，无法用 SQL 直接检索内部字段 |
+| 用户 API Key 加密存库 | 浏览器不接触明文，泄库时不能直接使用 | 需要稳定配置 `AI_KEY_SECRET`，更换密钥会使旧 Key 无法解密 |
+| AI 生成同步返回、不落库 | 输出短，避免后台任务与状态表 | 占用函数时长，失败需要用户重试；生成结果必须由用户保存 |

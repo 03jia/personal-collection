@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Confirm } from "@/components/confirm";
 import type { CollectionKind } from "@/lib/kinds";
+import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
@@ -29,6 +30,7 @@ import { usePagedBookmarks } from "./use-paged-bookmarks";
 type Props = {
   kind: CollectionKind;
   email: string;
+  settings: PublicSettings;
   initialItems: Bookmark[];
   initialTotal: number;
   folders: Folder[];
@@ -54,6 +56,7 @@ export function CollectionView(props: Props) {
   const {
     kind,
     email,
+    settings,
     initialItems,
     initialTotal,
     folders,
@@ -263,6 +266,7 @@ export function CollectionView(props: Props) {
       sidebar={{
         kind,
         email,
+        settings,
         folders,
         tags,
         folder,

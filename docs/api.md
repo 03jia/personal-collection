@@ -1,6 +1,6 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.4
+- 版本：v1.5
 - 日期：2026-11-12
 - 状态：与当前 Server Actions 实现一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
@@ -12,6 +12,7 @@
 - `src/features/auth/actions.ts`
 - `src/features/sites/actions.ts`
 - `src/features/skills/actions.ts`
+- `src/features/settings/actions.ts`
 
 调用方式由 React 客户端直接导入函数，或在 `<form action={...}>` 中使用。Action 在服务端执行，浏览器不直接接触数据库。
 
@@ -33,6 +34,12 @@ type ActionResult<T = undefined> =
 
 ```json
 { "ok": false, "message": "这个链接已经收藏过了", "id": "0b3f..." }
+```
+
+设置与 AI 生成 Action 使用带 `value` 的返回结构，成功时没有附加字段就省略 `value`：
+
+```ts
+type Result<T = null> = { ok: true; value?: T } | { ok: false; message: string };
 ```
 
 认证表单使用独立的返回结构：
@@ -804,7 +811,154 @@ getSkillSaveStateAction(
 - `source` 与 `skillId` 先经过格式校验；非法时按未保存处理。
 - 只按当前用户与 `externalId = source/skillId` 查询，不读取其他账号数据。
 
-## 5. 页面路由
+## 5. 设置与 AI 生成接口
+
+设置与 AI 生成 Action 均位于 `src/features/settings/actions.ts`，全部要求登录。对 DeepSeek 的外部请求固定指向 `https://api.deepseek.com/chat/completions`，模型固定 `deepseek-chat`。
+
+AI 生成共用每用户 30 次 / 小时的配额（`ai-user`），超限返回“请求过于频繁，请 N 分钟后再试”；网站抓取与缺失快照时的 Skill 详情抓取另扣每用户 600 次 / 小时的抓取配额。
+
+### 5.1 `updateProfileAction`
+
+保存显示名称与头像链接。
+
+```ts
+updateProfileAction(input: unknown): Promise<Result>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `displayName` | 最多 40 字符；trim 后空字符串存为 `null` |
+| `avatarUrl` | 最多 500 字符；非空时必须是 `http` / `https` URL；空字符串存为 `null` |
+
+- 只写当前用户的 `user_settings`，使用 upsert。
+- 成功后重新校验 `/sites` 与 `/skills`，侧栏在 `router.refresh()` 后显示新资料。
+- 错误：`填写内容不完整`、`头像链接需为 http/https 地址`。
+
+### 5.2 `saveAiKeyAction`
+
+加密保存 DeepSeek API Key，返回末 4 位提示。
+
+```ts
+saveAiKeyAction(input: unknown): Promise<Result<string>>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `apiKey` | trim 后 20–200 字符 |
+
+- 使用 `AI_KEY_SECRET` 做 AES-256-GCM 加密，数据库只存密文与末 4 位。
+- 明文 Key 不返回客户端，也不写入日志。
+- 未配置 `AI_KEY_SECRET` 返回 `服务器未配置 AI 加密密钥`；格式不是 32 字节 base64 时返回 `服务器 AI 加密密钥格式不正确`。
+- 密文损坏或 `AI_KEY_SECRET` 已更换导致无法解密时返回 `API Key 配置无效，请重新保存`。
+- 错误：`API Key 格式不正确`。
+
+### 5.3 `clearAiKeyAction`
+
+清除当前用户的 API Key 密文与末 4 位提示。
+
+```ts
+clearAiKeyAction(): Promise<Result>
+```
+
+- 不影响显示名称、头像与自定义 Prompt。
+
+### 5.4 `updateAiPromptAction`
+
+保存自定义 Prompt。
+
+```ts
+updateAiPromptAction(input: unknown): Promise<Result>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `prompt` | 最多 2000 字符；trim 后空字符串存为 `null`，表示使用默认 Prompt |
+
+- 错误：`Prompt 最多 2000 个字符`。
+
+### 5.5 `testAiKeyAction`
+
+用已保存的 Key 调用一次最小 DeepSeek 请求，验证 Key 是否可用。
+
+```ts
+testAiKeyAction(): Promise<Result>
+```
+
+- 不消耗 `ai-user` 配额。
+- 未保存 Key 时返回 `请先保存 DeepSeek API Key`。
+- 上游 401 返回 `API Key 无效，请在设置中更新`；402 返回 `DeepSeek 账户余额不足`。
+
+### 5.6 `generateSiteIntroAction`
+
+抓取网页正文并生成一句功能提炼，返回值只用于填入备注。
+
+```ts
+generateSiteIntroAction(rawUrl: string): Promise<Result<string>>
+```
+
+规则：
+
+- `rawUrl` 先经过 `normalizeUrl`，非法时返回 `链接格式不正确`。
+- 依次检查 Key、`ai-user` 配额与 `fetch-user` 配额，任一不满足直接返回错误，不发起抓取。
+- 抓取复用 `fetchSiteContent`：SSRF 校验、8 秒超时、2MB 上限，去掉脚本、样式、导航等节点，取 `main` → `article` → `body` 正文。
+- `description` 与正文合计少于 80 个非空白字符时返回 `页面内容不足，无法生成，请手动填写`，**不调用模型**。
+- 正文截断 6000 字后调用 DeepSeek；模型回复以“信息不足”开头时返回 `页面信息不足，无法可靠生成，请手动填写`。
+- 成功返回清洗后的单句文本，不写数据库。
+
+错误：
+
+| 条件 | `message` |
+| --- | --- |
+| 未配置 Key | `请先在设置中配置 DeepSeek API Key` |
+| AI 或抓取配额超限 | `请求过于频繁，请 N 分钟后再试` / `请求过于频繁，请稍后再试` |
+| 抓取失败 | `无法读取页面内容：<原因>` |
+| 正文不足 | `页面内容不足，无法生成，请手动填写` |
+| 模型判定信息不足 | `页面信息不足，无法可靠生成，请手动填写` |
+| DeepSeek 超时、401、402、429、5xx | 见 §5.9 |
+
+### 5.7 `generateSkillIntroAction`
+
+读取已保存的 Skill 快照或重新抓取详情，生成一句功能提炼。
+
+```ts
+generateSkillIntroAction(input: unknown): Promise<Result<string>>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `source` | 必须匹配 `owner/repo` |
+| `skillId` | 仅允许字母、数字、点、下划线与连字符 |
+
+规则：
+
+- 先按 `(userId, kind = "skill", externalId = source/skillId)` 读取已保存条目及其 `meta`。
+- 有 `skillMd` 时使用快照中的简介、安装命令与 `SKILL.md`，不发起抓取。
+- 没有 `skillMd` 时扣减抓取配额并调用 `fetchSkillDetail`，失败返回 `无法读取 Skill 内容：<原因>`。
+- 内容合计少于 80 个非空白字符时返回 `Skill 信息不足，无法生成，请手动填写`，**不调用模型**。
+- 正文截断 8000 字；模型回复“信息不足”时返回 `Skill 信息不足，无法可靠生成，请手动填写`。
+- 成功返回清洗后的单句文本，不写数据库。
+
+### 5.8 生成结果清洗
+
+- 去掉代码围栏、成对引号与“介绍 / 简介 / 摘要 / 总结：”前缀，压缩空白，截断 200 字。
+- 结果为空时返回 `AI 没有返回有效内容，请稍后重试`。
+- 组件端把结果填入`备注`输入框；备注已有内容时先确认覆盖，用户点击保存后才持久化。
+
+### 5.9 DeepSeek 错误映射
+
+| 上游状态 / 情况 | `message` |
+| --- | --- |
+| 请求超时（30 秒） | `DeepSeek 请求超时，请稍后重试` |
+| 网络不可达 | `无法连接 DeepSeek，请稍后重试` |
+| 401 | `API Key 无效，请在设置中更新` |
+| 402 | `DeepSeek 账户余额不足` |
+| 429 | `DeepSeek 请求过于频繁，请稍后再试` |
+| 5xx | `DeepSeek 服务暂时不可用` |
+| 其他非 2xx / 返回体无法解析 | `AI 生成失败，请稍后重试` / `AI 返回格式异常，请稍后重试` |
+
+上游响应原文、密钥与请求体都不返回客户端。
+
+## 6. 页面路由
 
 页面路由如下；当前没有其他 Route Handler。
 
@@ -818,11 +972,11 @@ getSkillSaveStateAction(
 
 `/sites` 与 `/skills` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
 
-## 6. 后续接口规划
+## 7. 后续接口规划
 
 按优先级排列，实际实现前需先更新本文档与 PRD：
 
-已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理。
+已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理、AI 生成备注与个人设置。
 
 | 优先级 | 能力 | 说明 |
 | --- | --- | --- |

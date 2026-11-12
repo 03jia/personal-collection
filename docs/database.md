@@ -1,8 +1,8 @@
 # 个人收藏夹 · 数据库设计
 
-- 版本：v1.3
+- 版本：v1.4
 - 日期：2026-11-12
-- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` + `drizzle/0001_collection_kinds.sql` + `drizzle/0002_volatile_manta.sql` 一致
+- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` + `drizzle/0001_collection_kinds.sql` + `drizzle/0002_volatile_manta.sql` + `drizzle/0003_cold_wendigo.sql` 一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
 
 ## 1. 数据库与访问方式
@@ -15,6 +15,7 @@
 
 ```text
 users 1 ─── n sessions
+users 1 ─── 1 user_settings（个人资料与加密后的 AI 配置）
 users 1 ─── n folders ─── n folders（自引用 parent_id）
 users 1 ─── n bookmarks（kind = site / skill）
 folders 1 ─── n bookmarks（folder_id 可为 NULL）
@@ -170,7 +171,7 @@ create index bookmarks_user_kind_folder_idx
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `bucket` | text | 限流维度，如 `login-ip`、`login-email`、`register-ip`、`fetch-user` |
+| `bucket` | text | 限流维度，如 `login-ip`、`login-email`、`register-ip`、`fetch-user`、`ai-user` |
 | `key` | text | 维度取值：IP、规范化邮箱或用户 id |
 | `count` | integer | 当前窗口内已消耗次数，默认 0 |
 | `window_start` | timestamptz | 当前窗口开始时间，默认 `now()` |
@@ -187,6 +188,29 @@ create index rate_limits_window_idx on rate_limits (window_start);
 ```
 
 写入使用 `insert ... on conflict (bucket, key) do update`：窗口过期时把计数重置为本次消耗，否则累加。应用每小时清理一次超过 24 小时的记录。
+
+### 2.6 `user_settings`
+
+每个用户至多一行，保存个人资料与 AI 配置。没有行时按空设置处理，首次保存时插入。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `user_id` | `uuid` | PK，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `display_name` | `text` | 可空 | 应用层限制 40 个字符 |
+| `avatar_url` | `text` | 可空 | 头像图片 URL，应用层要求 http/https |
+| `ai_key_encrypted` | `text` | 可空 | DeepSeek API Key 的 AES-256-GCM 密文，格式 `v1:<iv>:<tag>:<ciphertext>` |
+| `ai_key_hint` | `text` | 可空 | Key 末 4 位，仅用于界面展示 |
+| `ai_prompt` | `text` | 可空 | 自定义 Prompt，应用层限制 2000 个字符；为空时使用默认 Prompt |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+| `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
+
+行为：
+
+- 主键即 `user_id`，不存在按用户查询到多行的可能；所有读写由应用层带当前 `userId`。
+- 保存资料、Key、Prompt 都使用 `insert ... on conflict (user_id) do update`，不会覆盖未提交的其它字段。
+- 清除 Key 只把 `ai_key_encrypted` 与 `ai_key_hint` 置空，不影响资料与 Prompt。
+- 密文使用环境变量 `AI_KEY_SECRET` 解密；该变量缺失或更换后，旧密文无法解密，用户需重新保存 Key。
+- 查询公开设置时不读取 `ai_key_encrypted`；明文 Key 不落库、不返回客户端。
 
 ## 3. 密码哈希格式
 
@@ -290,15 +314,16 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 
 迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
 
-当前有三个迁移，必须按顺序执行：
+当前有四个迁移，必须按顺序执行：
 
 | 文件 | 内容 |
 | --- | --- |
 | `drizzle/0000_loud_shotgun.sql` | 创建 `users`、`sessions`、`folders`、`bookmarks` 及索引 |
 | `drizzle/0001_collection_kinds.sql` | 为 `bookmarks` 增加 `kind`、`external_id`、`meta`，为 `folders` 增加 `kind`，并重建分类相关索引 |
 | `drizzle/0002_volatile_manta.sql` | 创建 `rate_limits` 表与 `window_start` 索引 |
+| `drizzle/0003_cold_wendigo.sql` | 创建 `user_settings` 表及指向 `users` 的级联外键 |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存 AI 配置会失败。执行前先确认目标数据库，再按文件名顺序运行。
 
 ## 6. 维护脚本
 
@@ -330,6 +355,7 @@ create unique index folders_user_root_name_unique
 
 - 不启用 RLS 意味着数据库连接串一旦泄露，攻击者可读取所有账号数据。连接串只放在服务端环境变量中。
 - 所有新增查询必须包含 `where user_id = $currentUser`；更新与删除必须同时匹配 `id` 与 `user_id`。
-- 不把 `password_hash`、`token_hash` 或连接串写入日志。
+- 不把 `password_hash`、`token_hash`、`ai_key_encrypted` 或连接串写入日志。
+- `ai_key_encrypted` 只是密文；没有 `AI_KEY_SECRET` 无法还原。备份数据库时不要把该密钥与备份放在同一位置。
 - 备份建议使用 Supabase 控制台的数据库备份能力，或在维护窗口用 `pg_dump` 导出；备份文件不得提交到仓库。
 - 恢复备份前先停止写入，确认目标数据库与环境变量指向正确。

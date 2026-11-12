@@ -20,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Sparkles,
   Trash2,
   Upload,
@@ -53,6 +54,7 @@ export const MenuIcon = createIcon(Menu, 14);
 export const PanelLeftCloseIcon = createIcon(PanelLeftClose, 14);
 export const PanelLeftOpenIcon = createIcon(PanelLeftOpen, 14);
 export const LogoutIcon = createIcon(LogOut, 14);
+export const SettingsIcon = createIcon(Settings, 14);
 export const EyeIcon = createIcon(Eye, 14);
 export const EyeOffIcon = createIcon(EyeOff, 14);
 export const GlobeIcon = createIcon(Globe, 14);

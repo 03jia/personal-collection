@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
+import { Confirm } from "@/components/confirm";
 import { formatCount } from "@/lib/format";
 import type { Folder } from "@/server/db/bookmarks";
+import { generateSkillIntroAction } from "@/features/settings/actions";
 import { saveSkillAction } from "../actions";
 import { FolderPicker } from "@/features/sites/components/folder-picker";
 
@@ -40,14 +42,16 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   const [tagDraft, setTagDraft] = useState("");
   const [note, setNote] = useState(existing?.note ?? "");
   const [saving, setSaving] = useState(false);
+  const [generatingNote, setGeneratingNote] = useState(false);
+  const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !aiConfirmOpen) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, aiConfirmOpen]);
 
   function addTag(raw: string) {
     const value = raw.trim().slice(0, 20);
@@ -60,6 +64,26 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
     if (!detail.installCommand) return toast.error("这个技能没有提供安装命令");
     await navigator.clipboard.writeText(detail.installCommand);
     toast.success("安装命令已复制");
+  }
+
+  async function runAiNote() {
+    setGeneratingNote(true);
+    const result = await generateSkillIntroAction({
+      source: detail.source,
+      skillId: detail.skillId,
+    });
+    setGeneratingNote(false);
+    if (!result.ok) return toast.error(result.message);
+    setNote(result.value ?? "");
+    toast.success("备注已生成，可继续修改");
+  }
+
+  function handleAiNote() {
+    if (note.trim()) {
+      setAiConfirmOpen(true);
+      return;
+    }
+    void runAiNote();
   }
 
   async function handleSave() {
@@ -267,6 +291,14 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
             />
             <button
               type="button"
+              onClick={handleAiNote}
+              disabled={generatingNote}
+              className="btn btn-secondary shrink-0 disabled:opacity-45"
+            >
+              {generatingNote ? "生成中…" : "AI 生成"}
+            </button>
+            <button
+              type="button"
               onClick={handleSave}
               disabled={saving}
               className="btn btn-primary shrink-0 disabled:opacity-50"
@@ -276,6 +308,20 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
           </div>
         </div>
       </div>
+
+      {aiConfirmOpen && (
+        <Confirm
+          title="覆盖当前备注"
+          message="AI 生成会替换备注中已有的内容。"
+          confirmLabel="覆盖"
+          danger={false}
+          onCancel={() => setAiConfirmOpen(false)}
+          onConfirm={() => {
+            setAiConfirmOpen(false);
+            void runAiNote();
+          }}
+        />
+      )}
     </div>
   );
 }

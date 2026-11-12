@@ -54,6 +54,8 @@ src/app/                    路由、根布局、登录页、/sites 与 /skills
 src/features/auth/          注册、登录、退出、页面鉴权
 src/features/sites/         网站收藏/文件夹 Server Actions、抓取、交互组件
 src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
+src/features/settings/      个人资料、AI 设置与生成备注的 Server Actions 与组件
+src/server/ai/              DeepSeek 调用、Prompt 构建、API Key 加解密
 src/server/auth/            scrypt 密码哈希、Session 读取与创建
 src/server/db/              Drizzle schema、连接池、数据访问
 src/lib/                    分类定义、URL 归一化、私有地址判断、格式化与通用工具
@@ -84,10 +86,13 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 所有外部抓取入口（`previewSiteAction`、Skills 搜索与详情、书签导入元数据）都必须先鉴权并消耗每用户抓取配额（600 次 / 小时）；新增抓取入口时须复用同一配额。
 - Skills 抓取只允许固定的 skills.sh 与 raw.githubusercontent.com 地址，不接受客户端传入任意 URL；`source` 与 `skillId` 必须先通过格式校验。
 - Skills 外部请求必须保留超时、缓存上限与失败降级：详情失败返回 `partial`，刷新失败保留旧快照。
+- 用户 DeepSeek API Key 必须用 `AI_KEY_SECRET` 做 AES-256-GCM 加密后存库；客户端只能拿到末 4 位，明文 Key 不返回、不记录日志、不写入 `bookmarks` 或其它字段。
+- AI 生成只允许调用固定的 `https://api.deepseek.com/chat/completions` 与 `deepseek-chat`，不接受客户端传入提供方、模型或地址。
+- 所有 AI 生成入口都必须先 `requireUser()`、扣减 `ai-user` 配额（30 次 / 小时），涉及抓取时再扣 `fetch-user` 配额；内容不足或抓取失败时直接报错，不调用模型、不把「信息不足」写入备注。
 
 ## 6. 数据与认证约束
 
-- 表：`users`、`sessions`、`folders`、`bookmarks`、`rate_limits`。
+- 表：`users`、`sessions`、`user_settings`、`folders`、`bookmarks`、`rate_limits`。
 - `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill`；新增分类时先扩展 `src/lib/kinds.ts`。
 - 密码使用 scrypt 加盐哈希，格式 `scrypt$16384$salt$hash`；校验使用 `timingSafeEqual`。
 - Session token 为 32 字节随机值，数据库只保存 SHA-256；Cookie 名 `collection_session`，30 天，`httpOnly`、`SameSite=Lax`、生产环境 `secure`。
@@ -96,6 +101,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹由 `createFolder` / `renameFolder` 的应用层检查保证同名不重复。数据库唯一索引仍不覆盖 `parent_id IS NULL`，不要把应用层检查说成数据库约束。
 - 删除文件夹会删除整棵子树，树内收藏 `folder_id` 置空，不删除收藏。
 - 修改 schema 后运行 `npm run db:generate` 生成迁移；迁移需人工审阅，不自动对生产库执行。
+- `user_settings` 以 `user_id` 为主键，所有读写只针对当前用户；公开快照不包含 `ai_key_encrypted`。`AI_KEY_SECRET` 缺失或更换后旧密文不可解密，需要用户重新保存 Key。
 
 ## 7. UI 与交互
 
@@ -131,6 +137,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 | 路由、数据库 schema、Next 配置、部署相关 | `npm run check` + `npm run build` |
 | 认证、Session、数据隔离 | 上述检查 + 手工验证注册、登录、退出、跨账号不可见 |
 | URL 归一化、抓取、SSRF | 上述检查 + 手工验证合法 URL、非法协议、私有地址、重定向 |
+| AI 生成、API Key 加密、DeepSeek 调用 | `npm run check` + `npm test` + 手工验证设置保存、测试连接、抓取失败与内容不足不写备注 |
 | 迁移 | 在非生产库执行并检查表、约束与索引 |
 
 手工验证步骤写入最终汇报；无法执行的验证要说明原因和未覆盖部分。
