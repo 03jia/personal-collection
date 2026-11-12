@@ -1,8 +1,8 @@
 # 个人收藏夹 · 数据库设计
 
-- 版本：v1.2
-- 日期：2026-11-11
-- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` + `drizzle/0001_collection_kinds.sql` 一致
+- 版本：v1.3
+- 日期：2026-11-12
+- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` + `drizzle/0001_collection_kinds.sql` + `drizzle/0002_volatile_manta.sql` 一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
 
 ## 1. 数据库与访问方式
@@ -18,6 +18,8 @@ users 1 ─── n sessions
 users 1 ─── n folders ─── n folders（自引用 parent_id）
 users 1 ─── n bookmarks（kind = site / skill）
 folders 1 ─── n bookmarks（folder_id 可为 NULL）
+
+rate_limits（与业务表无外键，按 bucket + key 计数）
 ```
 
 `bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site` 或 `skill`；应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
@@ -162,6 +164,30 @@ create index bookmarks_user_kind_folder_idx
 | `snapshotAt` | string | 快照时间（ISO） |
 | `partial` | boolean? | 详情页抓取失败时为 `true` |
 
+### 2.5 `rate_limits`
+
+固定窗口限流计数，与业务表没有外键关系。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `bucket` | text | 限流维度，如 `login-ip`、`login-email`、`register-ip`、`fetch-user` |
+| `key` | text | 维度取值：IP、规范化邮箱或用户 id |
+| `count` | integer | 当前窗口内已消耗次数，默认 0 |
+| `window_start` | timestamptz | 当前窗口开始时间，默认 `now()` |
+
+```sql
+create table rate_limits (
+  bucket text not null,
+  key text not null,
+  count integer default 0 not null,
+  window_start timestamptz default now() not null,
+  constraint rate_limits_bucket_key_pk primary key (bucket, key)
+);
+create index rate_limits_window_idx on rate_limits (window_start);
+```
+
+写入使用 `insert ... on conflict (bucket, key) do update`：窗口过期时把计数重置为本次消耗，否则累加。应用每小时清理一次超过 24 小时的记录。
+
 ## 3. 密码哈希格式
 
 密码不明文存储，也不可逆。格式为：
@@ -249,14 +275,15 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 
 迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
 
-当前有两个迁移，必须按顺序执行：
+当前有三个迁移，必须按顺序执行：
 
 | 文件 | 内容 |
 | --- | --- |
 | `drizzle/0000_loud_shotgun.sql` | 创建 `users`、`sessions`、`folders`、`bookmarks` 及索引 |
 | `drizzle/0001_collection_kinds.sql` | 为 `bookmarks` 增加 `kind`、`external_id`、`meta`，为 `folders` 增加 `kind`，并重建分类相关索引 |
+| `drizzle/0002_volatile_manta.sql` | 创建 `rate_limits` 表与 `window_start` 索引 |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败。执行前先确认目标数据库，再按文件名顺序运行。
 
 ## 6. 维护脚本
 

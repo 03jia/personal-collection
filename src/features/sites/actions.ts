@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
+import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
 import {
   createBookmark,
   createFolder,
@@ -68,7 +69,10 @@ async function guard<T>(run: () => Promise<T>): Promise<T | { ok: false; message
 
 export async function previewSiteAction(rawUrl: string) {
   return guard(async () => {
-    await requireUser();
+    const user = await requireUser();
+    if (!(await consumeFetchQuota(user.id))) {
+      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
+    }
     try {
       const preview = await fetchSitePreview(rawUrl);
       return { ok: true as const, preview };
@@ -318,7 +322,7 @@ export async function fetchImportMetaAction(
   rawEntries: { url: string; title: string }[],
 ): Promise<ActionResult<{ results: ImportMetaResult[] }>> {
   return guard(async () => {
-    await requireUser();
+    const user = await requireUser();
     const parsed = z
       .array(z.object({ url: z.string().min(1), title: z.string().max(200).default("") }))
       .min(1)
@@ -327,6 +331,9 @@ export async function fetchImportMetaAction(
     if (!parsed.success) return { ok: false as const, message: "链接列表不正确" };
 
     const entries = parsed.data;
+    if (!(await consumeFetchQuota(user.id, entries.length))) {
+      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
+    }
     const results: ImportMetaResult[] = new Array(entries.length);
     const deadline = Date.now() + META_DEADLINE_MS;
     let cursor = 0;

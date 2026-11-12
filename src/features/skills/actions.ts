@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
+import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
 import {
   createBookmark,
   findBookmarkByExternalId,
@@ -90,9 +91,12 @@ export async function searchSkillsAction(
   query: string,
 ): Promise<{ ok: true; results: SkillSearchResult[] } | Failure> {
   return guard(async () => {
-    await requireUser();
+    const user = await requireUser();
     const parsed = z.string().trim().min(2).max(80).safeParse(query);
     if (!parsed.success) return { ok: false as const, message: "请输入至少 2 个字符" };
+    if (!(await consumeFetchQuota(user.id))) {
+      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
+    }
 
     try {
       return { ok: true as const, results: await searchSkills(parsed.data) };
@@ -111,9 +115,12 @@ export async function loadSkillDetailAction(
   options?: { force?: boolean },
 ): Promise<{ ok: true; detail: SkillDetail } | Failure> {
   return guard(async () => {
-    await requireUser();
+    const user = await requireUser();
     if (!isSafeSource(source) || !isSafeSkillId(skillId)) {
       return { ok: false as const, message: "技能标识不合法" };
+    }
+    if (!(await consumeFetchQuota(user.id))) {
+      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
     }
     try {
       return { ok: true as const, detail: await fetchSkillDetail(source, skillId, options) };
@@ -192,6 +199,9 @@ export async function refreshSkillAction(id: string): Promise<{ ok: true } | Fai
     if (!item || item.kind !== "skill") {
       return { ok: false as const, message: "条目不存在" };
     }
+    if (!(await consumeFetchQuota(user.id))) {
+      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
+    }
 
     const meta = skillMetaSchema.safeParse(item.meta);
     if (!meta.success) return { ok: false as const, message: "该条目缺少技能信息" };
@@ -265,6 +275,9 @@ export async function refreshSkillsAction(
     if (!parsed.success) return { ok: false as const, message: "请选择要刷新的条目" };
 
     const unique = [...new Set(parsed.data)];
+    if (!(await consumeFetchQuota(user.id, unique.length))) {
+      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
+    }
     let updated = 0;
     let failed = 0;
 

@@ -98,6 +98,7 @@ registerAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | 两次密码不一致 | `两次输入的密码不一致` |
 | 邀请码错误 | `邀请码不正确` |
 | 邮箱已存在 | `该邮箱已注册` |
+| 同一 IP 超过 10 次 / 小时 | `尝试过于频繁，请 N 分钟后再试` |
 
 说明：
 
@@ -130,8 +131,10 @@ loginAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | --- | --- |
 | 邮箱或密码为空、格式错误 | `请输入邮箱和密码` |
 | 用户不存在或密码错误 | `邮箱或密码不正确` |
+| 同一 IP 超过 30 次 / 10 分钟 | `尝试过于频繁，请 N 分钟后再试` |
+| 同一邮箱超过 10 次 / 10 分钟 | `尝试过于频繁，请 N 分钟后再试` |
 
-用户不存在与密码错误使用同一提示，避免枚举账号。
+用户不存在与密码错误使用同一提示，避免枚举账号。失败返回前额外等待 300ms；成功登录会清零该邮箱的失败计数，IP 计数保留。
 
 ### 2.3 `logoutAction`
 
@@ -181,7 +184,7 @@ type SitePreview = {
 };
 ```
 
-**鉴权：要求登录。** 未登录调用返回 `{ ok: false, message: "登录状态已失效，请重新登录" }`。当前没有按用户/IP 限流，新增抓取入口时必须复用鉴权。
+**鉴权：要求登录。** 未登录调用返回 `{ ok: false, message: "登录状态已失效，请重新登录" }`。每次调用扣减 1 次用户抓取配额（600 次 / 小时），超限返回 `{ ok: false, message: "请求过于频繁，请稍后再试" }`。新增抓取入口必须复用鉴权与配额检查。
 
 抓取规则：
 
@@ -503,6 +506,7 @@ type ImportMetaResult = {
 - 每批最多 25 条；服务端并发 4；整批共享 8 秒截止时间。客户端以 2 批并发调用，整体最多 60 秒，超出后剩余条目按失败返回。
 - 单条失败返回 `failed: true` 与传入的标题，不抛出整批错误。
 - 鉴权、SSRF 与响应体限制与 `previewSiteAction` 一致。
+- 按本批条目数扣减用户抓取配额；超限时整批返回 `{ ok: false, message: "请求过于频繁，请稍后再试" }`，不发起网络请求。
 - 返回值只包含图片 URL，不包含图片二进制。
 
 ### 3.13 `listLocalBookmarkSourcesAction`
@@ -534,6 +538,8 @@ readLocalBookmarksAction(id: string): Promise<ActionResult<{ name: string; text:
 ## 4. Skills 接口
 
 Skills 相关 Action 均位于 `src/features/skills/actions.ts`，全部要求登录。外部请求固定指向 skills.sh 与 raw.githubusercontent.com，不接受客户端传入任意抓取地址。
+
+搜索、详情与刷新都扣减与其他抓取入口共用的用户配额（600 次 / 小时，批量刷新按条目数计费）；超限返回 `请求过于频繁，请稍后再试`，不发起外部请求。
 
 ### 4.1 `searchSkillsAction`
 
@@ -710,12 +716,10 @@ refreshSkillsAction(
 
 按优先级排列，实际实现前需先更新本文档与 PRD：
 
+已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新。
+
 | 优先级 | 能力 | 说明 |
 | --- | --- | --- |
-| P1 | 注册/登录限流 | 在 Action 入口按 IP、邮箱或用户维度限流 |
-| P1 | 抓取频率限制 | 为 `previewSiteAction`、Skills 搜索与刷新增加按用户/IP 的限流 |
-| P1 | Bookmarklet 保存 | 提供预填链接的落点页 |
-| P1 | 元信息刷新 | 对已有收藏重新抓取标题、摘要、封面与图标 |
 | P1 | 服务端分页与检索 | 列表接口接受 `page`、`pageSize`、`q`、`tag`、`folderId` |
 | P2 | 数据导出 | 导出浏览器书签 HTML 或 JSON |
 | P2 | 密码自助重置 | 邮件一次性链接 |

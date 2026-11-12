@@ -161,8 +161,25 @@ components/icons ← 任意层
 - 页面：`requirePageUser(nextPath?)`，未登录 `redirect("/login")`；传入 `nextPath` 时跳转 `/login?next=...`，登录或注册成功后回到该路径。`next` 由 `safeNextPath` 校验，只允许站内路径。
 - 登录页读取并校验 `next` 后传给 `AuthForm`；登录与注册 Action 使用同一校验函数，拒绝 `//`、反斜杠与控制字符，避免开放重定向。
 - 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `guard()` 转成 `{ ok: false, message }`。
-- 外部抓取 Action（`previewSiteAction`、Skills 搜索与详情）同样先调用 `requireUser()`；当前尚未限流，新增抓取入口必须复用鉴权。
+- 外部抓取 Action（`previewSiteAction`、Skills 搜索与详情）同样先调用 `requireUser()`，再按用户扣减抓取配额；新增抓取入口必须复用鉴权与配额检查。
 - 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。
+
+### 4.5 限流与抓取配额
+
+限流使用 Postgres 固定窗口计数表 `rate_limits`，键为 `(bucket, key)`，每次请求原子地插入或累加；Vercel 多实例共享同一份计数，不依赖单机内存。
+
+| 桶 | 维度 | 限制 | 说明 |
+| --- | --- | --- | --- |
+| `login-ip` | 客户端 IP（`x-forwarded-for` 首项） | 30 次 / 10 分钟 | 覆盖同一个出口 IP 的暴力尝试 |
+| `login-email` | 规范化邮箱 | 10 次 / 10 分钟 | 成功登录后清零，避免误伤正常用户 |
+| `register-ip` | 客户端 IP | 10 次 / 小时 | 限制邀请码与邮箱枚举 |
+| `fetch-user` | 用户 id | 600 次 / 小时 | 所有外部抓取共用；导入元数据按条目数计费 |
+
+- 登录失败额外等待 300ms 再返回，降低脚本尝试速度；成功与失败提示一致，不泄露账号是否存在。
+- 超过限制时返回“尝试过于频繁，请 N 分钟后再试”，不暴露内部计数。
+- 计数窗口按 `window_start` 固定长度滚动；每小时清理一次超过 24 小时的记录。
+- 客户端 IP 来自反向代理头，属于尽力而为：伪造 `x-forwarded-for` 只能绕过 IP 维度，邮箱与用户维度仍然生效。
+- 抓取配额不区分入口，`previewSiteAction`、`fetchImportMetaAction`、Skills 搜索、详情与刷新都会扣减；超限返回“请求过于频繁，请稍后再试”。
 
 ## 5. 关键流程
 
@@ -318,7 +335,7 @@ components/icons ← 任意层
 
 元数据抓取是可选项，默认开启。`fetchImportMetaAction` 每批最多 25 条、服务端并发 4，并为整批设置 8 秒总截止时间；`fetchSitePreview` 每次请求的超时取 `min(8s, 剩余时间)`，超时后整批剩余条目按失败处理。客户端同时运行 2 个批次，并为整个抓取阶段设置 60 秒总时限，超出后不再发起新批次，剩余条目按失败处理。这样把单次 Server Action 的耗时限制在 Vercel 函数时长边界内，同时把网络等待重叠起来。
 
-批量抓取复用 `previewSiteAction` 的 SSRF 校验：只允许 `http/https`、逐跳校验重定向、拒绝私有地址、限制响应体大小。抓取完成后不直接写库，而是进入确认页；用户可只重试失败 URL，重试后仍失败时提示按标题与 URL 导入并稍后手动补全。当前仍没有按用户/IP 限流，新增批量抓取入口时必须评估配额与滥用风险。
+批量抓取复用 `previewSiteAction` 的 SSRF 校验：只允许 `http/https`、逐跳校验重定向、拒绝私有地址、限制响应体大小。抓取完成后不直接写库，而是进入确认页；用户可只重试失败 URL，重试后仍失败时提示按标题与 URL 导入并稍后手动补全。每次调用按条目数扣减用户抓取配额，超限时整批返回失败，不发起网络请求。
 
 抓取到的 `faviconUrl` 与 `coverUrl` 只保存 URL 字符串，不下载图片，也不写入 Supabase Storage；页面直接从原站加载图片。
 
@@ -382,8 +399,8 @@ npm run build    # 生产构建
 
 ## 11. 演进路径
 
-1. **P1 数据层**：服务端分页、检索与计数；修复根级文件夹同名问题。
-2. **P1 安全**：注册与登录限流、失败延迟。
+1. **P1 数据层**：服务端分页、检索与计数。
+2. **已完成**：注册与登录限流、失败延迟、抓取配额。
 3. **已完成**：bookmarklet 一键保存、编辑态元信息重新读取。
 4. **P2 新分类**：AI 模型收藏（`kind = "model"`），复用统一表与分类导航。
 5. **P2 体验**：仪表盘、标签管理、数据导出、密码自助重置。

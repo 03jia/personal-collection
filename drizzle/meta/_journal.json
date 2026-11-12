@@ -15,6 +15,13 @@
       "when": 1794398614697,
       "tag": "0001_collection_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794469668869,
+      "tag": "0002_volatile_manta",
+      "breakpoints": true
     }
   ]
 }

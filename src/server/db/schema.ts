@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -97,6 +98,20 @@ export const bookmarks = pgTable(
       table.createdAt,
     ),
     index("bookmarks_user_kind_folder_idx").on(table.userId, table.kind, table.folderId),
+  ],
+);
+
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    bucket: text("bucket").notNull(),
+    key: text("key").notNull(),
+    count: integer("count").notNull().default(0),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bucket, table.key] }),
+    index("rate_limits_window_idx").on(table.windowStart),
   ],
 );
 

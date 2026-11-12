@@ -1,8 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { redirectMock } = vi.hoisted(() => ({ redirectMock: vi.fn() }));
+const { redirectMock, rateLimitMock, verifyPasswordMock } = vi.hoisted(() => ({
+  redirectMock: vi.fn(),
+  rateLimitMock: vi.fn(),
+  verifyPasswordMock: vi.fn(() => true),
+}));
 
 vi.mock("next/navigation", () => ({ redirect: redirectMock }));
+vi.mock("@/server/auth/rate-limit", () => ({
+  clientIp: vi.fn(async () => "127.0.0.1"),
+  consumeRateLimit: rateLimitMock,
+  rateLimitMessage: (seconds: number) =>
+    `尝试过于频繁，请 ${Math.max(1, Math.ceil(seconds / 60))} 分钟后再试`,
+  resetRateLimit: vi.fn(async () => {}),
+  consumeFetchQuota: vi.fn(async () => true),
+  FETCH_QUOTA_MESSAGE: "请求过于频繁，请稍后再试",
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/db/client", () => ({
   getDb: () => ({
@@ -17,7 +30,7 @@ vi.mock("@/server/db/client", () => ({
 }));
 vi.mock("@/server/auth/password", () => ({
   hashPassword: vi.fn(),
-  verifyPassword: vi.fn(() => true),
+  verifyPassword: verifyPasswordMock,
 }));
 vi.mock("@/server/auth/session", () => ({
   createSession: vi.fn(async () => {}),
@@ -34,7 +47,25 @@ function form(fields: Record<string, string>) {
 }
 
 describe("loginAction", () => {
-  beforeEach(() => redirectMock.mockClear());
+  beforeEach(() => {
+    redirectMock.mockClear();
+    verifyPasswordMock.mockClear();
+    rateLimitMock.mockReset();
+    rateLimitMock.mockResolvedValue({ ok: true });
+  });
+
+  it("returns a rate limit error without checking credentials", async () => {
+    rateLimitMock.mockResolvedValueOnce({ ok: false, retryAfterSeconds: 120 });
+
+    const result = await loginAction(
+      { error: null },
+      form({ email: "user@example.com", password: "secret" }),
+    );
+
+    expect(result).toEqual({ error: "尝试过于频繁，请 2 分钟后再试" });
+    expect(verifyPasswordMock).not.toHaveBeenCalled();
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
 
   it("redirects to the validated next path after login", async () => {
     await loginAction(

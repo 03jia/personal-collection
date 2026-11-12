@@ -8,6 +8,12 @@ import { getDb } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { createSession, destroySession, getSessionUser } from "@/server/auth/session";
+import {
+  clientIp,
+  consumeRateLimit,
+  rateLimitMessage,
+  resetRateLimit,
+} from "@/server/auth/rate-limit";
 import { safeNextPath } from "./next-path";
 
 export type AuthState = { error: string | null };
@@ -27,9 +33,24 @@ const loginSchema = z.object({
   password: z.string().min(1).max(200),
 });
 
+const LOGIN_IP_LIMIT = 30;
+const LOGIN_EMAIL_LIMIT = 10;
+const LOGIN_WINDOW_SECONDS = 600;
+const REGISTER_IP_LIMIT = 10;
+const REGISTER_WINDOW_SECONDS = 3600;
+const LOGIN_FAILURE_DELAY_MS = 300;
+
 export async function registerAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const expectedInvite = process.env.SIGNUP_INVITE_CODE?.trim();
   if (!expectedInvite) return { error: "注册已关闭" };
+
+  const registerLimit = await consumeRateLimit({
+    bucket: "register-ip",
+    key: await clientIp(),
+    limit: REGISTER_IP_LIMIT,
+    windowSeconds: REGISTER_WINDOW_SECONDS,
+  });
+  if (!registerLimit.ok) return { error: rateLimitMessage(registerLimit.retryAfterSeconds) };
 
   const parsed = registerSchema.safeParse({
     email: formData.get("email"),
@@ -66,11 +87,27 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
 }
 
 export async function loginAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const ipLimit = await consumeRateLimit({
+    bucket: "login-ip",
+    key: await clientIp(),
+    limit: LOGIN_IP_LIMIT,
+    windowSeconds: LOGIN_WINDOW_SECONDS,
+  });
+  if (!ipLimit.ok) return { error: rateLimitMessage(ipLimit.retryAfterSeconds) };
+
   const parsed = loginSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
   });
   if (!parsed.success) return { error: "请输入邮箱和密码" };
+
+  const emailLimit = await consumeRateLimit({
+    bucket: "login-email",
+    key: parsed.data.email,
+    limit: LOGIN_EMAIL_LIMIT,
+    windowSeconds: LOGIN_WINDOW_SECONDS,
+  });
+  if (!emailLimit.ok) return { error: rateLimitMessage(emailLimit.retryAfterSeconds) };
 
   const rows = await getDb()
     .select({ id: users.id, passwordHash: users.passwordHash })
@@ -80,9 +117,11 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
 
   const user = rows[0];
   if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+    await new Promise((resolve) => setTimeout(resolve, LOGIN_FAILURE_DELAY_MS));
     return { error: "邮箱或密码不正确" };
   }
 
+  await resetRateLimit("login-email", parsed.data.email);
   await createSession(user.id);
   revalidatePath("/", "layout");
   redirect(safeNextPath(formData.get("next")) ?? "/");

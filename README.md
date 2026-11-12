@@ -9,6 +9,7 @@
 ## 功能
 
 - 邀请码注册、邮箱密码登录、退出登录
+- 注册与登录按 IP / 邮箱限流，外部抓取按用户配额限流
 - 粘贴链接自动抓取标题、摘要、站点名、图标与封面
 - 收藏增删改查，同一账号内按 URL 去重
 - 浏览器书签批量导入：支持 Netscape HTML、Chromium JSON 与本机 Chrome / Edge / Brave / Arc 书签，保留文件夹层级、按 URL 去重
@@ -59,9 +60,10 @@ cp .env.example .env.local
 ```bash
 npm run db:migrate -- drizzle/0000_loud_shotgun.sql
 npm run db:migrate -- drizzle/0001_collection_kinds.sql
+npm run db:migrate -- drizzle/0002_volatile_manta.sql
 ```
 
-两个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败。
+三个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败。
 
 启动开发服务器：
 
@@ -139,10 +141,10 @@ docs                            # 产品、架构、数据库、接口、设计�
 
 ## 已知限制
 
-- 注册与登录没有限流；公网部署时应关注暴力尝试风险。
+- 限流按 IP 与邮箱计数，IP 取自 `x-forwarded-for`；伪造该头只能绕过 IP 维度，邮箱与用户维度仍然生效。
 - 邀请码由所有受邀用户共用一个，不是每人独立邀请码。
 - 根级文件夹同名不会被数据库唯一索引阻止；非根级由唯一索引保证。
-- `previewSiteAction`、Skills 搜索与详情都要求登录，但尚未按用户/IP 限流。
+- `previewSiteAction`、Skills 搜索与详情、书签导入元数据抓取共用每用户 600 次 / 小时的配额；超限时该批请求直接失败。
 - 收藏筛选、搜索与排序在客户端对全量数据执行，数据量大后需要改为服务端分页与检索。
 - 收藏创建后 URL 不可修改；需要换链接时请删除后重新收藏。
 - 书签导入在浏览器本地解析，单文件最大 5MB / 5000 条；元数据抓取按 25 条一批、客户端 2 批并发，每批 8 秒截止、整体最多 60 秒。抓取阶段可随时取消，失败项可单独重试，确认后才写库。大批量导入会明显慢于只导入标题与 URL。
