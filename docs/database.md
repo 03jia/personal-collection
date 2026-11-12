@@ -16,13 +16,13 @@
 ```text
 users 1 ─── n sessions
 users 1 ─── n folders ─── n folders（自引用 parent_id）
-users 1 ─── n bookmarks（kind = site / skill）
+users 1 ─── n bookmarks（kind = site / skill / model）
 folders 1 ─── n bookmarks（folder_id 可为 NULL）
 
 rate_limits（与业务表无外键，按 bucket + key 计数）
 ```
 
-`bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site` 或 `skill`；应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
+`bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site`、`skill` 或 `model`；应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
 
 ## 2. 表结构
 
@@ -74,7 +74,7 @@ create index sessions_user_idx on sessions (user_id);
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 文件夹 ID |
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
-| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` / `model` |
 | `name` | `text` | NOT NULL | 应用层限制 1–24 个字符 |
 | `parent_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE CASCADE` | 父文件夹；`NULL` 为根级 |
 | `position` | `integer` | NOT NULL，默认 `0` | 同一父级内的排序位置 |
@@ -105,7 +105,7 @@ create unique index folders_user_kind_parent_name_unique
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 收藏 ID |
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
-| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` / `model` |
 | `external_id` | `text` | 可空 | 外部唯一标识；Skills 为 `source/skillId` |
 | `folder_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE SET NULL` | 所属文件夹；`NULL` 为未归档 |
 | `url` | `text` | NOT NULL | 归一化后的 URL |
@@ -116,7 +116,7 @@ create unique index folders_user_kind_parent_name_unique
 | `site_name` | `text` | 可空 | 应用层限制 80 个字符 |
 | `favicon_url` | `text` | 可空 | 应用层要求合法 URL |
 | `cover_url` | `text` | 可空 | 应用层要求合法 URL |
-| `meta` | `jsonb` | NOT NULL，默认 `{}` | 分类扩展数据；Skills 存快照 |
+| `meta` | `jsonb` | NOT NULL，默认 `{}` | 分类扩展数据；Skills 存快照，AI 模型存提供方等信息 |
 | `archived` | `boolean` | NOT NULL，默认 `false` | 是否归档 |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
 | `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
@@ -147,7 +147,7 @@ create index bookmarks_user_kind_folder_idx
 - 删除用户时，其收藏随外键级联删除。
 - 没有 `ON UPDATE` 规则；主键不更新。
 - `tags` 使用 Postgres 数组，没有独立的标签表；标签筛选通过数组包含判断完成。
-- `meta` 目前只用于 Skills，结构由 `src/lib/kinds.ts` 的 `skillMetaSchema` 校验：
+- `meta` 结构按分类定义，由 `src/lib/kinds.ts` 中的 zod schema 校验。网站收藏为空对象；Skills 使用 `skillMetaSchema`：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -163,6 +163,14 @@ create index bookmarks_user_kind_folder_idx
 | `detailUrl` | string | skills.sh 详情页 |
 | `snapshotAt` | string | 快照时间（ISO） |
 | `partial` | boolean? | 详情页抓取失败时为 `true` |
+
+AI 模型使用 `modelMetaSchema`，字段均可选：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `provider` | string? | 提供方，最多 80 字符 |
+| `contextWindow` | number? | 上下文长度（tokens），正整数 |
+| `pricing` | string? | 价格描述，最多 120 字符 |
 
 ### 2.5 `rate_limits`
 
@@ -298,7 +306,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0001_collection_kinds.sql` | 为 `bookmarks` 增加 `kind`、`external_id`、`meta`，为 `folders` 增加 `kind`，并重建分类相关索引 |
 | `drizzle/0002_volatile_manta.sql` | 创建 `rate_limits` 表与 `window_start` 索引 |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites`、`/skills` 与 `/models` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败。执行前先确认目标数据库，再按文件名顺序运行。
 
 ## 6. 维护脚本
 

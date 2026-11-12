@@ -219,7 +219,10 @@ type SitePreview = {
 新增收藏。
 
 ```ts
-createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>>
+createBookmarkAction(
+  kind: CollectionKind,
+  input: unknown,
+): Promise<ActionResult<{ id: string }>>
 ```
 
 输入：
@@ -235,6 +238,9 @@ createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>>
   siteName: string | null;
   faviconUrl: string | null;
   coverUrl: string | null;
+  provider?: string | null;      // 仅 model
+  contextWindow?: number | null; // 仅 model
+  pricing?: string | null;       // 仅 model
 }
 ```
 
@@ -250,6 +256,11 @@ createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>>
 | `tags` | 最多 8 个，每个 1–20 字符 |
 | `siteName` | 最多 80 字符 |
 | `faviconUrl` / `coverUrl` | 合法 URL 或 `null` |
+| `provider` | 最多 80 字符；仅 `kind = "model"` 写入 `meta` |
+| `contextWindow` | 正整数，最大 10,000,000；仅 `kind = "model"` 写入 `meta` |
+| `pricing` | 最多 120 字符；仅 `kind = "model"` 写入 `meta` |
+
+`kind` 必须为 `site`、`skill` 或 `model`，否则返回 `收藏类型不正确`。`kind = "model"` 且未填 `siteName` 时，`siteName` 取 `provider`。
 
 成功返回新收藏 `id`。同一用户、同一分类下 URL 已存在时返回：
 
@@ -272,13 +283,17 @@ URL 归一化会：
 更新收藏的标题、摘要、备注、文件夹、标签与元信息。
 
 ```ts
-updateBookmarkAction(id: string, input: unknown): Promise<ActionResult>
+updateBookmarkAction(
+  kind: CollectionKind,
+  id: string,
+  input: unknown,
+): Promise<ActionResult>
 ```
 
 输入结构与 `createBookmarkAction` 相同，但：
 
 - **`url` 会被校验，却不会被写入数据库。** 收藏创建后 URL 不可修改；客户端在编辑模式下也禁用了链接输入框。
-- 更新条件为 `id + userId`，无法修改其他用户的条目。
+- 更新条件为 `id + userId + kind`，无法修改其他用户的条目，也不会跨分类写入。
 - 条目不存在时返回 `{ ok: false, message: "条目不存在" }`。
 - 成功后更新 `updated_at`。
 
@@ -324,7 +339,7 @@ moveBookmarksAction(
 
 规则：
 
-- `kind` 必须为 `site` 或 `skill`。
+- `kind` 必须为 `site`、`skill` 或 `model`。
 - `ids` 必须为 1–500 个合法 UUID。
 - `folderId` 为 `null` 时移到未归档；非空时必须是当前用户、同一 `kind` 的文件夹。
 - 更新条件同时带 `userId`、`kind` 与 `id IN (ids)`，返回实际更新行数。
@@ -348,7 +363,7 @@ createFolderAction(
 
 | 项 | 规则 |
 | --- | --- |
-| `kind` | `site` 或 `skill`；决定文件夹归属的分类 |
+| `kind` | `site`、`skill` 或 `model`；决定文件夹归属的分类 |
 | `rawName` | trim 后 1–24 字符 |
 | `parentId` | `null` 或合法 UUID；非空时必须是当前用户、同一 `kind` 的文件夹 |
 | 排序 | 同级 `position` 取当前最大值 + 1 |
@@ -447,7 +462,7 @@ Array<{
 3. 事务内查询库中已存在的同用户、同分类 URL，过滤重复。
 4. 按层级批量创建缺失文件夹；同名同父级复用，根级也由应用层去重。
 5. 每 200 条插入一次 `bookmarks`，使用 `onConflictDoNothing` 兜底并发重复。
-6. 至少新增一条时 `revalidatePath("/sites")` 与 `/skills`。
+6. 至少新增一条时 `revalidatePath("/sites")`、`/skills` 与 `/models`。
 
 返回：
 
@@ -594,7 +609,7 @@ renameTagAction(
 - `kind` 必须是 `collectionKinds` 中的值；`from` 与 `to` 为 1–20 字符。
 - 只更新当前用户、当前分类下包含 `from` 的收藏；`array_replace` 后按首次出现顺序去重并截断到 8 个。
 - 返回更新条数；`from === to` 时返回 0，不写库。
-- 成功后 `revalidatePath("/sites")` 与 `/skills`。
+- 成功后 `revalidatePath("/sites")`、`/skills` 与 `/models`。
 
 ### 3.18 `deleteTagAction`
 
@@ -815,14 +830,15 @@ getSkillSaveStateAction(
 | `/save` | 需要登录 | Bookmarklet 落点页，预填标题与链接 |
 | `/sites` | 需要登录 | 网站收藏页。未登录重定向 `/login` |
 | `/skills` | 需要登录 | Skills 收藏页。未登录重定向 `/login` |
+| `/models` | 需要登录 | AI 模型收藏页。未登录重定向 `/login` |
 | `/api/export` | 需要登录 | 导出当前分类数据 |
 
-`/sites`、`/skills` 与 `/api/export` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
+`/sites`、`/skills`、`/models` 与 `/api/export` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
 
 ### 5.1 `GET /api/export`
 
 ```text
-GET /api/export?kind=site|skill&format=html|json
+GET /api/export?kind=site|skill|model&format=html|json
 ```
 
 - 未登录返回 401；`kind` 或 `format` 非法返回 400。
@@ -835,12 +851,11 @@ GET /api/export?kind=site|skill&format=html|json
 
 按优先级排列，实际实现前需先更新本文档与 PRD：
 
-已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理、数据导出。
+已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理、数据导出、AI 模型收藏。
 
 | 优先级 | 能力 | 说明 |
 | --- | --- | --- |
 | P2 | 密码自助重置 | 邮件一次性链接 |
-| P2 | AI 模型收藏 | 新增 `kind = "model"` 与对应的搜索、保存 Action |
 
 新增 Action 的约定：
 

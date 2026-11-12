@@ -4,6 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import {
   ArchiveIcon,
   BookmarkIcon,
+  CpuIcon,
   FolderIcon,
   InboxIcon,
   LogoutIcon,
@@ -159,7 +160,13 @@ export function CollectionSidebar(props: SidebarProps) {
             )}
           >
             <span className={cn("shrink-0", item === kind ? "opacity-85" : "opacity-65")}>
-              {item === "site" ? <InboxIcon size={16} /> : <SparklesIcon size={16} />}
+              {item === "site" ? (
+                <InboxIcon size={16} />
+              ) : item === "skill" ? (
+                <SparklesIcon size={16} />
+              ) : (
+                <CpuIcon size={16} />
+              )}
             </span>
             {!collapsed && (
               <>

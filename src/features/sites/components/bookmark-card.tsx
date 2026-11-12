@@ -9,6 +9,8 @@ import {
   TrashIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import { formatCount } from "@/lib/format";
+import { parseModelMeta } from "@/lib/kinds";
 import { siteDomain } from "@/lib/validation";
 import type { Bookmark } from "@/server/db/bookmarks";
 
@@ -76,6 +78,17 @@ function Cover({ item }: { item: Bookmark }) {
   );
 }
 
+function modelLine(item: Bookmark): string | null {
+  if (item.kind !== "model") return null;
+  const meta = parseModelMeta(item.meta);
+  const parts = [
+    meta?.provider,
+    meta?.contextWindow ? `${formatCount(meta.contextWindow)} tokens` : null,
+    meta?.pricing,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 function Tags({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
   return (
@@ -91,6 +104,7 @@ function Tags({ tags }: { tags: string[] }) {
 
 export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions) {
   const domain = siteDomain(item.url);
+  const model = modelLine(item);
 
   return (
     <article
@@ -182,6 +196,9 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
             {item.title}
           </a>
         </h3>
+        {model && (
+          <p className="mt-1.5 truncate font-mono text-[10.5px] text-muted">{model}</p>
+        )}
         {item.summary && (
           <p className="card-summary line-clamp-3">{item.summary}</p>
         )}
@@ -198,6 +215,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
 
 export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) {
   const domain = siteDomain(item.url);
+  const model = modelLine(item);
 
   return (
     <div
@@ -238,6 +256,9 @@ export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) 
             {domain}
           </span>
         </div>
+        {model && (
+          <p className="mt-0.5 truncate font-mono text-[10.5px] text-muted">{model}</p>
+        )}
         {item.summary && (
           <p className="mt-1 truncate text-[14px] text-muted">{item.summary}</p>
         )}

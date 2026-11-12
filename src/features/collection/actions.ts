@@ -97,6 +97,7 @@ const tagSchema = z.string().trim().min(1).max(20);
 function revalidateCollections() {
   revalidatePath("/sites");
   revalidatePath("/skills");
+  revalidatePath("/models");
 }
 
 export async function renameTagAction(

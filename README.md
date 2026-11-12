@@ -1,6 +1,6 @@
 # 个人收藏夹
 
-一个需要登录的私人收藏库。把值得回看的网页和 skills.sh 上的 Skills 收进文件夹，用标签和搜索找回；每个账号的数据彼此隔离。
+一个需要登录的私人收藏库。把值得回看的网页、skills.sh 上的 Skills 与常用 AI 模型资料收进文件夹，用标签和搜索找回；每个账号的数据彼此隔离。
 
 - 线上地址：<https://personal-collection-theta.vercel.app>
 - 代码仓库：<https://github.com/03jia/personal-collection>
@@ -26,6 +26,7 @@
 - Skills 子文件夹：进入文件夹后以卡片展示下一级，条目按当前层级直接展示
 - Skills 刷新：单条或批量重新抓取元信息；抓取失败时保留旧快照并标记“信息不完整”
 - Skills 支持归档/恢复、批量删除、复制安装命令；重新保存已归档条目会自动恢复
+- AI 模型收藏：独立分类 `/models`，记录提供方、上下文长度与价格，卡片显示一行模型元信息；复用文件夹、标签、归档、搜索与导出
 - 移动端侧边栏抽屉
 - 密码显示/隐藏、注册确认密码
 
@@ -65,7 +66,7 @@ npm run db:migrate -- drizzle/0001_collection_kinds.sql
 npm run db:migrate -- drizzle/0002_volatile_manta.sql
 ```
 
-三个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败。
+三个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites`、`/skills` 与 `/models` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败。
 
 启动开发服务器：
 
@@ -116,7 +117,7 @@ npm run user:delete -- <email>           # 删除账号及其全部数据
 ## 项目结构
 
 ```text
-src/app                         # 路由、根布局、登录页、`/sites`、`/skills`、`/save` 与 `/api/export`
+src/app                         # 路由、根布局、登录页、`/sites`、`/skills`、`/models`、`/save` 与 `/api/export`
 src/features/auth               # 注册、登录、退出、页面鉴权
 src/features/collection         # 分类共用的分页列表查询 Action
 src/features/sites              # 网站收藏与文件夹的 Server Actions、抓取与组件
@@ -156,6 +157,7 @@ docs                            # 产品、架构、数据库、接口、设计�
 - 删除文件夹不会删除其中收藏，收藏会变为未归档。
 - Skills 数据依赖 skills.sh 与 raw.githubusercontent.com。外部站点不可用时搜索与详情会失败；详情页抓取失败时仍会保存可用部分，并标记为“信息不完整”。
 - Skills 的 `SKILL.md` 快照保存在 `bookmarks.meta`，不会自动跟随上游更新，需要手动刷新。
+- AI 模型的提供方、上下文长度与价格保存在 `bookmarks.meta`，卡片与导出会显示，但关键词搜索只覆盖标题、摘要、备注、URL、站点名与标签，不搜索这三个字段。
 - HTML 导出只包含未归档条目；需要完整备份（含归档）时请使用 JSON 导出。
 
 ## 安全提醒

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
-import type { CollectionKind } from "@/lib/kinds";
+import { parseModelMeta, type CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import {
   createBookmarkAction,
@@ -48,6 +48,12 @@ export function BookmarkDialog({
   const [siteName, setSiteName] = useState<string | null>(editing?.siteName ?? null);
   const [faviconUrl, setFaviconUrl] = useState<string | null>(editing?.faviconUrl ?? null);
   const [coverUrl, setCoverUrl] = useState<string | null>(editing?.coverUrl ?? null);
+  const modelMeta = parseModelMeta(editing?.meta ?? {});
+  const [provider, setProvider] = useState(modelMeta?.provider ?? "");
+  const [contextWindow, setContextWindow] = useState(
+    modelMeta?.contextWindow ? String(modelMeta.contextWindow) : "",
+  );
+  const [pricing, setPricing] = useState(modelMeta?.pricing ?? "");
   const [fetching, setFetching] = useState(false);
   const [saving, setSaving] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -110,6 +116,11 @@ export function BookmarkDialog({
     if (!url.trim()) return toast.error("请填写链接");
     if (!title.trim()) return toast.error("请填写标题");
 
+    const parsedContext = contextWindow.trim() ? Number(contextWindow.trim()) : null;
+    if (kind === "model" && parsedContext !== null && (!Number.isInteger(parsedContext) || parsedContext <= 0)) {
+      return toast.error("上下文长度需为正整数");
+    }
+
     setSaving(true);
     const payload = {
       url,
@@ -121,11 +132,14 @@ export function BookmarkDialog({
       siteName,
       faviconUrl,
       coverUrl,
+      provider: kind === "model" ? provider.trim() || null : null,
+      contextWindow: kind === "model" ? parsedContext : null,
+      pricing: kind === "model" ? pricing.trim() || null : null,
     };
 
     const result = editing
-      ? await updateBookmarkAction(editing.id, payload)
-      : await createBookmarkAction(payload);
+      ? await updateBookmarkAction(kind, editing.id, payload)
+      : await createBookmarkAction(kind, payload);
     setSaving(false);
 
     if (!result.ok) return toast.error(result.message);
@@ -153,12 +167,20 @@ export function BookmarkDialog({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="bookmark-dialog-title" className="modal-title">
-              {editing ? "编辑收藏" : "新增收藏"}
+              {kind === "model"
+                ? editing
+                  ? "编辑 AI 模型"
+                  : "新增 AI 模型"
+                : editing
+                  ? "编辑收藏"
+                  : "新增收藏"}
             </h2>
             <p className="modal-hint">
-              {editing
-                ? "修改标题、备注与归类；需要更新页面信息时点「重新读取」。"
-                : "粘贴链接后自动读取页面信息。"}
+              {kind === "model"
+                ? "保存模型名称、提供方、上下文长度、价格与文档链接。"
+                : editing
+                  ? "修改标题、备注与归类；需要更新页面信息时点「重新读取」。"
+                  : "粘贴链接后自动读取页面信息。"}
             </p>
           </div>
           <button
@@ -173,7 +195,7 @@ export function BookmarkDialog({
 
         <div className="mt-6">
           <label className={LABEL} htmlFor="url">
-            链接
+            {kind === "model" ? "文档链接" : "链接"}
           </label>
           <div className="flex gap-2">
             <input
@@ -181,7 +203,7 @@ export function BookmarkDialog({
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               disabled={Boolean(editing)}
-              placeholder="https://example.com"
+              placeholder={kind === "model" ? "https://docs.example.com/model" : "https://example.com"}
               className={cn(FIELD, editing && "text-muted")}
             />
             <button
@@ -197,7 +219,7 @@ export function BookmarkDialog({
 
         <div className="mt-4">
           <label className={LABEL} htmlFor="title">
-            标题
+            {kind === "model" ? "模型名称" : "标题"}
           </label>
           <input
             id="title"
@@ -207,6 +229,50 @@ export function BookmarkDialog({
             className={FIELD}
           />
         </div>
+
+        {kind === "model" && (
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className={LABEL} htmlFor="provider">
+                提供方
+              </label>
+              <input
+                id="provider"
+                value={provider}
+                onChange={(event) => setProvider(event.target.value)}
+                maxLength={80}
+                placeholder="OpenAI"
+                className={FIELD}
+              />
+            </div>
+            <div>
+              <label className={LABEL} htmlFor="context-window">
+                上下文长度
+              </label>
+              <input
+                id="context-window"
+                value={contextWindow}
+                onChange={(event) => setContextWindow(event.target.value)}
+                inputMode="numeric"
+                placeholder="128000"
+                className={FIELD}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className={LABEL} htmlFor="pricing">
+                价格
+              </label>
+              <input
+                id="pricing"
+                value={pricing}
+                onChange={(event) => setPricing(event.target.value)}
+                maxLength={120}
+                placeholder="$3 / 百万输入 tokens"
+                className={FIELD}
+              />
+            </div>
+          </div>
+        )}
 
         <div className="mt-4">
           <label className={LABEL} htmlFor="summary">

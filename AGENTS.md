@@ -4,7 +4,7 @@
 
 ## 1. 项目与文档
 
-这是一个部署在 Vercel 的私人收藏夹网站：Next.js App Router、Supabase Postgres、自建邮箱密码认证。收藏分为“网站”和“Skills”两个分类，每个用户只能访问自己的数据。
+这是一个部署在 Vercel 的私人收藏夹网站：Next.js App Router、Supabase Postgres、自建邮箱密码认证。收藏分为“网站”“Skills”和“AI 模型”三个分类，每个用户只能访问自己的数据。
 
 | 文档 | 内容 |
 | --- | --- |
@@ -50,7 +50,7 @@
 ## 4. 代码地图与依赖方向
 
 ```text
-src/app/                    路由、根布局、登录页、/sites 与 /skills
+src/app/                    路由、根布局、登录页、/sites、/skills、/models、/save 与导出路由
 src/features/auth/          注册、登录、退出、页面鉴权
 src/features/sites/         网站收藏/文件夹 Server Actions、抓取、交互组件
 src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
@@ -81,14 +81,14 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 不把数据库错误、连接串、堆栈或密钥返回给客户端。
 - 不读取、输出、提交 `.env.local`、数据库连接串、Supabase 密钥或其他凭证。
 - 涉及生产数据库、删除数据、修改 Vercel/Supabase 配置的操作，先征得用户明确同意。
-- 所有外部抓取入口（`previewSiteAction`、Skills 搜索与详情）都必须先鉴权；当前尚未限流，新增抓取入口时须复用鉴权并评估限流。
+- 所有外部抓取入口（`previewSiteAction`、Skills 搜索与详情、书签导入元数据）都必须先鉴权并消耗每用户抓取配额（600 次 / 小时）；新增抓取入口时须复用同一配额。
 - Skills 抓取只允许固定的 skills.sh 与 raw.githubusercontent.com 地址，不接受客户端传入任意 URL；`source` 与 `skillId` 必须先通过格式校验。
 - Skills 外部请求必须保留超时、缓存上限与失败降级：详情失败返回 `partial`，刷新失败保留旧快照。
 
 ## 6. 数据与认证约束
 
-- 表：`users`、`sessions`、`folders`、`bookmarks`。
-- `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill`；新增分类时先扩展 `src/lib/kinds.ts`。
+- 表：`users`、`sessions`、`folders`、`bookmarks`、`rate_limits`。
+- `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill` / `model`；新增分类时先扩展 `src/lib/kinds.ts`。
 - 密码使用 scrypt 加盐哈希，格式 `scrypt$16384$salt$hash`；校验使用 `timingSafeEqual`。
 - Session token 为 32 字节随机值，数据库只保存 SHA-256；Cookie 名 `collection_session`，30 天，`httpOnly`、`SameSite=Lax`、生产环境 `secure`。
 - 邀请码来自 `SIGNUP_INVITE_CODE`，所有受邀用户共用一个码；未配置时关闭注册，登录仍可用。
