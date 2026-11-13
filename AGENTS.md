@@ -56,7 +56,8 @@ src/features/sites/         网站收藏/文件夹 Server Actions、抓取、交
 src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
 src/features/settings/      个人资料、AI 设置与生成备注的 Server Actions 与组件
 src/server/ai/              DeepSeek 调用、Prompt 构建、API Key 加解密
-src/server/auth/            scrypt 密码哈希、Session 读取与创建
+src/server/auth/            scrypt 密码哈希、Session、一次性 token
+src/server/mail/            发信入口（目前只有开发模式日志实现）
 src/server/db/              Drizzle schema、连接池、数据访问
 src/lib/                    分类定义、URL 归一化、私有地址判断、格式化与通用工具
 src/components/             跨功能共享图标
@@ -81,6 +82,8 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 不信任客户端输入：所有 Action 入参用 zod 校验，URL 必须经过 `normalizeUrl`。
 - 抓取 URL 必须经过现有 SSRF 校验：仅 `http/https`、限制超时与响应体、重定向逐跳校验、拒绝私有地址。
 - 不把数据库错误、连接串、堆栈或密钥返回给客户端。
+- 一次性 token 只存 SHA-256，明文不得写库或写日志；邮件正文只含链接，不含密码或其它凭证。
+- 找回密码的响应不得区分邮箱是否存在；验证与重置都必须在服务端重新校验 token 类型与过期时间。
 - 不读取、输出、提交 `.env.local`、数据库连接串、Supabase 密钥或其他凭证。
 - 涉及生产数据库、删除数据、修改 Vercel/Supabase 配置的操作，先征得用户明确同意。
 - 所有外部抓取入口（`previewSiteAction`、Skills 搜索与详情、书签导入元数据）都必须先鉴权并消耗每用户抓取配额（600 次 / 小时）；新增抓取入口时须复用同一配额。
@@ -95,11 +98,16 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 
 ## 6. 数据与认证约束
 
-- 表：`users`、`sessions`、`user_settings`、`ai_accounts`、`folders`、`bookmarks`、`rate_limits`。
+- 表：`users`、`sessions`、`auth_tokens`、`user_settings`、`ai_accounts`、`folders`、`bookmarks`、`rate_limits`。
 - `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill`；新增分类时先扩展 `src/lib/kinds.ts`。
 - 密码使用 scrypt 加盐哈希，格式 `scrypt$16384$salt$hash`；校验使用 `timingSafeEqual`。
 - Session token 为 32 字节随机值，数据库只保存 SHA-256；Cookie 名 `collection_session`，30 天，`httpOnly`、`SameSite=Lax`、生产环境 `secure`。
 - 邀请码来自 `SIGNUP_INVITE_CODE`，所有受邀用户共用一个码；未配置时关闭注册，登录仍可用。
+- 注册写入的账号 `email_verified_at` 为空，验证邮箱后才能登录；登录、重置成功或迁移都会写该字段。存量账号由 `0007` 迁移统一标记为已验证。
+- 邮箱验证与重置密码使用 `auth_tokens`：数据库只存 token 的 SHA-256，明文只出现在邮件链接里；验证 24 小时、重置 1 小时，同类型只保留最新一条，消费使用 `DELETE … RETURNING` 保证一次性。
+- 验证链接必须先落到 `/verify` 页面、点按钮才消费 token，不能在 GET 请求里直接验证，否则邮件安全扫描会把链接提前用掉。
+- 发信只经由 `src/server/mail/mailer.ts` 的 `sendMail`，生产实现是 Resend HTTP API；`mailEnabled()` 在缺少 `RESEND_API_KEY` / `MAIL_FROM` 的生产环境返回 `false` 时，注册与找回密码直接返回“邮件服务未配置”，不得绕过该检查发信。上游状态与响应体只写服务端日志，不返回客户端。
+- 修改密码需要当前密码（设置 → 安全）；重置密码成功后必须删除该账号所有 Session。改密码不重新发邮件验证。
 - 同一用户、同一分类下 URL 唯一；Skills 另以 `(userId, kind, externalId)` 去重。URL 创建后不可修改。
 - 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹由 `createFolder` / `renameFolder` 的应用层检查保证同名不重复。数据库唯一索引仍不覆盖 `parent_id IS NULL`，不要把应用层检查说成数据库约束。
 - 删除文件夹会删除整棵子树，树内收藏 `folder_id` 置空，不删除收藏。
@@ -139,6 +147,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 | TypeScript、React、Server Action、数据访问 | `npm run check` + `npm test` |
 | 路由、数据库 schema、Next 配置、部署相关 | `npm run check` + `npm run build` |
 | 认证、Session、数据隔离 | 上述检查 + 手工验证注册、登录、退出、跨账号不可见 |
+| 邮箱验证、找回密码、改密码 | `npm run check` + `npm test` + 手工验证注册后待验证、未验证登录被拒、验证链接、重置后旧会话失效、设置内改密码 |
 | URL 归一化、抓取、SSRF | 上述检查 + 手工验证合法 URL、非法协议、私有地址、重定向 |
 | AI 生成、API Key 加密、DeepSeek 调用 | `npm run check` + `npm test` + 手工验证设置保存、测试连接、抓取失败与内容不足不写备注 |
 | 迁移 | 在非生产库执行并检查表、约束与索引 |

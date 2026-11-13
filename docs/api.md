@@ -45,7 +45,14 @@ type Result<T = null> = { ok: true; value?: T } | { ok: false; message: string }
 认证表单使用独立的返回结构：
 
 ```ts
-type AuthState = { error: string | null };
+type AuthState = {
+  error: string | null;
+  /** 注册成功后待验证的邮箱，前端据此显示「请查收邮件」面板。 */
+  pendingEmail?: string | null;
+  /** 开发模式没有真实发信，直接回显链接便于自测；生产为 null。 */
+  devLink?: string | null;
+  notice?: string | null;
+};
 ```
 
 ### 1.2 鉴权约定
@@ -56,7 +63,7 @@ type AuthState = { error: string | null };
 | `requireUser()` | Server Action 内校验 | 抛出 `UNAUTHENTICATED` |
 | `guard()` | 包装 Action，转换异常 | 返回 `{ ok: false, message: "登录状态已失效，请重新登录" }` |
 
-所有写操作与外部抓取 Action（包括 `previewSiteAction`）都要求登录，并在入口调用 `requireUser()`。
+所有写操作与外部抓取 Action（包括 `previewSiteAction`）都要求登录，并在入口调用 `requireUser()`。例外只有 §2.1–§2.6 的注册、登录、验证与找回密码接口：它们面向未登录用户，靠限流、一次性 token 与邀请码约束，不做 `requireUser()`。
 
 ### 1.3 通用错误
 
@@ -73,7 +80,7 @@ type AuthState = { error: string | null };
 
 ### 2.1 `registerAction`
 
-注册账号并直接创建登录会话。
+注册未验证账号并发送验证邮件；验证前不能登录。
 
 ```ts
 registerAction(prevState: AuthState, formData: FormData): Promise<AuthState>
@@ -87,32 +94,41 @@ registerAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | `password` | string | 10–200 字符 |
 | `confirmPassword` | string | 与 `password` 一致 |
 | `invite` | string | 与 `SIGNUP_INVITE_CODE` 去空格后完全一致 |
-| `next` | string | 可选，站内路径；登录成功后回跳，非法值忽略 |
 
 成功行为：
 
-1. 插入 `users`。
-2. 创建 Session，写入 `collection_session` Cookie。
-3. `revalidatePath("/", "layout")`。
-4. `redirect(next ?? "/")`。
+1. 插入 `users`，`email_verified_at` 留空。
+2. 签发 `verify_email` token（24 小时），发送验证邮件。
+3. 返回 `{ error: null, pendingEmail, devLink }`，前端切换到“去邮箱验证”面板。
+
+返回的 `AuthState`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `error` | 错误文案或 `null` |
+| `pendingEmail` | 成功时为规范化后的邮箱 |
+| `devLink` | 仅在未配置 Resend（`RESEND_API_KEY` / `MAIL_FROM` 缺一）时返回完整链接供页面回显；配置了发信渠道后一律为 `null` |
 
 可能的错误：
 
 | 条件 | `error` |
 | --- | --- |
 | 未配置邀请码或为空 | `注册已关闭` |
+| 生产环境未接入发信渠道 | `注册暂未开放：邮件服务未配置` |
 | 邮箱格式错误或密码长度不合规 | `邮箱格式不正确，或密码少于 10 位` |
 | 两次密码不一致 | `两次输入的密码不一致` |
 | 邀请码错误 | `邀请码不正确` |
-| 邮箱已存在 | `该邮箱已注册` |
+| 邮箱已存在（含并发提交撞唯一索引） | `该邮箱已注册` |
 | 同一 IP 超过 10 次 / 小时 | `尝试过于频繁，请 N 分钟后再试` |
+| 发信抛错 | `MailError` 的文案：`邮件服务未配置`、`发件地址未验证`、`邮件服务鉴权失败`、`发信过于频繁`、`邮件发送失败，请稍后重试` |
 
 说明：
 
 - 邀请码是所有受邀用户共用的一个值，不是每人独立邀请码。
 - 前端先用 `^[^\s@]+@[^\s@]+\.[^\s@]{2,}$` 校验邮箱，并在注册时校验密码非空、至少 10 位、确认密码一致；服务端 zod 校验仍是最终判定。
-- 注册成功后不会返回 JSON，而是由 Next.js 执行重定向。
+- 注册不再直接创建 Session；未验证账号登录会被拒绝。
 - 邮箱唯一性先查后插；并发注册同一邮箱时，数据库唯一索引会抛错，最终由 Next 的错误边界处理，当前没有转换为友好提示。
+- 发信失败时账号仍保留且未验证，用户可通过 `/verify` 重新发送。
 
 ### 2.2 `loginAction`
 
@@ -138,12 +154,98 @@ loginAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | --- | --- |
 | 邮箱或密码为空、格式错误 | `请输入邮箱和密码` |
 | 用户不存在或密码错误 | `邮箱或密码不正确` |
+| 邮箱未验证 | `邮箱尚未验证，请查收验证邮件后再登录。` |
 | 同一 IP 超过 30 次 / 10 分钟 | `尝试过于频繁，请 N 分钟后再试` |
 | 同一邮箱超过 10 次 / 10 分钟 | `尝试过于频繁，请 N 分钟后再试` |
 
-用户不存在与密码错误使用同一提示，避免枚举账号。失败返回前额外等待 300ms；成功登录会清零该邮箱的失败计数，IP 计数保留。
+用户不存在与密码错误使用同一提示，避免枚举账号。失败返回前额外等待 300ms；成功登录会清零该邮箱的失败计数，IP 计数保留。未验证提示额外带 `/verify` 入口，不创建 Session。
 
-### 2.3 `logoutAction`
+### 2.3 `verifyEmailAction`
+
+`/verify` 页面的确认按钮。消费 token、标记邮箱已验证并直接登录。
+
+```ts
+verifyEmailAction(formData: FormData): Promise<void>
+```
+
+表单字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `token` | 邮件链接里的原始 token |
+| `next` | 可选，站内路径；通过 `safeNextPath` 校验 |
+
+行为：`consumeAuthToken(hash, "verify_email")` → `markEmailVerified` → `createSession` → `redirect(next ?? "/")`。token 缺失、类型不符或过期时 `redirect("/verify?state=invalid")`，不做任何写操作。
+
+页面对 token 的处理是“先展示、再确认”：GET 链接只渲染按钮，必须点按钮才消费，避免邮件安全扫描预取链接。
+
+### 2.4 `resendVerificationAction`
+
+重新发送验证邮件。
+
+```ts
+resendVerificationAction(prevState: AuthState, formData: FormData): Promise<AuthState>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `email` | 合法邮箱、最多 200 字符 |
+
+行为：按 IP（10 次 / 小时）与邮箱（3 次 / 小时）限流；邮箱存在且未验证时签发新 token 并发信，旧链接立即失效。无论账号是否存在都返回同一句 `如果该邮箱有待验证的账号，验证邮件已重新发送。`，`devLink` 仅在账号存在且为开发模式时返回。
+
+错误：`邮件服务未配置，请联系站点主人`、`请输入有效的邮箱地址`、`尝试过于频繁，请 N 分钟后再试`。
+
+### 2.5 `requestPasswordResetAction`
+
+申请重置密码链接。
+
+```ts
+requestPasswordResetAction(prevState: AuthState, formData: FormData): Promise<AuthState>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `email` | 合法邮箱、最多 200 字符 |
+
+行为：按 IP（10 次 / 小时）与邮箱（3 次 / 小时）限流；账号存在时签发 `reset_password` token（1 小时）并发信。无论账号是否存在都返回 `如果该邮箱已注册，重置链接已发送。`，避免账号探测；`devLink` 只在开发模式返回。
+
+错误：`邮件服务未配置，请联系站点主人重置密码`、`请输入有效的邮箱地址`、`尝试过于频繁，请 N 分钟后再试`。
+
+### 2.6 `resetPasswordAction`
+
+用重置链接设置新密码。
+
+```ts
+resetPasswordAction(prevState: AuthState, formData: FormData): Promise<AuthState>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `token` | 邮件链接里的原始 token |
+| `password` | 10–200 字符 |
+| `confirmPassword` | 与 `password` 一致 |
+
+行为：先校验长度与两次一致，再原子消费 token；成功后更新 `password_hash`、写入 `email_verified_at`、删除该账号其余未使用的 token 与所有 Session，`redirect("/login?reset=1")`。登录页读取 `reset=1` 并显示“密码已重置，请用新密码登录。”。
+
+错误：`新密码至少 10 位`、`两次输入的密码不一致`、`链接无效或已过期，请重新申请`。校验失败不消耗 token。
+
+### 2.7 `changePasswordAction`
+
+设置 → 安全里凭当前密码改密码，位于 `src/features/settings/actions.ts`。
+
+```ts
+changePasswordAction(raw: unknown): Promise<{ ok: true } | { ok: false; message: string }>
+```
+
+入参：`{ currentPassword, password, confirmPassword }`，三个字段均为 1–200 字符，`password` / `confirmPassword` 至少 10 位。
+
+行为：`requireUser()` → 读取账号 → `verifyPassword` 校验当前密码 → 比较新旧不同 → 更新哈希。当前设备保持登录，其它设备 Session 保留。
+
+错误：`新密码至少 10 位`、`两次输入的新密码不一致`、`当前密码不正确`、`新密码不能与当前密码相同`、`账号不存在`、`登录状态已失效，请重新登录`、`尝试过于频繁，请 N 分钟后再试`（同一账号 10 次 / 10 分钟）。
+
+成功后同时删除该账号所有未使用的验证与重置 token，旧链接立即失效。
+
+### 2.8 `logoutAction`
 
 删除当前 Session 与 Cookie，并跳转登录页。
 
@@ -153,7 +255,7 @@ logoutAction(): Promise<void>
 
 行为：按 Cookie 中的 token 删除数据库记录，清除 Cookie，`redirect("/login")`。
 
-### 2.4 `requirePageUser`
+### 2.9 `requirePageUser`
 
 页面专用鉴权。
 

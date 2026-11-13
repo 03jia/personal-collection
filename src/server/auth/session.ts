@@ -59,3 +59,8 @@ export async function requireUser(): Promise<SessionUser> {
   if (!user) throw new Error("UNAUTHENTICATED");
   return user;
 }
+
+/** 重置密码后让该账号在所有设备上的 Session 失效。 */
+export async function deleteUserSessions(userId: string): Promise<void> {
+  await getDb().delete(sessions).where(eq(sessions.userId, userId));
+}

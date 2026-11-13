@@ -83,8 +83,10 @@ export const FETCH_QUOTA_MESSAGE = "请求过于频繁，请稍后再试";
 
 export async function clientIp(): Promise<string> {
   const store = await headers();
-  const forwarded = store.get("x-forwarded-for");
-  const value =
-    forwarded?.split(",")[0]?.trim() || store.get("x-real-ip")?.trim() || "local";
+  // 优先用平台设置的 x-real-ip；退回 x-forwarded-for 时取最后一个地址
+  // （代理追加的那一跳），首个地址是客户端自己写的，可以伪造。
+  const realIp = store.get("x-real-ip")?.trim();
+  const lastHop = store.get("x-forwarded-for")?.split(",").pop()?.trim();
+  const value = realIp || lastHop || "local";
   return value.slice(0, 100);
 }

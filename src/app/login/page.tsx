@@ -10,10 +10,11 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string | string[] }>;
+  searchParams: Promise<{ next?: string | string[]; reset?: string | string[] }>;
 }) {
   const params = await searchParams;
   const next = safeNextPath(params.next);
+  const notice = params.reset === "1" ? "密码已重置，请用新密码登录。" : null;
   if (await getSessionUser()) redirect(next ?? "/");
 
   return (
@@ -53,7 +54,7 @@ export default async function LoginPage({
 
       <section className="login-panel">
         <div className="enter enter-2 mx-auto w-full max-w-[24rem]">
-          <AuthForm next={next} />
+          <AuthForm next={next} notice={notice} />
         </div>
       </section>
     </main>

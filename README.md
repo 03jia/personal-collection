@@ -8,7 +8,9 @@
 
 ## 功能
 
-- 邀请码注册、邮箱密码登录、退出登录
+- 邀请码注册 + 邮箱验证、邮箱密码登录、退出登录；未验证邮箱不能登录
+- 自助找回密码：邮件里的重置链接 1 小时有效、只能使用一次，重置后该账号在所有设备退出登录
+- 设置里改密码需要先输入当前密码
 - 注册与登录按 IP / 邮箱限流，外部抓取按用户配额限流
 - 粘贴链接自动抓取标题、摘要、站点名、图标与封面
 - 收藏增删改查，同一账号内按 URL 去重
@@ -42,7 +44,7 @@
 | 数据访问 | Drizzle ORM 0.44、`pg` 连接池 |
 | 校验 | zod |
 | 抓取 | `fetch` + cheerio |
-| 认证 | 自建邮箱密码认证，scrypt 哈希，Session 存库 |
+| 认证 | 自建邮箱密码认证，scrypt 哈希，Session 存库；邮箱验证与重置用一次性 token |
 
 页面与 Server Actions 运行在 Node runtime。项目不使用 Supabase Auth、不使用 RLS 作为唯一隔离，也不做静态导出。
 
@@ -79,7 +81,7 @@ npm run db:migrate -- drizzle/0005_sudden_storm.sql
 npm run dev
 ```
 
-打开 <http://localhost:3000>，会重定向到 `/sites`；使用 `SIGNUP_INVITE_CODE` 中的邀请码注册第一个账号。
+打开 <http://localhost:3000>，会重定向到 `/sites`；使用 `SIGNUP_INVITE_CODE` 中的邀请码注册第一个账号。开发模式没有接真实发信渠道：注册与找回密码的邮件会打印在服务端日志里，页面也直接回显链接，复制到浏览器即可完成验证或重置。
 
 ## 环境变量
 
@@ -92,8 +94,15 @@ npm run dev
 | `POSTGRES_URL_NON_POOLING` | 可选 | 前两者都未设置时的直连回退，仅建议本地迁移或管理脚本使用 |
 | `SIGNUP_INVITE_CODE` | 是 | 注册邀请码。留空或未配置时关闭注册，登录仍可用 |
 | `AI_KEY_SECRET` | AI 功能必填 | 用户 DeepSeek 账户 Key 的加密密钥，32 字节随机值的 base64（`openssl rand -base64 32`） |
+| `RESEND_API_KEY` | 注册与找回密码必填 | Resend 的 API Key（`re_` 开头） |
+| `MAIL_FROM` | 注册与找回密码必填 | 发件地址，写成 `收藏夹 <noreply@你已验证的域名>`；域名部分必须与 Resend 里已验证的域名一致 |
+| `APP_URL` | 推荐 | 站点对外地址（如 `https://collection.example.com`），邮件里的验证与重置链接用它拼接；Vercel 上未设置时会用平台注入的 `VERCEL_URL` |
 
 连接串优先级为 `DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。代码会移除 `sslmode` 与 `uselibpqcompat`，并以 `rejectUnauthorized: false` 连接 Supabase pooler；连接串中不要再手工追加 `sslmode`。
+
+注册验证与找回密码通过 Resend 发信：`RESEND_API_KEY` 与 `MAIL_FROM` 都存在时，`sendMail` 调用 `https://api.resend.com/emails`，不引入额外依赖；两者缺一时，开发环境退回把整封邮件打印到服务端日志，生产环境则 `mailEnabled()` 返回 `false`，注册与找回提示“邮件服务未配置”。
+
+接入前先在 Resend 添加发信域名（建议用子域，例如 `email.aijy.site`），把 Resend 给出的 MX、SPF、DKIM（可选 DMARC）记录加到域名解析，等状态变为 Verified。发件地址的域名必须与已验证域名一致，否则 Resend 返回 422，页面会提示“发件地址未验证”。API Key 建议只授予发送权限。
 
 ## 常用命令
 
@@ -131,7 +140,8 @@ src/features/skills             # Skills 搜索/抓取、Server Actions 与页�
 src/features/export             # JSON 备份与浏览器书签 HTML 生成
 src/features/settings           # 个人资料与 AI 设置、生成备注的 Server Actions 与组件
 src/server/ai                   # DeepSeek 客户端、Prompt 构建与 API Key 加解密
-src/server/auth                 # scrypt 密码哈希、Session
+src/server/auth                 # scrypt 密码哈希、Session、一次性 token
+src/server/mail                 # 邮件发送入口（目前只有开发模式日志实现）
 src/server/db                   # Drizzle schema、连接池、数据访问
 src/lib                         # 分类定义、URL 归一化、私有地址判断、格式化工具
 src/components                  # 共享图标与确认框
@@ -154,8 +164,13 @@ docs                            # 产品、架构、数据库、接口、设计�
 
 ## 已知限制
 
-- 限流按 IP 与邮箱计数，IP 取自 `x-forwarded-for`；伪造该头只能绕过 IP 维度，邮箱与用户维度仍然生效。
+- 限流按 IP 与邮箱计数，IP 优先取 `x-real-ip`、退回 `x-forwarded-for` 最后一跳；伪造请求头只能绕过 IP 维度，邮箱与用户维度仍然生效。
 - 邀请码由所有受邀用户共用一个，不是每人独立邀请码。
+- 发信依赖 Resend；未配置 `RESEND_API_KEY` / `MAIL_FROM` 时生产环境注册与找回会提示“邮件服务未配置”，开发环境改为把邮件写进服务端日志并在页面回显链接。
+- 邮件只有纯文本正文，没有 HTML 模板；发信失败只回可读文案，上游状态与响应体只写服务端日志。
+- 验证链接 24 小时有效，重置链接 1 小时有效；同一账号、同一类型只保留最新一封，重新发送会让旧链接失效。
+- 未验证邮箱的账号不能登录。存量账号在 `drizzle/0007_*.sql` 迁移里被统一标记为已验证。
+- 改密码不重新发邮件验证：账号邮箱已验证，凭当前密码即可修改。
 - 根级文件夹同名不会被数据库唯一索引阻止；非根级由唯一索引保证。
 - `previewSiteAction`、Skills 搜索与详情、书签导入元数据抓取共用每用户 600 次 / 小时的配额；超限时该批请求直接失败。
 - 列表每次加载 15 条；批量选择“全部结果”最多覆盖 5000 条，超出时只选择前 5000 条。
