@@ -27,6 +27,7 @@
 - Skills 支持批量删除、复制安装命令
 - AI 生成备注：备注框内图标一键生成；网站抓正文、Skill 读 `SKILL.md`，生成一句功能提炼；抓取失败或内容不足时直接提示，不让模型猜测，并可就地粘贴正文再生成
 - 个人设置：显示名称、头像链接、自定义 Prompt
+- 数据导出：设置里一键下载完整备份 JSON，或可直接导入浏览器的书签 HTML
 - DeepSeek 账户管理：可添加多个账户，保存时校验 Key 并读取可用模型，支持切换当前账户、切换模型、测试与删除
 - 移动端侧边栏抽屉
 - 密码显示/隐藏、注册确认密码
@@ -110,7 +111,7 @@ npm run user:reset -- <email> <新密码>    # 重置密码
 npm run user:delete -- <email>           # 删除账号及其全部数据
 ```
 
-自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入、登录回跳参数、分页加载、API Key 加解密、Prompt 构建、模型列表读取、charset 解码、JSON-LD 描述兜底、抓取错误映射与 DeepSeek 错误映射。认证、数据隔离、限流、URL 归一化和抓取逻辑的改动仍需手工验证。
+自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入、登录回跳参数、分页加载、API Key 加解密、Prompt 构建、模型列表读取、charset 解码、JSON-LD 描述兜底、抓取错误映射、DeepSeek 错误映射与导出格式生成。认证、数据隔离、限流、URL 归一化和抓取逻辑的改动仍需手工验证。
 
 ## 部署到 Vercel
 
@@ -122,11 +123,12 @@ npm run user:delete -- <email>           # 删除账号及其全部数据
 ## 项目结构
 
 ```text
-src/app                         # 路由、根布局、登录页、`/sites`、`/skills` 与 `/save`
+src/app                         # 路由、根布局、登录页、`/sites`、`/skills`、`/save` 与 `/api/export`
 src/features/auth               # 注册、登录、退出、页面鉴权
 src/features/collection         # 分类共用的分页列表查询 Action
 src/features/sites              # 网站收藏与文件夹的 Server Actions、抓取与组件
 src/features/skills             # Skills 搜索/抓取、Server Actions 与页面组件
+src/features/export             # JSON 备份与浏览器书签 HTML 生成
 src/features/settings           # 个人资料与 AI 设置、生成备注的 Server Actions 与组件
 src/server/ai                   # DeepSeek 客户端、Prompt 构建与 API Key 加解密
 src/server/auth                 # scrypt 密码哈希、Session
@@ -162,6 +164,8 @@ docs                            # 产品、架构、数据库、接口、设计�
 - 图标与封面只保存原始图片 URL，不把图片二进制写入数据库，也不做图片代理或缓存；原站禁止外链或图片过期时可能显示失败。
 - “本机浏览器”书签读取依赖服务器进程访问本机文件系统，只在本地开发时可用；部署到 Vercel 后请使用浏览器导出的 HTML / JSON 文件。
 - 删除文件夹不会删除其中收藏，收藏会变为未分类。
+- 数据导出是完整快照，不分页、不支持按筛选条件部分导出；HTML 只包含网站收藏，Skills 只在 JSON 中。
+- 数据导出不包含 AI 账户与 API Key，换设备后需要重新添加账户。
 - Skills 数据依赖 skills.sh 与 raw.githubusercontent.com。外部站点不可用时搜索与详情会失败；详情页抓取失败时仍会保存可用部分，并标记为“信息不完整”。
 - Skills 的 `SKILL.md` 快照保存在 `bookmarks.meta`，不会自动跟随上游更新，需要手动刷新。
 - AI 生成只支持 DeepSeek，使用用户自己添加的账户；模型从 `/models` 读取，默认 `deepseek-chat`。Key 用 `AI_KEY_SECRET` 加密后存库，删除或更换账户需在设置中操作。

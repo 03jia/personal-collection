@@ -64,6 +64,7 @@ src/app
   skills/page.tsx         # Skills 收藏页，服务端取数
   save/page.tsx           # Bookmarklet 保存页，服务端鉴权并预填
   login/page.tsx          # 登录 / 注册页
+  api/export/route.ts     # 数据导出（JSON / 浏览器书签 HTML）
 
 src/features/auth
   actions.ts              # 注册、登录、退出、页面鉴权
@@ -92,11 +93,14 @@ src/features/skills
     skill-discovery.tsx   # skills.sh 搜索与结果列表
     skill-drawer.tsx      # 详情抽屉、保存表单与 AI 生成备注
 
+src/features/export
+  export.ts               # JSON 备份与 Netscape 书签 HTML 生成
+
 src/features/settings
   actions.ts              # 个人资料、AI Key、Prompt、测试连接与生成备注 Actions
   types.ts                # 客户端可见的设置快照类型
   components/
-    settings-dialog.tsx   # 个人资料 / AI 设置模态框
+    settings-dialog.tsx   # 个人资料 / AI 设置 / 数据模态框
     user-avatar.tsx       # 头像链接与失败回退
 
 src/server/ai
@@ -440,6 +444,7 @@ components/icons ← 任意层
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
 - `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；`ai_accounts` 的读写同样带 `userId`，删除使用 `(id, userId)`。
 - 公开设置只包含显示名称、头像链接、Prompt 与账户摘要（末 4 位、模型、可用模型、添加时间），不包含任何密文。
+- 数据导出走 `exportCollection(userId)`，一次读取该账号全部收藏与文件夹；这是唯一不带 `kind` 的读取，因为它要覆盖全部分类，隔离仍由 `userId` 保证。
 
 ## 7. 渲染与状态
 
@@ -448,6 +453,7 @@ components/icons ← 任意层
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
 - 写操作通过 Server Action 完成，成功后调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态。
+- 数据导出是唯一的 Route Handler（`/api/export`）：下载需要文件响应头，不适合走 Server Action；鉴权用 `getSessionUser()`，未登录跳转 `/login`。
 - 列表、计数、排序、标签与文件夹条件全部在 SQL 中执行，客户端不再持有全量收藏。
 
 ## 8. 数据库连接

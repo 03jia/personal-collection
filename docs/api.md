@@ -1009,7 +1009,7 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 
 ## 6. 页面路由
 
-页面路由如下；当前没有其他 Route Handler。
+页面路由如下。除页面外只有一个 Route Handler：`GET /api/export?format=json|html`，详见 6.1。
 
 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- |
@@ -1021,11 +1021,27 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 
 `/sites` 与 `/skills` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
 
+### 6.1 `GET /api/export`
+
+导出当前账号的全部数据，返回文件下载。
+
+```ts
+GET /api/export?format=json   // 默认；完整备份
+GET /api/export?format=html   // Netscape 书签，只含网站收藏
+```
+
+- Node runtime，`dynamic = "force-dynamic"`，不缓存。
+- 使用 `getSessionUser()` 鉴权；未登录或 Session 失效时 `redirect("/login")`。
+- 数据层调用 `exportCollection(userId)` 一次读取该账号全部收藏与文件夹，均按 `userId` 隔离。
+- 响应头：`content-type` 为 `application/json` 或 `text/html`（UTF-8），`content-disposition: attachment; filename="collection-YYYY-MM-DD.json|html"`，`cache-control: no-store`。
+- JSON 结构：`{ version: 1, exportedAt, user: { email }, folders: [...], bookmarks: [...] }`。收藏字段与 `bookmarks` 表一致，但**不输出 `userId`**；不含 `ai_accounts`、密钥或 Session。
+- HTML 为 `<!DOCTYPE NETSCAPE-Bookmark-file-1>` 格式，`<H3>` 表示文件夹、`<A HREF ADD_DATE>` 表示书签；标题、文件夹名与 URL 做 HTML 转义。
+
 ## 7. 后续接口规划
 
 按优先级排列，实际实现前需先更新本文档与 PRD：
 
-已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理、AI 生成备注与个人设置。
+已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理、AI 生成备注与个人设置、数据导出。
 
 | 优先级 | 能力 | 说明 |
 | --- | --- | --- |

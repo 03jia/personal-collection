@@ -1,0 +1,34 @@
+import { redirect } from "next/navigation";
+import { exportCollection } from "@/server/db/bookmarks";
+import { getSessionUser } from "@/server/auth/session";
+import {
+  buildBookmarksHtml,
+  buildJsonExport,
+  exportFilename,
+  type ExportFormat,
+} from "@/features/export/export";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+export async function GET(request: Request) {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+
+  const format: ExportFormat =
+    new URL(request.url).searchParams.get("format") === "html" ? "html" : "json";
+
+  const { folders, bookmarks } = await exportCollection(user.id);
+  const exportedAt = new Date();
+  const input = { email: user.email, folders, bookmarks, exportedAt };
+  const body = format === "html" ? buildBookmarksHtml(input) : buildJsonExport(input);
+
+  return new Response(body, {
+    headers: {
+      "content-type":
+        format === "html" ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
+      "content-disposition": `attachment; filename="${exportFilename(format, exportedAt)}"`,
+      "cache-control": "no-store",
+    },
+  });
+}
