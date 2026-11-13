@@ -9,6 +9,7 @@ import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
 import {
   addAiAccountAction,
+  changePasswordAction,
   deleteAiAccountAction,
   getAiSettingsAction,
   refreshAiModelsAction,
@@ -21,7 +22,7 @@ import {
 import type { PublicAiAccount, PublicSettings } from "../types";
 import { UserAvatar } from "./user-avatar";
 
-type Tab = "profile" | "ai";
+type Tab = "profile" | "ai" | "security" | "data";
 
 const FIELD = "field";
 const LABEL = "form-label";
@@ -57,6 +58,11 @@ export function SettingsDialog({
   const [prompt, setPrompt] = useState(settings.aiPrompt ?? "");
   const [savingPrompt, setSavingPrompt] = useState(false);
 
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape" && !deleteTarget) onClose();
@@ -88,6 +94,26 @@ export function SettingsDialog({
 
     toast.success("资料已更新");
     router.refresh();
+  }
+
+  async function handleChangePassword() {
+    if (!currentPassword) return toast.error("请输入当前密码");
+    if (newPassword.length < 10) return toast.error("新密码至少 10 位");
+    if (newPassword !== confirmPassword) return toast.error("两次输入的新密码不一致");
+
+    setSavingPassword(true);
+    const result = await changePasswordAction({
+      currentPassword,
+      password: newPassword,
+      confirmPassword,
+    });
+    setSavingPassword(false);
+    if (!result.ok) return toast.error(result.message);
+
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    toast.success("密码已更新");
   }
 
   async function handleAddAccount() {
@@ -183,7 +209,7 @@ export function SettingsDialog({
             <h2 id={titleId} className="modal-title">
               设置
             </h2>
-            <p className="modal-hint">维护个人资料与 AI 生成偏好。</p>
+            <p className="modal-hint">维护个人资料、AI 生成偏好、安全与数据备份。</p>
           </div>
           <button
             type="button"
@@ -200,6 +226,8 @@ export function SettingsDialog({
             [
               ["profile", "个人资料"],
               ["ai", "AI 设置"],
+              ["security", "安全"],
+              ["data", "数据"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -279,7 +307,7 @@ export function SettingsDialog({
               </button>
             </div>
           </div>
-        ) : (
+        ) : tab === "ai" ? (
           <div className="mt-5">
             <div className="flex items-center justify-between">
               <span className={LABEL}>DeepSeek 账户</span>
@@ -478,6 +506,104 @@ export function SettingsDialog({
                   {savingPrompt ? "保存中…" : "保存 Prompt"}
                 </button>
               </div>
+            </div>
+          </div>
+        ) : tab === "data" ? (
+          <div className="mt-5 space-y-2">
+            <p className="text-[12.5px] leading-relaxed text-muted">
+              下载当前账号的全部收藏，作为离线备份。导出不包含 AI 账户与 API Key。
+            </p>
+
+            <a
+              href="/api/export?format=json"
+              className="flex items-center justify-between gap-3 rounded-[14px] border border-border bg-bg/30 px-4 py-3.5 transition-colors hover:border-ink/25 hover:bg-bg/60"
+            >
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium">完整备份（JSON）</span>
+                <span className="mt-0.5 block text-[11.5px] text-muted">
+                  网站与 Skills 的全部字段、文件夹、标签与备注。
+                </span>
+              </span>
+              <span className="btn btn-secondary btn-sm shrink-0">下载</span>
+            </a>
+
+            <a
+              href="/api/export?format=html"
+              className="flex items-center justify-between gap-3 rounded-[14px] border border-border bg-bg/30 px-4 py-3.5 transition-colors hover:border-ink/25 hover:bg-bg/60"
+            >
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium">浏览器书签（HTML）</span>
+                <span className="mt-0.5 block text-[11.5px] text-muted">
+                  保留文件夹层级，可导入 Chrome、Edge 或 Safari；只含网站收藏。
+                </span>
+              </span>
+              <span className="btn btn-secondary btn-sm shrink-0">下载</span>
+            </a>
+          </div>
+        ) : (
+          <div className="mt-5">
+            <p className="text-[12.5px] leading-relaxed text-muted">
+              修改登录密码，保存后立即生效。账号邮箱已验证，其它设备保持登录。
+            </p>
+
+            <div className="mt-4">
+              <label className={LABEL} htmlFor="settings-current-password">
+                当前密码
+              </label>
+              <input
+                id="settings-current-password"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                className={FIELD}
+              />
+            </div>
+
+            <div className="mt-3">
+              <label className={LABEL} htmlFor="settings-new-password">
+                新密码
+              </label>
+              <input
+                id="settings-new-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={10}
+                placeholder="至少 10 位"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                className={FIELD}
+              />
+            </div>
+
+            <div className="mt-3">
+              <label className={LABEL} htmlFor="settings-confirm-password">
+                确认新密码
+              </label>
+              <input
+                id="settings-confirm-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={10}
+                placeholder="再次输入新密码"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                className={FIELD}
+              />
+            </div>
+
+            <div className="mt-5 flex items-center justify-between gap-3">
+              <p className="text-[11.5px] leading-relaxed text-muted">
+                忘记当前密码？用登录页的「忘记密码」重置。
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleChangePassword()}
+                disabled={savingPassword}
+                className="btn btn-primary btn-sm shrink-0 disabled:opacity-50"
+              >
+                {savingPassword ? "保存中…" : "更新密码"}
+              </button>
             </div>
           </div>
         )}

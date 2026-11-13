@@ -1,87 +1,27 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { loginAction, registerAction, type AuthState } from "../actions";
-import { EyeIcon, EyeOffIcon } from "@/components/icons";
+import { DevMailLink } from "./dev-mail-link";
+import { PasswordField } from "@/components/password-field";
+import { ResendVerificationForm } from "./resend-verification-form";
 
 const initial: AuthState = { error: null };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-const FIELD =
-  "field mt-2";
-const FIELD_WITH_TOGGLE = `${FIELD} pr-11`;
+const FIELD = "field mt-2";
 const LABEL = "block text-[12.5px] font-medium tracking-[0.01em] text-muted";
-const SUBMIT =
-  "btn btn-primary mt-7 h-11 w-full disabled:opacity-60";
+const SUBMIT = "btn btn-primary mt-7 h-11 w-full disabled:opacity-60";
 
-function PasswordField({
-  id,
-  label,
-  autoComplete,
-  minLength,
-  placeholder,
-  value,
-  onChange,
-  error,
-  className,
-}: {
-  id: string;
-  label: string;
-  autoComplete: string;
-  minLength?: number;
-  placeholder: string;
-  value?: string;
-  onChange?: (value: string) => void;
-  error?: string | null;
-  className?: string;
-}) {
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <div className={className}>
-      <label className={LABEL} htmlFor={id}>
-        {label}
-      </label>
-      <div className="relative">
-        <input
-          id={id}
-          name={id}
-          type={visible ? "text" : "password"}
-          autoComplete={autoComplete}
-          required
-          minLength={minLength}
-          placeholder={placeholder}
-          value={value}
-          onChange={onChange ? (event) => onChange(event.target.value) : undefined}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
-          className={`${FIELD_WITH_TOGGLE} ${error ? "border-accent" : ""}`}
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((current) => !current)}
-          aria-label={visible ? "隐藏密码" : "显示密码"}
-          aria-pressed={visible}
-          className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted transition-colors hover:text-ink focus-visible:text-ink"
-        >
-          {visible ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
-        </button>
-      </div>
-      {error && (
-        <p id={`${id}-error`} className="mt-1.5 text-[12px] text-accent">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-export function AuthForm({ next }: { next?: string | null }) {
+export function AuthForm({ next, notice }: { next?: string | null; notice?: string | null }) {
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [loginState, login] = useActionState(loginAction, initial);
-  const [registerState, register] = useActionState(registerAction, initial);
+  const [loginState, login, loginPending] = useActionState(loginAction, initial);
+  const [registerState, register, registerPending] = useActionState(registerAction, initial);
   const error = mode === "login" ? loginState.error : registerState.error;
+  const unverified = mode === "login" && (loginState.error?.includes("尚未验证") ?? false);
+  const [pendingDismissed, setPendingDismissed] = useState(false);
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -91,6 +31,7 @@ export function AuthForm({ next }: { next?: string | null }) {
 
   function switchMode() {
     setMode(mode === "login" ? "register" : "login");
+    setPendingDismissed(false);
     setEmailError(null);
     setPassword("");
     setConfirm("");
@@ -130,6 +71,51 @@ export function AuthForm({ next }: { next?: string | null }) {
     setMismatch(false);
   }
 
+  if (mode === "register" && registerState.pendingEmail && !pendingDismissed) {
+    return (
+      <div>
+        <h2 className="font-display text-[28px] font-medium leading-tight tracking-[-0.025em]">
+          去邮箱验证
+        </h2>
+        <p className="mt-3 text-[14px] leading-relaxed text-muted">
+          账号已创建，验证邮件会发往{" "}
+          <span className="break-all font-mono text-[12.5px] text-ink">
+            {registerState.pendingEmail}
+          </span>
+          ，24 小时内有效。点邮件里的链接完成验证，验证后即登录。
+        </p>
+
+        {registerState.error && (
+          <p
+            role="alert"
+            className="mt-4 rounded-control border border-accent/20 bg-accent/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-accent"
+          >
+            {registerState.error}
+          </p>
+        )}
+
+        <DevMailLink link={registerState.devLink} label="立即验证" />
+
+        <ResendVerificationForm email={registerState.pendingEmail} />
+
+        <p className="mt-9 border-t border-border pt-5 font-mono text-[10.5px] leading-[1.8] text-muted">
+          未验证的账号不能登录。邮箱写错了请联系站点主人删除后重新注册。
+          <br />
+          <button
+            type="button"
+            onClick={() => {
+              setMode("login");
+              setPendingDismissed(true);
+            }}
+            className="underline decoration-border underline-offset-4 hover:text-ink"
+          >
+            返回登录
+          </button>
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="flex items-baseline justify-between">
@@ -145,8 +131,17 @@ export function AuthForm({ next }: { next?: string | null }) {
         </button>
       </div>
       <p className="mt-3 text-[14px] leading-relaxed text-muted">
-        {mode === "login" ? "用你的邮箱继续。" : "需要邀请码才能创建账号。"}
+        {mode === "login" ? "用你的邮箱继续。" : "需要邀请码，注册后要验证邮箱。"}
       </p>
+
+      {mode === "login" && notice && (
+        <p
+          role="status"
+          className="mt-4 rounded-control border border-border bg-bg/40 px-3.5 py-2.5 text-[13px] leading-relaxed text-muted"
+        >
+          {notice}
+        </p>
+      )}
 
       <form
         action={mode === "login" ? login : register}
@@ -194,6 +189,17 @@ export function AuthForm({ next }: { next?: string | null }) {
           className="mt-4"
         />
 
+        {mode === "login" && (
+          <div className="mt-2 flex justify-end">
+            <Link
+              href="/forgot"
+              className="text-[12px] text-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink hover:decoration-ink"
+            >
+              忘记密码？
+            </Link>
+          </div>
+        )}
+
         {mode === "register" && (
           <>
             <PasswordField
@@ -231,18 +237,39 @@ export function AuthForm({ next }: { next?: string | null }) {
         {(clientError || error) && (
           <p role="alert" className="mt-4 rounded-control border border-accent/20 bg-accent/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-accent">
             {clientError ?? error}
+            {unverified && (
+              <>
+                {" "}
+                <Link
+                  href="/verify"
+                  className="underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+                >
+                  重新发送验证邮件
+                </Link>
+              </>
+            )}
           </p>
         )}
 
-        <button type="submit" className={SUBMIT}>
-          {mode === "login" ? "进入收藏夹" : "创建并登录"}
+        <button
+          type="submit"
+          disabled={mode === "login" ? loginPending : registerPending}
+          className={SUBMIT}
+        >
+          {mode === "login"
+            ? loginPending
+              ? "登录中…"
+              : "进入收藏夹"
+            : registerPending
+              ? "创建中…"
+              : "创建账号"}
         </button>
       </form>
 
       <p className="mt-9 border-t border-border pt-5 font-mono text-[10.5px] leading-[1.8] text-muted">
         会话保存在 httpOnly Cookie 中，30 天有效。
         <br />
-        忘记密码请联系站点主人重置。
+        注册与修改密码都需要验证邮箱。
       </p>
     </div>
   );

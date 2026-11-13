@@ -822,6 +822,46 @@ export async function deleteFolder(userId: string, id: string): Promise<void> {
     .where(and(eq(folders.userId, userId), inArray(folders.id, ids)));
 }
 
+export type ExportedFolder = {
+  id: string;
+  kind: CollectionKind;
+  name: string;
+  parentId: string | null;
+  position: number;
+};
+
+export type CollectionExport = {
+  folders: ExportedFolder[];
+  bookmarks: Bookmark[];
+};
+
+export async function exportCollection(userId: string): Promise<CollectionExport> {
+  const db = getDb();
+  const [folderRows, bookmarkRows] = await Promise.all([
+    db
+      .select({
+        id: folders.id,
+        kind: folders.kind,
+        name: folders.name,
+        parentId: folders.parentId,
+        position: folders.position,
+      })
+      .from(folders)
+      .where(eq(folders.userId, userId))
+      .orderBy(asc(folders.kind), asc(folders.position), asc(folders.name)),
+    db
+      .select()
+      .from(bookmarks)
+      .where(eq(bookmarks.userId, userId))
+      .orderBy(asc(bookmarks.kind), asc(bookmarks.createdAt), asc(bookmarks.id)),
+  ]);
+
+  return {
+    folders: folderRows.map((row) => ({ ...row, kind: row.kind as CollectionKind })),
+    bookmarks: bookmarkRows.map(toBookmark),
+  };
+}
+
 export async function getStats(
   userId: string,
   kind: CollectionKind,

@@ -15,6 +15,7 @@
 
 ```text
 users 1 ─── n sessions
+users 1 ─── n auth_tokens（邮箱验证与重置密码的一次性 token）
 users 1 ─── 1 user_settings（个人资料、当前账户与 Prompt）
 users 1 ─── n ai_accounts（每个账户一份加密 Key 与模型选择）
 users 1 ─── n folders ─── n folders（自引用 parent_id）
@@ -37,6 +38,7 @@ rate_limits（与业务表无外键，按 bucket + key 计数）
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 用户 ID |
 | `email` | `text` | NOT NULL，唯一索引 `users_email_unique` | 注册时 trim 并转小写 |
 | `password_hash` | `text` | NOT NULL | scrypt 哈希，格式见 §3 |
+| `email_verified_at` | `timestamptz` | 可空 | 邮箱验证时间；`NULL` 表示未验证，未验证账号不能登录 |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
 
 索引：
@@ -238,6 +240,28 @@ create index ai_accounts_user_idx on ai_accounts (user_id);
 - 明文 Key 不落库、不返回客户端，界面只显示末 4 位。
 - 删除账户后，`user_settings.ai_active_account_id` 由外键置空，应用层自动切到最近添加的账户。
 
+### 2.8 `auth_tokens`
+
+邮箱验证与重置密码的一次性 token。浏览器只持有邮件链接里的原始 token，数据库只保存其 SHA-256。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `token_hash` | `text` | PK | token 的 SHA-256 十六进制 |
+| `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `type` | `text` | NOT NULL | `verify_email` 或 `reset_password` |
+| `expires_at` | `timestamptz` | NOT NULL | 验证 token 24 小时，重置 token 1 小时 |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+
+```sql
+create index auth_tokens_user_type_idx on auth_tokens (user_id, type);
+```
+
+行为：
+
+- 签发前先删除所有已过期记录，再删除该用户同类型的旧 token；重新发送邮件会让旧链接立刻失效。
+- 消费使用 `DELETE … WHERE token_hash = ? AND type = ? AND expires_at > now() RETURNING user_id`，一条语句完成校验与作废，只能成功一次。
+- 过期记录在下次签发时顺带清理；删除用户时随外键级联删除。
+
 ## 3. 密码哈希格式
 
 密码不明文存储，也不可逆。格式为：
@@ -339,7 +363,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 
 迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
 
-当前有六个迁移，必须按顺序执行：
+当前有七个迁移，必须按顺序执行：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -350,8 +374,11 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0004_pretty_wolf_cub.sql` | 创建 `ai_accounts` 表与索引，为 `user_settings` 增加 `ai_active_account_id` 外键 |
 | `drizzle/0005_sudden_storm.sql` | 删除 `user_settings.ai_key_encrypted` 与 `ai_key_hint`，Key 改由 `ai_accounts` 保存 |
 | `drizzle/0006_overconfident_ronan.sql` | 删除 `bookmarks.archived`，索引改为 `bookmarks_user_kind_created_idx` |
+| `drizzle/0007_same_masked_marvel.sql` | 创建 `auth_tokens` 表与索引，为 `users` 增加 `email_verified_at`，并把存量账号标记为已验证 |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败。执行前先确认目标数据库，再按文件名顺序运行。
+
+`0007` 里的 `UPDATE "users" SET "email_verified_at" = now()` 是刻意的：存量账号都是邮箱主人自己注册的，不补这一句会让所有人在上线后都无法登录。之后再注册的账号必须完成邮件验证。
 
 ## 6. 维护脚本
 

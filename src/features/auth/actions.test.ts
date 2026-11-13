@@ -1,12 +1,54 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { redirectMock, rateLimitMock, verifyPasswordMock } = vi.hoisted(() => ({
-  redirectMock: vi.fn(),
+const {
+  RedirectSentinel,
+  redirectMock,
+  rateLimitMock,
+  verifyPasswordMock,
+  findUserByEmailMock,
+  createUnverifiedUserMock,
+  markEmailVerifiedMock,
+  updatePasswordHashMock,
+  sendMailMock,
+  mailConfiguredMock,
+  issueAuthTokenMock,
+  consumeAuthTokenMock,
+  createSessionMock,
+  deleteUserSessionsMock,
+} = vi.hoisted(() => {
+  // Next 的 redirect() 会抛出一个特殊错误来中断执行；测试里照样抛出，
+  // 这样能在拦截后立刻停止，而不是继续跑到后面的写库逻辑。
+  class RedirectSentinel extends Error {
+    url: string;
+    constructor(url: string) {
+      super(`NEXT_REDIRECT:${url}`);
+      this.url = url;
+    }
+  }
+  return {
+  RedirectSentinel,
+  redirectMock: vi.fn((url: string) => {
+    throw new RedirectSentinel(url);
+  }),
   rateLimitMock: vi.fn(),
   verifyPasswordMock: vi.fn(() => true),
-}));
+  findUserByEmailMock: vi.fn(),
+  createUnverifiedUserMock: vi.fn(async () => "user-new"),
+  markEmailVerifiedMock: vi.fn(async () => {}),
+  updatePasswordHashMock: vi.fn(async () => {}),
+  sendMailMock: vi.fn(async () => {}),
+  mailConfiguredMock: vi.fn(() => false),
+  issueAuthTokenMock: vi.fn(async () => {}),
+  consumeAuthTokenMock: vi.fn(),
+  createSessionMock: vi.fn(async () => {}),
+  deleteUserSessionsMock: vi.fn(async () => {}),
+  };
+});
 
 vi.mock("next/navigation", () => ({ redirect: redirectMock }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+}));
 vi.mock("@/server/auth/rate-limit", () => ({
   clientIp: vi.fn(async () => "127.0.0.1"),
   consumeRateLimit: rateLimitMock,
@@ -17,28 +59,57 @@ vi.mock("@/server/auth/rate-limit", () => ({
   FETCH_QUOTA_MESSAGE: "请求过于频繁，请稍后再试",
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/server/db/client", () => ({
-  getDb: () => ({
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => [{ id: "user-1", passwordHash: "hash" }],
-        }),
-      }),
-    }),
-  }),
+vi.mock("@/server/db/users", () => ({
+  findUserByEmail: findUserByEmailMock,
+  createUnverifiedUser: createUnverifiedUserMock,
+  markEmailVerified: markEmailVerifiedMock,
+  updatePasswordHash: updatePasswordHashMock,
+}));
+vi.mock("@/server/db/auth-tokens", () => ({
+  issueAuthToken: issueAuthTokenMock,
+  consumeAuthToken: consumeAuthTokenMock,
+  deleteUserAuthTokens: vi.fn(async () => {}),
+}));
+vi.mock("@/server/mail/mailer", () => ({
+  mailEnabled: () => true,
+  mailConfigured: mailConfiguredMock,
+  sendMail: sendMailMock,
+  MailError: class MailError extends Error {},
 }));
 vi.mock("@/server/auth/password", () => ({
-  hashPassword: vi.fn(),
+  hashPassword: vi.fn((value: string) => `hashed:${value}`),
   verifyPassword: verifyPasswordMock,
 }));
 vi.mock("@/server/auth/session", () => ({
-  createSession: vi.fn(async () => {}),
+  createSession: createSessionMock,
+  deleteUserSessions: deleteUserSessionsMock,
   destroySession: vi.fn(async () => {}),
   getSessionUser: vi.fn(async () => null),
 }));
 
-import { loginAction } from "./actions";
+import {
+  loginAction as runLogin,
+  registerAction as runRegister,
+  resetPasswordAction as runReset,
+  verifyEmailAction as runVerify,
+  type AuthState,
+} from "./actions";
+
+/** 执行 Action，并吞掉 Next 的 redirect 抛出。 */
+async function settle<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof RedirectSentinel) return undefined as T;
+    throw error;
+  }
+}
+
+const loginAction = (state: AuthState, data: FormData) => settle(() => runLogin(state, data));
+const registerAction = (state: AuthState, data: FormData) => settle(() => runRegister(state, data));
+const resetPasswordAction = (state: AuthState, data: FormData) =>
+  settle(() => runReset(state, data));
+const verifyEmailAction = (data: FormData) => settle(() => runVerify(data));
 
 function form(fields: Record<string, string>) {
   const data = new FormData();
@@ -46,12 +117,23 @@ function form(fields: Record<string, string>) {
   return data;
 }
 
+const verifiedUser = {
+  id: "user-1",
+  email: "user@example.com",
+  passwordHash: "hash",
+  emailVerifiedAt: new Date("2026-01-01T00:00:00Z"),
+};
+
 describe("loginAction", () => {
   beforeEach(() => {
     redirectMock.mockClear();
-    verifyPasswordMock.mockClear();
+    verifyPasswordMock.mockReset();
+    verifyPasswordMock.mockReturnValue(true);
     rateLimitMock.mockReset();
     rateLimitMock.mockResolvedValue({ ok: true });
+    findUserByEmailMock.mockReset();
+    findUserByEmailMock.mockResolvedValue(verifiedUser);
+    createSessionMock.mockClear();
   });
 
   it("returns a rate limit error without checking credentials", async () => {
@@ -80,12 +162,297 @@ describe("loginAction", () => {
     expect(redirectMock).toHaveBeenCalledWith("/save?url=https%3A%2F%2Fexample.com");
   });
 
-  it("falls back to the root for an external next path", async () => {
+  it("falls back to /sites for an external next path", async () => {
     await loginAction(
       { error: null },
       form({ email: "user@example.com", password: "secret", next: "//evil.example" }),
     );
 
-    expect(redirectMock).toHaveBeenCalledWith("/");
+    expect(redirectMock).toHaveBeenCalledWith("/sites");
+  });
+
+  it("goes straight to /sites when no next path is given", async () => {
+    await loginAction(
+      { error: null },
+      form({ email: "user@example.com", password: "secret" }),
+    );
+
+    expect(redirectMock).toHaveBeenCalledWith("/sites");
+  });
+
+  it("blocks an account that has not verified its email", async () => {
+    findUserByEmailMock.mockResolvedValue({ ...verifiedUser, emailVerifiedAt: null });
+
+    const result = await loginAction(
+      { error: null },
+      form({ email: "user@example.com", password: "secret" }),
+    );
+
+    expect(result.error).toContain("尚未验证");
+    expect(createSessionMock).not.toHaveBeenCalled();
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("registerAction", () => {
+  beforeEach(() => {
+    redirectMock.mockClear();
+    rateLimitMock.mockReset();
+    rateLimitMock.mockResolvedValue({ ok: true });
+    findUserByEmailMock.mockReset();
+    findUserByEmailMock.mockResolvedValue(null);
+    createUnverifiedUserMock.mockClear();
+    issueAuthTokenMock.mockClear();
+    sendMailMock.mockClear();
+    process.env.SIGNUP_INVITE_CODE = "INVITE";
+  });
+
+  it("creates an unverified account and returns a pending state", async () => {
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "New@Example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(createUnverifiedUserMock).toHaveBeenCalledWith("new@example.com", "hashed:longpassword");
+    expect(issueAuthTokenMock).toHaveBeenCalledWith(
+      "user-new",
+      "verify_email",
+      expect.any(String),
+      24 * 60 * 60 * 1000,
+    );
+    expect(sendMailMock).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "new@example.com", subject: "验证你的邮箱" }),
+    );
+    expect(result.error).toBeNull();
+    expect(result.pendingEmail).toBe("new@example.com");
+    expect(result.devLink).toMatch(/^http:\/\/localhost:3000\/verify\?token=/);
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the pending panel when the verification mail fails to send", async () => {
+    sendMailMock.mockRejectedValueOnce(new Error("resend down"));
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(result.error).toBe("验证邮件发送失败，请稍后重新发送");
+    expect(result.pendingEmail).toBe("new@example.com");
+  });
+
+  it("reports a concurrent duplicate as already registered", async () => {
+    createUnverifiedUserMock.mockRejectedValueOnce(Object.assign(new Error("dup"), { code: "23505" }));
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(result).toEqual({ error: "该邮箱已注册" });
+  });
+
+  it("hides the dev link once a real mail channel is configured", async () => {
+    mailConfiguredMock.mockReturnValueOnce(true);
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(result.pendingEmail).toBe("new@example.com");
+    expect(result.devLink).toBeNull();
+  });
+
+  it("rejects a wrong invite code before creating the account", async () => {
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "WRONG",
+      }),
+    );
+
+    expect(result).toEqual({ error: "邀请码不正确" });
+    expect(createUnverifiedUserMock).not.toHaveBeenCalled();
+  });
+
+  it("counts a wrong invite in its own bucket, not the registration quota", async () => {
+    await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "WRONG",
+      }),
+    );
+
+    expect(rateLimitMock.mock.calls.map((call) => call[0].bucket)).toEqual(["register-invite"]);
+  });
+
+  it("stops invite guessing once the invite bucket is exhausted", async () => {
+    rateLimitMock.mockImplementation(async (input: { bucket: string }) =>
+      input.bucket === "register-invite"
+        ? { ok: false, retryAfterSeconds: 300 }
+        : { ok: true },
+    );
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "WRONG",
+      }),
+    );
+
+    expect(result).toEqual({ error: "尝试过于频繁，请 5 分钟后再试" });
+    expect(createUnverifiedUserMock).not.toHaveBeenCalled();
+  });
+
+  it("does not spend the registration quota on an email that is already taken", async () => {
+    findUserByEmailMock.mockResolvedValue(verifiedUser);
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "user@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(result).toEqual({ error: "该邮箱已注册" });
+    expect(rateLimitMock).not.toHaveBeenCalled();
+  });
+
+  it("does not count malformed input against any quota", async () => {
+    const result = await registerAction(
+      { error: null },
+      form({ email: "new@example.com", password: "short", confirmPassword: "short", invite: "INVITE" }),
+    );
+
+    expect(result).toEqual({ error: "邮箱格式不正确，或密码少于 10 位" });
+    expect(rateLimitMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks account creation when the registration quota is used up", async () => {
+    rateLimitMock.mockImplementation(async (input: { bucket: string }) =>
+      input.bucket === "register-ip" ? { ok: false, retryAfterSeconds: 600 } : { ok: true },
+    );
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(result).toEqual({ error: "尝试过于频繁，请 10 分钟后再试" });
+    expect(createUnverifiedUserMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("verifyEmailAction", () => {
+  beforeEach(() => {
+    redirectMock.mockClear();
+    consumeAuthTokenMock.mockReset();
+    markEmailVerifiedMock.mockClear();
+    createSessionMock.mockClear();
+  });
+
+  it("marks the email verified, signs in and redirects", async () => {
+    consumeAuthTokenMock.mockResolvedValue("user-1");
+
+    await verifyEmailAction(form({ token: "raw-token" }));
+
+    expect(consumeAuthTokenMock).toHaveBeenCalledWith(expect.any(String), "verify_email");
+    expect(markEmailVerifiedMock).toHaveBeenCalledWith("user-1");
+    expect(createSessionMock).toHaveBeenCalledWith("user-1");
+    expect(redirectMock).toHaveBeenCalledWith("/sites");
+  });
+
+  it("sends back to the invalid state when the token cannot be consumed", async () => {
+    consumeAuthTokenMock.mockResolvedValue(null);
+
+    await verifyEmailAction(form({ token: "raw-token" }));
+
+    expect(markEmailVerifiedMock).not.toHaveBeenCalled();
+    expect(createSessionMock).not.toHaveBeenCalled();
+    expect(redirectMock).toHaveBeenCalledWith("/verify?state=invalid");
+  });
+});
+
+describe("resetPasswordAction", () => {
+  beforeEach(() => {
+    redirectMock.mockClear();
+    consumeAuthTokenMock.mockReset();
+    updatePasswordHashMock.mockClear();
+    markEmailVerifiedMock.mockClear();
+    deleteUserSessionsMock.mockClear();
+  });
+
+  it("updates the password and clears every session", async () => {
+    consumeAuthTokenMock.mockResolvedValue("user-1");
+
+    await resetPasswordAction(
+      { error: null },
+      form({ token: "raw-token", password: "newpassword1", confirmPassword: "newpassword1" }),
+    );
+
+    expect(updatePasswordHashMock).toHaveBeenCalledWith("user-1", "hashed:newpassword1");
+    expect(deleteUserSessionsMock).toHaveBeenCalledWith("user-1");
+    expect(redirectMock).toHaveBeenCalledWith("/login?reset=1");
+  });
+
+  it("does not touch the password when the link is invalid", async () => {
+    consumeAuthTokenMock.mockResolvedValue(null);
+
+    const result = await resetPasswordAction(
+      { error: null },
+      form({ token: "raw-token", password: "newpassword1", confirmPassword: "newpassword1" }),
+    );
+
+    expect(result.error).toContain("链接无效");
+    expect(updatePasswordHashMock).not.toHaveBeenCalled();
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a short password before consuming the token", async () => {
+    const result = await resetPasswordAction(
+      { error: null },
+      form({ token: "raw-token", password: "short", confirmPassword: "short" }),
+    );
+
+    expect(result).toEqual({ error: "新密码至少 10 位" });
+    expect(consumeAuthTokenMock).not.toHaveBeenCalled();
   });
 });

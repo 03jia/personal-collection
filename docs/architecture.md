@@ -64,6 +64,7 @@ src/app
   skills/page.tsx         # Skills 收藏页，服务端取数
   save/page.tsx           # Bookmarklet 保存页，服务端鉴权并预填
   login/page.tsx          # 登录 / 注册页
+  api/export/route.ts     # 数据导出（JSON / 浏览器书签 HTML）
 
 src/features/auth
   actions.ts              # 注册、登录、退出、页面鉴权
@@ -92,11 +93,14 @@ src/features/skills
     skill-discovery.tsx   # skills.sh 搜索与结果列表
     skill-drawer.tsx      # 详情抽屉、保存表单与 AI 生成备注
 
+src/features/export
+  export.ts               # JSON 备份与 Netscape 书签 HTML 生成
+
 src/features/settings
   actions.ts              # 个人资料、AI Key、Prompt、测试连接与生成备注 Actions
   types.ts                # 客户端可见的设置快照类型
   components/
-    settings-dialog.tsx   # 个人资料 / AI 设置模态框
+    settings-dialog.tsx   # 个人资料 / AI 设置 / 数据模态框
     user-avatar.tsx       # 头像链接与失败回退
 
 src/server/ai
@@ -107,11 +111,18 @@ src/server/ai
 src/server/auth
   password.ts             # scrypt 哈希与校验
   session.ts              # Session 创建、销毁、读取
+  token.ts                # 一次性 token 生成与哈希
+  rate-limit.ts           # Postgres 固定窗口限流与抓取配额
+
+src/server/mail
+  mailer.ts               # 发信入口；目前只有开发模式日志实现
 
 src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
   bookmarks.ts            # 收藏与文件夹数据访问
+  users.ts                # 账号读取、创建与验证/密码更新
+  auth-tokens.ts          # 验证与重置 token 的签发与消费
   ai-accounts.ts          # DeepSeek 账户、当前账户与模型读写
   user-settings.ts        # 个人资料、Prompt 与公开设置快照
 
@@ -144,24 +155,59 @@ components/icons ← 任意层
 
 ## 4. 认证与会话
 
-### 4.1 注册
+### 4.1 注册与邮箱验证
 
-1. 读取 `SIGNUP_INVITE_CODE`，为空则直接拒绝。
+1. 读取 `SIGNUP_INVITE_CODE`，为空则直接拒绝；`mailEnabled()` 为 `false` 时返回“注册暂未开放：邮件服务未配置”。
 2. zod 校验邮箱、密码、确认密码与邀请码。
-3. 比较两次密码，再比较邀请码。
-4. 查询邮箱是否已存在。
-5. 使用 scrypt 生成密码哈希并插入 `users`。
-6. 创建 Session，写入 Cookie。
-7. `revalidatePath("/", "layout")` 后跳转 `/`（再重定向到 `/sites`）。
+3. 比较两次密码，不一致直接返回，不计入任何配额。
+4. 邀请码不一致时按 IP 扣减 `register-invite` 配额（20 次 / 小时）后返回“邀请码不正确”；输错邀请码不占用建号额度。
+5. 查询邮箱是否已存在；已存在直接返回“该邮箱已注册”，不计数。
+6. 真正建号前才按 IP 扣减 `register-ip` 配额（10 次 / 小时，只统计实际创建的账号），超额返回限流文案。
+7. 使用 scrypt 生成密码哈希，插入 `users`，`email_verified_at` 留空。
+8. 签发 `verify_email` token（24 小时）并发送验证邮件，返回“去邮箱验证”面板与待验证邮箱；没配发信渠道时同时回显链接。链接里会带上注册时的 `next`，验证后直接回到原路径。发信失败时账号保留、面板照常渲染错误与重发按钮。
+9. 用户打开邮件链接进入 `/verify?token=…`，页面只展示一个确认按钮；点击后 `verifyEmailAction` 用 `DELETE … RETURNING` 原子消费 token，写入 `email_verified_at`，创建 Session 并跳转 `next` 或 `/`。
+10. token 不存在、类型不符或已过期时跳转 `/verify?state=invalid`，页面提供重新发送表单；重新发送会先删掉该用户同类型的旧 token。
 
 ### 4.2 登录
 
-1. 邮箱规范化后查询用户。
-2. 使用 `timingSafeEqual` 校验 scrypt 哈希。
-3. 用户不存在与密码错误返回同一句“邮箱或密码不正确”，避免枚举。
-4. 创建 Session 并跳转 `/`。
+1. 按 IP 扣减 `login-ip` 配额，再按邮箱扣减 `login-email` 配额。
+2. 邮箱规范化后查询用户。
+3. 用户不存在与密码错误返回同一句“邮箱或密码不正确”，并等待 300ms，避免枚举。
+4. `email_verified_at` 为空时返回“邮箱尚未验证”，不创建 Session。
+5. 成功后清零该邮箱的失败计数，创建 Session 并跳转 `/`。
 
-### 4.3 Session
+### 4.3 找回密码
+
+1. `/forgot` 提交邮箱，按 IP 与邮箱分别扣减 `reset-send-ip` / `reset-send-email` 配额。
+2. 无论邮箱是否存在都返回同一句“如果该邮箱已注册，重置链接已发送”，避免枚举。
+3. 存在账号时签发 `reset_password` token（1 小时）并发送邮件。
+4. `/reset?token=…` 提交新密码，先校验长度与两次一致，再原子消费 token。
+5. 消费成功后更新 `password_hash`、写入 `email_verified_at`、删除该账号全部 Session，跳转 `/login?reset=1`。
+
+### 4.4 修改密码
+
+设置 → 安全里凭当前密码改密码：`changePasswordAction` 先 `requireUser()`，按用户扣减 `change-password` 配额（10 次 / 10 分钟），再读取账号、用 `timingSafeEqual` 校验当前密码，然后更新哈希并删除该账号未使用的验证 / 重置 token。当前设备保持登录，其它设备的 Session 保留。
+
+### 4.5 发信渠道
+
+`src/server/mail/mailer.ts` 是唯一的发信入口，`sendMail({ to, subject, text })` 是接入点。生产实现调用 Resend 的 HTTP API（`POST https://api.resend.com/emails`），用原生 `fetch`，不引入邮件库。
+
+配置来自两个环境变量：`RESEND_API_KEY` 与 `MAIL_FROM`。
+
+| 配置情况 | `mailEnabled()` | `sendMail` 行为 |
+| --- | --- | --- |
+| 两个变量都存在 | `true` | 调 Resend 发送；正文为纯文本 |
+| 缺任一个，且不是生产 | `true` | 整封邮件写入服务端日志，Action 把链接回显给页面（`devLink`） |
+| 缺任一个，且是生产 | `false` | 抛 `MailError("邮件服务未配置")`；注册、找回返回可读提示 |
+
+- 超时 8 秒，用 `AbortController` 中断；网络错误统一映射为“邮件发送失败，请稍后重试”。
+- 上游非 2xx 按状态码映射：401/403 → 鉴权失败，422 → 发件地址未验证，429 → 发信过于频繁；响应体只写服务端日志，截断到 300 字符，不返回客户端。
+- 注册流程把 `MailError` 的文案直接展示（账号刚创建，不涉及枚举）；重新发送验证与找回密码仍然只回中性提示，发信失败不改变响应，避免账号探测。
+- 邮件正文只包含链接，不含密码或其它凭证；发件域名必须已在 Resend 验证。
+- 链接的站点地址依次取 `APP_URL` → `VERCEL_URL` → （仅非生产）`Host` 头；生产环境三者都没有时抛 `MailError("站点地址未配置")`，不会让请求头决定收件人点开的域名。
+- 页面上的 `devLink` 只在 `mailConfigured()` 为 `false` 时返回；一旦接上 Resend，链接只出现在邮件里，避免任何人都能在页面上直接拿到验证或重置链接。
+
+### 4.6 Session
 
 | 项 | 值 |
 | --- | --- |
@@ -174,7 +220,7 @@ components/icons ← 任意层
 
 读取流程：Cookie → 哈希 → `sessions` 联表 `users` → 校验 `expiresAt > now()`。无效、过期或不存在均视为未登录。
 
-### 4.4 页面与 Action 鉴权
+### 4.7 页面与 Action 鉴权
 
 - 页面：`requirePageUser(nextPath?)`，未登录 `redirect("/login")`；传入 `nextPath` 时跳转 `/login?next=...`，登录或注册成功后回到该路径。`next` 由 `safeNextPath` 校验，只允许站内路径。
 - 登录页读取并校验 `next` 后传给 `AuthForm`；登录与注册 Action 使用同一校验函数，拒绝 `//`、反斜杠与控制字符，避免开放重定向。
@@ -183,22 +229,28 @@ components/icons ← 任意层
 - AI 生成 Action 先 `requireUser()`，再读取并解密当前用户的 Key、扣减 `ai-user` 配额；设置类 Action 同样只读写当前 `userId` 的 `user_settings`，Key 永不下发。
 - 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。
 
-### 4.5 限流与抓取配额
+### 4.8 限流与抓取配额
 
 限流使用 Postgres 固定窗口计数表 `rate_limits`，键为 `(bucket, key)`，每次请求原子地插入或累加；Vercel 多实例共享同一份计数，不依赖单机内存。
 
 | 桶 | 维度 | 限制 | 说明 |
 | --- | --- | --- | --- |
-| `login-ip` | 客户端 IP（`x-forwarded-for` 首项） | 30 次 / 10 分钟 | 覆盖同一个出口 IP 的暴力尝试 |
+| `login-ip` | 客户端 IP（`x-real-ip`，退回 `x-forwarded-for` 最后一跳） | 30 次 / 10 分钟 | 覆盖同一个出口 IP 的暴力尝试 |
+| `change-password` | 用户 id | 10 次 / 10 分钟 | 限制凭 Session 猜当前密码 |
 | `login-email` | 规范化邮箱 | 10 次 / 10 分钟 | 成功登录后清零，避免误伤正常用户 |
-| `register-ip` | 客户端 IP | 10 次 / 小时 | 限制邀请码与邮箱枚举 |
+| `register-ip` | 客户端 IP | 10 次 / 小时 | 只统计实际创建的账号；格式错误、密码不一致、邮箱已存在都不计数 |
+| `register-invite` | 客户端 IP | 20 次 / 小时 | 输错邀请码的次数，单独计数，避免无限猜码又不误伤建号额度 |
+| `verify-send-ip` | 客户端 IP | 10 次 / 小时 | 重新发送验证邮件 |
+| `verify-send-email` | 规范化邮箱 | 3 次 / 小时 | 防止向同一邮箱轰炸 |
+| `reset-send-ip` | 客户端 IP | 10 次 / 小时 | 申请重置链接 |
+| `reset-send-email` | 规范化邮箱 | 3 次 / 小时 | 防止向同一邮箱轰炸 |
 | `fetch-user` | 用户 id | 600 次 / 小时 | 所有外部抓取共用；导入元数据按条目数计费 |
 | `ai-user` | 用户 id | 30 次 / 小时 | 网站与 Skill 的 AI 生成共用；测试连接不计入 |
 
 - 登录失败额外等待 300ms 再返回，降低脚本尝试速度；成功与失败提示一致，不泄露账号是否存在。
 - 超过限制时返回“尝试过于频繁，请 N 分钟后再试”，不暴露内部计数。
 - 计数窗口按 `window_start` 固定长度滚动；每小时清理一次超过 24 小时的记录。
-- 客户端 IP 来自反向代理头，属于尽力而为：伪造 `x-forwarded-for` 只能绕过 IP 维度，邮箱与用户维度仍然生效。
+- 客户端 IP 优先取平台设置的 `x-real-ip`，没有时取 `x-forwarded-for` 的最后一跳（代理追加的那个）；仍属尽力而为，邮箱与用户维度不受影响。
 - 抓取配额不区分入口，`previewSiteAction`、`fetchImportMetaAction`、Skills 搜索、详情与刷新都会扣减；超限返回“请求过于频繁，请稍后再试”。
 
 ## 5. 关键流程
@@ -440,6 +492,7 @@ components/icons ← 任意层
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
 - `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；`ai_accounts` 的读写同样带 `userId`，删除使用 `(id, userId)`。
 - 公开设置只包含显示名称、头像链接、Prompt 与账户摘要（末 4 位、模型、可用模型、添加时间），不包含任何密文。
+- 数据导出走 `exportCollection(userId)`，一次读取该账号全部收藏与文件夹；这是唯一不带 `kind` 的读取，因为它要覆盖全部分类，隔离仍由 `userId` 保证。
 
 ## 7. 渲染与状态
 
@@ -448,6 +501,7 @@ components/icons ← 任意层
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
 - 写操作通过 Server Action 完成，成功后调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态。
+- 数据导出是唯一的 Route Handler（`/api/export`）：下载需要文件响应头，不适合走 Server Action；鉴权用 `getSessionUser()`，未登录跳转 `/login`。
 - 列表、计数、排序、标签与文件夹条件全部在 SQL 中执行，客户端不再持有全量收藏。
 
 ## 8. 数据库连接
@@ -495,7 +549,9 @@ npm run build    # 生产构建
 3. **已完成**：bookmarklet 一键保存、编辑态元信息重新读取。
 4. **已完成**：标签管理。
 5. **已完成**：AI 生成备注与个人设置（DeepSeek、用户自带 Key）。
-6. **P2 体验**：仪表盘、密码自助重置。
+6. **已完成**：邮箱验证、自助找回密码、设置内改密码。
+7. **已完成**：接入 Resend 发信渠道（`email.aijy.site`）。
+8. **P2 体验**：仪表盘、发信失败告警。
 
 ## 12. 决策记录
 
@@ -503,6 +559,9 @@ npm run build    # 生产构建
 | --- | --- | --- |
 | 自建认证而非 Supabase Auth | 邀请码与 Session 可控，无额外 SDK | 需自行处理限流、重置与安全加固 |
 | Session 存库 | 可立即吊销，服务端可审计 | 每次鉴权多一次查询 |
+| 验证与重置用一次性 token 表 | 不依赖内存或签名密钥，重新发送即可作废旧链接 | 每次校验多一次数据库读写 |
+| 发信集中到 `sendMail` 一个入口 | 换渠道只改一个文件，调用方与测试不受影响 | 邮件模板与重试策略也只能在这一层做 |
+| 用 Resend HTTP API 而不是 SMTP | 一次 `fetch` 即可，不引入 nodemailer 依赖，Vercel 上无需长连接 | 依赖第三方服务；换渠道要重写 `sendMail` |
 | 关闭 RLS | 应用不使用 Supabase 客户端，连接串为服务端专用 | 隔离完全依赖代码纪律 |
 | 收藏筛选下沉到 SQL | 大数据量下只取当前页，统计与全选结果准确 | 每次筛选变化都要求请求服务端，需要防抖与丢弃过期响应 |
 | 删除文件夹保留收藏 | 避免误删用户资料 | 与参考项目语义不同，需在 UI 明确说明 |

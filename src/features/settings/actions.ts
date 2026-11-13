@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
+import { hashPassword, verifyPassword } from "@/server/auth/password";
 import {
   consumeFetchQuota,
   consumeRateLimit,
@@ -19,6 +20,8 @@ import {
   updateAiAccountModel,
 } from "@/server/db/ai-accounts";
 import { getPublicSettings, saveAiPrompt, saveProfile } from "@/server/db/user-settings";
+import { findUserById, updatePasswordHash } from "@/server/db/users";
+import { deleteUserAuthTokens } from "@/server/db/auth-tokens";
 import type { PublicSettings } from "./types";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
 import { parseSkillMeta } from "@/lib/kinds";
@@ -58,6 +61,12 @@ const aiAccountSchema = z.object({
 
 const aiPromptSchema = z.object({
   prompt: z.string().max(2000),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  password: z.string().min(10).max(200),
+  confirmPassword: z.string().min(10).max(200),
 });
 
 const idSchema = z.string().uuid();
@@ -388,5 +397,39 @@ export async function generateSkillIntroAction(raw: unknown): Promise<Result<str
     }
 
     return { ok: true as const, value: text };
+  });
+}
+
+export async function changePasswordAction(raw: unknown): Promise<Result> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = changePasswordSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, message: "新密码至少 10 位" };
+    if (parsed.data.password !== parsed.data.confirmPassword) {
+      return { ok: false as const, message: "两次输入的新密码不一致" };
+    }
+
+    // 当前密码是唯一的凭证校验，限制猜测次数（scrypt 本身也很吃 CPU）。
+    const limit = await consumeRateLimit({
+      bucket: "change-password",
+      key: user.id,
+      limit: 10,
+      windowSeconds: 600,
+    });
+    if (!limit.ok) return { ok: false as const, message: rateLimitMessage(limit.retryAfterSeconds) };
+
+    const record = await findUserById(user.id);
+    if (!record) return { ok: false as const, message: "账号不存在" };
+    if (!verifyPassword(parsed.data.currentPassword, record.passwordHash)) {
+      return { ok: false as const, message: "当前密码不正确" };
+    }
+    if (parsed.data.password === parsed.data.currentPassword) {
+      return { ok: false as const, message: "新密码不能与当前密码相同" };
+    }
+
+    await updatePasswordHash(user.id, hashPassword(parsed.data.password));
+    // 旧的重置链接不该还能改一次密码。
+    await deleteUserAuthTokens(user.id);
+    return { ok: true as const };
   });
 }
