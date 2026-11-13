@@ -15,7 +15,7 @@ export default async function LoginPage({
   const params = await searchParams;
   const next = safeNextPath(params.next);
   const notice = params.reset === "1" ? "密码已重置，请用新密码登录。" : null;
-  if (await getSessionUser()) redirect(next ?? "/");
+  if (await getSessionUser()) redirect(next ?? "/sites");
 
   return (
     <main className="login-shell">

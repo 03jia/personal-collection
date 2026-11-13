@@ -119,7 +119,8 @@ registerAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | 两次密码不一致 | `两次输入的密码不一致` |
 | 邀请码错误 | `邀请码不正确` |
 | 邮箱已存在（含并发提交撞唯一索引） | `该邮箱已注册` |
-| 同一 IP 超过 10 次 / 小时 | `尝试过于频繁，请 N 分钟后再试` |
+| 同一 IP 建号超过 10 次 / 小时 | `尝试过于频繁，请 N 分钟后再试` |
+| 同一 IP 输错邀请码超过 20 次 / 小时 | `尝试过于频繁，请 N 分钟后再试` |
 | 发信抛错 | `MailError` 的文案：`邮件服务未配置`、`发件地址未验证`、`邮件服务鉴权失败`、`发信过于频繁`、`邮件发送失败，请稍后重试` |
 
 说明：
@@ -127,7 +128,8 @@ registerAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 - 邀请码是所有受邀用户共用的一个值，不是每人独立邀请码。
 - 前端先用 `^[^\s@]+@[^\s@]+\.[^\s@]{2,}$` 校验邮箱，并在注册时校验密码非空、至少 10 位、确认密码一致；服务端 zod 校验仍是最终判定。
 - 注册不再直接创建 Session；未验证账号登录会被拒绝。
-- 邮箱唯一性先查后插；并发注册同一邮箱时，数据库唯一索引会抛错，最终由 Next 的错误边界处理，当前没有转换为友好提示。
+- 限流只统计实际创建账号的请求：格式错误、两次密码不一致、邮箱已注册都不计数；输错邀请码单独计入 `register-invite`。
+- 邮箱唯一性先查后插；并发注册同一邮箱时由数据库唯一索引（`23505`）兜底，同样返回 `该邮箱已注册`。
 - 发信失败时账号仍保留且未验证，用户可通过 `/verify` 重新发送。
 
 ### 2.2 `loginAction`
@@ -146,7 +148,7 @@ loginAction(prevState: AuthState, formData: FormData): Promise<AuthState>
 | `password` | string | 1–200 字符 |
 | `next` | string | 可选，站内路径；登录成功后回跳，非法值忽略 |
 
-成功行为：创建 Session，`revalidatePath("/", "layout")`，`redirect(next ?? "/")`。
+成功行为：创建 Session，`revalidatePath("/", "layout")`，`redirect(next ?? "/sites")`。未带 `next` 时直接进入收藏夹，不经过 `/`。
 
 错误：
 
@@ -175,7 +177,7 @@ verifyEmailAction(formData: FormData): Promise<void>
 | `token` | 邮件链接里的原始 token |
 | `next` | 可选，站内路径；通过 `safeNextPath` 校验 |
 
-行为：`consumeAuthToken(hash, "verify_email")` → `markEmailVerified` → `createSession` → `redirect(next ?? "/")`。token 缺失、类型不符或过期时 `redirect("/verify?state=invalid")`，不做任何写操作。
+行为：`consumeAuthToken(hash, "verify_email")` → `markEmailVerified` → `createSession` → `redirect(next ?? "/sites")`。token 缺失、类型不符或过期时 `redirect("/verify?state=invalid")`，不做任何写操作。
 
 页面对 token 的处理是“先展示、再确认”：GET 链接只渲染按钮，必须点按钮才消费，避免邮件安全扫描预取链接。
 

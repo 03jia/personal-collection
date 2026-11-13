@@ -158,14 +158,15 @@ components/icons ← 任意层
 ### 4.1 注册与邮箱验证
 
 1. 读取 `SIGNUP_INVITE_CODE`，为空则直接拒绝；`mailEnabled()` 为 `false` 时返回“注册暂未开放：邮件服务未配置”。
-2. 按 IP 扣减 `register-ip` 配额。
-3. zod 校验邮箱、密码、确认密码与邀请码。
-4. 比较两次密码，再比较邀请码。
-5. 查询邮箱是否已存在。
-6. 使用 scrypt 生成密码哈希，插入 `users`，`email_verified_at` 留空。
-7. 签发 `verify_email` token（24 小时）并发送验证邮件，返回“去邮箱验证”面板与待验证邮箱；没配发信渠道时同时回显链接。链接里会带上注册时的 `next`，验证后直接回到原路径。发信失败时账号保留、面板照常渲染错误与重发按钮。
-8. 用户打开邮件链接进入 `/verify?token=…`，页面只展示一个确认按钮；点击后 `verifyEmailAction` 用 `DELETE … RETURNING` 原子消费 token，写入 `email_verified_at`，创建 Session 并跳转 `next` 或 `/`。
-9. token 不存在、类型不符或已过期时跳转 `/verify?state=invalid`，页面提供重新发送表单；重新发送会先删掉该用户同类型的旧 token。
+2. zod 校验邮箱、密码、确认密码与邀请码。
+3. 比较两次密码，不一致直接返回，不计入任何配额。
+4. 邀请码不一致时按 IP 扣减 `register-invite` 配额（20 次 / 小时）后返回“邀请码不正确”；输错邀请码不占用建号额度。
+5. 查询邮箱是否已存在；已存在直接返回“该邮箱已注册”，不计数。
+6. 真正建号前才按 IP 扣减 `register-ip` 配额（10 次 / 小时，只统计实际创建的账号），超额返回限流文案。
+7. 使用 scrypt 生成密码哈希，插入 `users`，`email_verified_at` 留空。
+8. 签发 `verify_email` token（24 小时）并发送验证邮件，返回“去邮箱验证”面板与待验证邮箱；没配发信渠道时同时回显链接。链接里会带上注册时的 `next`，验证后直接回到原路径。发信失败时账号保留、面板照常渲染错误与重发按钮。
+9. 用户打开邮件链接进入 `/verify?token=…`，页面只展示一个确认按钮；点击后 `verifyEmailAction` 用 `DELETE … RETURNING` 原子消费 token，写入 `email_verified_at`，创建 Session 并跳转 `next` 或 `/`。
+10. token 不存在、类型不符或已过期时跳转 `/verify?state=invalid`，页面提供重新发送表单；重新发送会先删掉该用户同类型的旧 token。
 
 ### 4.2 登录
 
@@ -237,7 +238,8 @@ components/icons ← 任意层
 | `login-ip` | 客户端 IP（`x-real-ip`，退回 `x-forwarded-for` 最后一跳） | 30 次 / 10 分钟 | 覆盖同一个出口 IP 的暴力尝试 |
 | `change-password` | 用户 id | 10 次 / 10 分钟 | 限制凭 Session 猜当前密码 |
 | `login-email` | 规范化邮箱 | 10 次 / 10 分钟 | 成功登录后清零，避免误伤正常用户 |
-| `register-ip` | 客户端 IP | 10 次 / 小时 | 限制邀请码与邮箱枚举 |
+| `register-ip` | 客户端 IP | 10 次 / 小时 | 只统计实际创建的账号；格式错误、密码不一致、邮箱已存在都不计数 |
+| `register-invite` | 客户端 IP | 20 次 / 小时 | 输错邀请码的次数，单独计数，避免无限猜码又不误伤建号额度 |
 | `verify-send-ip` | 客户端 IP | 10 次 / 小时 | 重新发送验证邮件 |
 | `verify-send-email` | 规范化邮箱 | 3 次 / 小时 | 防止向同一邮箱轰炸 |
 | `reset-send-ip` | 客户端 IP | 10 次 / 小时 | 申请重置链接 |

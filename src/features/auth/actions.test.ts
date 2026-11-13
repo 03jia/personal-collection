@@ -162,13 +162,22 @@ describe("loginAction", () => {
     expect(redirectMock).toHaveBeenCalledWith("/save?url=https%3A%2F%2Fexample.com");
   });
 
-  it("falls back to the root for an external next path", async () => {
+  it("falls back to /sites for an external next path", async () => {
     await loginAction(
       { error: null },
       form({ email: "user@example.com", password: "secret", next: "//evil.example" }),
     );
 
-    expect(redirectMock).toHaveBeenCalledWith("/");
+    expect(redirectMock).toHaveBeenCalledWith("/sites");
+  });
+
+  it("goes straight to /sites when no next path is given", async () => {
+    await loginAction(
+      { error: null },
+      form({ email: "user@example.com", password: "secret" }),
+    );
+
+    expect(redirectMock).toHaveBeenCalledWith("/sites");
   });
 
   it("blocks an account that has not verified its email", async () => {
@@ -289,6 +298,87 @@ describe("registerAction", () => {
     expect(result).toEqual({ error: "邀请码不正确" });
     expect(createUnverifiedUserMock).not.toHaveBeenCalled();
   });
+
+  it("counts a wrong invite in its own bucket, not the registration quota", async () => {
+    await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "WRONG",
+      }),
+    );
+
+    expect(rateLimitMock.mock.calls.map((call) => call[0].bucket)).toEqual(["register-invite"]);
+  });
+
+  it("stops invite guessing once the invite bucket is exhausted", async () => {
+    rateLimitMock.mockImplementation(async (input: { bucket: string }) =>
+      input.bucket === "register-invite"
+        ? { ok: false, retryAfterSeconds: 300 }
+        : { ok: true },
+    );
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "WRONG",
+      }),
+    );
+
+    expect(result).toEqual({ error: "尝试过于频繁，请 5 分钟后再试" });
+    expect(createUnverifiedUserMock).not.toHaveBeenCalled();
+  });
+
+  it("does not spend the registration quota on an email that is already taken", async () => {
+    findUserByEmailMock.mockResolvedValue(verifiedUser);
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "user@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(result).toEqual({ error: "该邮箱已注册" });
+    expect(rateLimitMock).not.toHaveBeenCalled();
+  });
+
+  it("does not count malformed input against any quota", async () => {
+    const result = await registerAction(
+      { error: null },
+      form({ email: "new@example.com", password: "short", confirmPassword: "short", invite: "INVITE" }),
+    );
+
+    expect(result).toEqual({ error: "邮箱格式不正确，或密码少于 10 位" });
+    expect(rateLimitMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks account creation when the registration quota is used up", async () => {
+    rateLimitMock.mockImplementation(async (input: { bucket: string }) =>
+      input.bucket === "register-ip" ? { ok: false, retryAfterSeconds: 600 } : { ok: true },
+    );
+
+    const result = await registerAction(
+      { error: null },
+      form({
+        email: "new@example.com",
+        password: "longpassword",
+        confirmPassword: "longpassword",
+        invite: "INVITE",
+      }),
+    );
+
+    expect(result).toEqual({ error: "尝试过于频繁，请 10 分钟后再试" });
+    expect(createUnverifiedUserMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("verifyEmailAction", () => {
@@ -307,7 +397,7 @@ describe("verifyEmailAction", () => {
     expect(consumeAuthTokenMock).toHaveBeenCalledWith(expect.any(String), "verify_email");
     expect(markEmailVerifiedMock).toHaveBeenCalledWith("user-1");
     expect(createSessionMock).toHaveBeenCalledWith("user-1");
-    expect(redirectMock).toHaveBeenCalledWith("/");
+    expect(redirectMock).toHaveBeenCalledWith("/sites");
   });
 
   it("sends back to the invalid state when the token cannot be consumed", async () => {

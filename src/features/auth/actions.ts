@@ -57,6 +57,7 @@ const LOGIN_IP_LIMIT = 30;
 const LOGIN_EMAIL_LIMIT = 10;
 const LOGIN_WINDOW_SECONDS = 600;
 const REGISTER_IP_LIMIT = 10;
+const REGISTER_INVITE_LIMIT = 20;
 const REGISTER_WINDOW_SECONDS = 3600;
 const LOGIN_FAILURE_DELAY_MS = 300;
 
@@ -112,14 +113,6 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
   if (!expectedInvite) return { error: "注册已关闭" };
   if (!mailEnabled()) return { error: "注册暂未开放：邮件服务未配置" };
 
-  const registerLimit = await consumeRateLimit({
-    bucket: "register-ip",
-    key: await clientIp(),
-    limit: REGISTER_IP_LIMIT,
-    windowSeconds: REGISTER_WINDOW_SECONDS,
-  });
-  if (!registerLimit.ok) return { error: rateLimitMessage(registerLimit.retryAfterSeconds) };
-
   const parsed = registerSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -132,11 +125,28 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
   if (parsed.data.password !== parsed.data.confirmPassword) {
     return { error: "两次输入的密码不一致" };
   }
+  // 输错邀请码不占用建号额度，但单独计数，避免无限猜邀请码。
   if (parsed.data.invite.trim() !== expectedInvite) {
+    const guessLimit = await consumeRateLimit({
+      bucket: "register-invite",
+      key: await clientIp(),
+      limit: REGISTER_INVITE_LIMIT,
+      windowSeconds: REGISTER_WINDOW_SECONDS,
+    });
+    if (!guessLimit.ok) return { error: rateLimitMessage(guessLimit.retryAfterSeconds) };
     return { error: "邀请码不正确" };
   }
 
   if (await findUserByEmail(parsed.data.email)) return { error: "该邮箱已注册" };
+
+  // 只有真正要建号时才扣额度：格式错误、密码不一致、邀请码错误、邮箱已存在都不计数。
+  const registerLimit = await consumeRateLimit({
+    bucket: "register-ip",
+    key: await clientIp(),
+    limit: REGISTER_IP_LIMIT,
+    windowSeconds: REGISTER_WINDOW_SECONDS,
+  });
+  if (!registerLimit.ok) return { error: rateLimitMessage(registerLimit.retryAfterSeconds) };
 
   let userId: string;
   try {
@@ -205,7 +215,7 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
   await resetRateLimit("login-email", parsed.data.email);
   await createSession(user.id);
   revalidatePath("/", "layout");
-  redirect(safeNextPath(formData.get("next")) ?? "/");
+  redirect(safeNextPath(formData.get("next")) ?? "/sites");
 }
 
 /** `/verify` 页面的确认按钮：一次性消费 token，验证邮箱并直接登录。 */
@@ -220,7 +230,7 @@ export async function verifyEmailAction(formData: FormData): Promise<void> {
   await markEmailVerified(userId);
   await createSession(userId);
   revalidatePath("/", "layout");
-  redirect(next ?? "/");
+  redirect(next ?? "/sites");
 }
 
 export async function resendVerificationAction(
