@@ -44,6 +44,9 @@ export type ListInput = {
   offset?: number;
 };
 
+// 只有信息不完整时才写入 meta.partial: true，缺这个键的旧数据按信息完整处理。
+const onlyPartial = sql`coalesce(${bookmarks.meta}->>'partial', 'false') = 'true'`;
+
 const toBookmark = (row: typeof bookmarks.$inferSelect): Bookmark => ({
   ...row,
   kind: row.kind as CollectionKind,
@@ -65,9 +68,7 @@ function listConditions(input: Omit<ListInput, "limit" | "offset">): SQL[] {
 
   if (input.tag) conditions.push(sql`${input.tag} = any(${bookmarks.tags})`);
 
-  if (input.partialOnly) {
-    conditions.push(sql`(${bookmarks.meta}->>'partial') is distinct from 'false'`);
-  }
+  if (input.partialOnly) conditions.push(onlyPartial);
 
   const keyword = input.q?.trim();
   if (keyword) {
@@ -173,7 +174,7 @@ export async function countPartialBookmarks(
       and(
         eq(bookmarks.userId, userId),
         eq(bookmarks.kind, kind),
-        sql`(${bookmarks.meta}->>'partial') is distinct from 'false'`,
+        onlyPartial,
       ),
     );
   return rows[0]?.value ?? 0;
@@ -252,18 +253,6 @@ export async function listTags(
   return rows;
 }
 
-const normalizedTagsSql = sql`(
-  select coalesce(array_agg(tag order by ord), '{}')
-  from (
-    select btrim(tag) as tag, min(ord) as ord
-    from unnest(${bookmarks.tags}) with ordinality as u(tag, ord)
-    where btrim(tag) <> ''
-    group by btrim(tag)
-    order by ord
-    limit 8
-  ) normalized
-)`;
-
 export async function renameTag(
   userId: string,
   kind: CollectionKind,
@@ -313,24 +302,6 @@ export async function deleteTag(
         eq(bookmarks.userId, userId),
         eq(bookmarks.kind, kind),
         sql`${name} = any(${bookmarks.tags})`,
-      ),
-    )
-    .returning({ id: bookmarks.id });
-  return rows.length;
-}
-
-export async function cleanupTags(
-  userId: string,
-  kind: CollectionKind,
-): Promise<number> {
-  const rows = await getDb()
-    .update(bookmarks)
-    .set({ tags: normalizedTagsSql, updatedAt: new Date() })
-    .where(
-      and(
-        eq(bookmarks.userId, userId),
-        eq(bookmarks.kind, kind),
-        sql`${bookmarks.tags} is distinct from ${normalizedTagsSql}`,
       ),
     )
     .returning({ id: bookmarks.id });

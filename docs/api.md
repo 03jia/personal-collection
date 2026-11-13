@@ -706,19 +706,6 @@ deleteTagAction(
 - 只移除标签本身，不删除收藏。
 - 返回受影响条数。
 
-### 3.19 `cleanupTagsAction`
-
-整理当前用户、当前分类的标签数组：去掉空白标签、按首次出现顺序去重、截断到 8 个。
-
-```ts
-cleanupTagsAction(
-  kind: CollectionKind,
-): Promise<{ ok: true; updated: number } | { ok: false; message: string }>
-```
-
-- 只更新标签数组确实发生变化的条目，不无谓修改 `updated_at`。
-- 标签不单独存表，因此不存在“未被引用的标签”；清理针对收藏上的数组值。
-
 ## 4. Skills 接口
 
 Skills 相关 Action 均位于 `src/features/skills/actions.ts`，全部要求登录。外部请求固定指向 skills.sh 与 raw.githubusercontent.com，不接受客户端传入任意抓取地址。

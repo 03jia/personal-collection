@@ -381,6 +381,8 @@ export function BookmarkDialog({
             value={tagDraft}
             onChange={(event) => setTagDraft(event.target.value)}
             onKeyDown={(event) => {
+              // 中文输入法用回车确认候选词时也会触发 keydown，此时不该添加标签
+              if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter" || event.key === ",") {
                 event.preventDefault();
                 addTag(tagDraft);

@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
+import { copyText } from "@/lib/clipboard";
 import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { generateSkillIntroAction } from "@/features/settings/actions";
 import { NoteField } from "@/features/settings/components/note-field";
 import { saveSkillAction } from "../actions";
+import { createFolderAction } from "@/features/sites/actions";
+import { FolderDialog } from "@/features/sites/components/folder-dialog";
 import { FolderPicker } from "@/features/sites/components/folder-picker";
 
 export type SkillDetailData = {
@@ -46,6 +49,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   const [saving, setSaving] = useState(false);
   const [generatingNote, setGeneratingNote] = useState(false);
   const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState(false);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -64,8 +68,19 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
 
   async function copyCommand() {
     if (!detail.installCommand) return toast.error("这个技能没有提供安装命令");
-    await navigator.clipboard.writeText(detail.installCommand);
-    toast.success("安装命令已复制");
+    const copied = await copyText(detail.installCommand);
+    if (copied) toast.success("安装命令已复制");
+    else toast.error("复制失败，请手动选择命令文本复制");
+  }
+
+  async function createFolder(rawName: string) {
+    const result = await createFolderAction("skill", rawName, null);
+    if (!result.ok) return result;
+    setFolderId(result.id);
+    setCreatingFolder(false);
+    toast.success("文件夹已创建并选中");
+    router.refresh();
+    return result;
   }
 
   async function runAiNote() {
@@ -159,13 +174,23 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
             <div className="grid gap-4 sm:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-1">
               <div className="flex flex-col gap-2">
                 <span className="form-label mb-0">文件夹</span>
-                <FolderPicker
-                  folders={folders}
-                  value={folderId || null}
-                  onChange={(id) => setFolderId(id ?? "")}
-                  disabled={saving}
-                  triggerClassName="h-10"
-                />
+                <div className="flex items-center gap-2">
+                  <FolderPicker
+                    folders={folders}
+                    value={folderId || null}
+                    onChange={(id) => setFolderId(id ?? "")}
+                    disabled={saving}
+                    triggerClassName="h-10 min-w-0 flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCreatingFolder(true)}
+                    disabled={saving}
+                    className="btn btn-secondary h-10 shrink-0 px-3 text-[12.5px]"
+                  >
+                    新建
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-col gap-2">
@@ -189,6 +214,8 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
                       value={tagDraft}
                       onChange={(event) => setTagDraft(event.target.value)}
                       onKeyDown={(event) => {
+                        // 中文输入法用回车确认候选词时也会触发 keydown，此时不该添加标签
+                        if (event.nativeEvent.isComposing) return;
                         if (event.key === "Enter" || event.key === ",") {
                           event.preventDefault();
                           addTag(tagDraft);
@@ -197,11 +224,14 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
                           setTags(tags.slice(0, -1));
                         }
                       }}
-                      placeholder={tags.length === 0 ? "输入后回车" : ""}
+                      placeholder={tags.length < 8 ? "输入后按回车添加" : ""}
                       className="h-6 min-w-[5rem] flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-muted/55"
                     />
                   )}
                 </div>
+                <p className="text-[11px] text-muted/70">
+                  输入后按回车添加，每个收藏最多 8 个标签。
+                </p>
                 {suggestions.length > 0 && (
                   <div className="flex flex-wrap gap-1">
                     {suggestions
@@ -266,7 +296,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
             {detail.installCommand ? (
               <div className="group flex items-center gap-3 rounded-[14px] border border-border bg-bg px-4 py-3.5 transition-colors hover:border-ink/25">
                 <span className="font-mono text-[13px] text-muted/60">$</span>
-                <code className="min-w-0 flex-1 truncate font-mono text-[13px]">
+                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[13px]">
                   {detail.installCommand}
                 </code>
                 <button
@@ -305,6 +335,15 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
           </div>
         </div>
       </div>
+
+      {creatingFolder && (
+        <FolderDialog
+          mode="create"
+          hint="会创建在当前分类的根级，完成后自动选中。"
+          onCancel={() => setCreatingFolder(false)}
+          onSubmit={createFolder}
+        />
+      )}
 
       {aiConfirmOpen && (
         <Confirm

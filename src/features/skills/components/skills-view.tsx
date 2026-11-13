@@ -9,7 +9,9 @@ import {
   RefreshIcon,
   SearchIcon,
   SparklesIcon,
+  TrashIcon,
 } from "@/components/icons";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { parseSkillMeta } from "@/lib/kinds";
@@ -194,7 +196,8 @@ export function SkillsView(props: Props) {
     setSelecting(false);
   }, [folder, debouncedQuery, tag, tab, setSelected, setSelecting]);
 
-  const hasPartial = partialCount > 0;
+  // 只要库里还有 Skill 就保留这个入口，条数为 0 时也能看出当前没有信息不完整的条目
+  const showPartialFilter = stats.total > 0;
   const showFolders = !debouncedQuery.trim() && !tag && childFolders.length > 0;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
   const heading = folder === UNFILED
@@ -279,8 +282,9 @@ export function SkillsView(props: Props) {
       toast.error("没有可复制的安装命令");
       return;
     }
-    await navigator.clipboard.writeText(command);
-    toast.success("安装命令已复制");
+    const copied = await copyText(command);
+    if (copied) toast.success("安装命令已复制");
+    else toast.error("复制失败，请打开详情手动选择命令");
   }
 
   async function handleRefresh(item: Bookmark) {
@@ -398,10 +402,7 @@ export function SkillsView(props: Props) {
               suggestions={tags.map((item) => item.name)}
               existing={drawer.existing}
               onClose={() => setDrawer(null)}
-              onSaved={() => {
-                setTab("library");
-                void reload();
-              }}
+              onSaved={() => void reload()}
             />
           )}
 
@@ -537,8 +538,25 @@ export function SkillsView(props: Props) {
             </div>
           </div>
 
-          {(tags.length > 0 || hasPartial) && (
+          {(tags.length > 0 || showPartialFilter) && (
             <div className="enter enter-2 mt-4 flex flex-wrap items-center gap-2">
+              {/* 信息完整性是状态筛选，不是分类，排在最前并用虚线边框区分于标签 */}
+              {showPartialFilter && (
+                <button
+                  type="button"
+                  aria-pressed={onlyPartial}
+                  onClick={() => setOnlyPartial((value) => !value)}
+                  className={cn(
+                    "chip border-dashed",
+                    onlyPartial ? "border-accent bg-accent/10 text-accent" : "text-muted",
+                  )}
+                >
+                  只看信息不完整
+                  <span className="font-mono text-[10px] tabular-nums opacity-70">
+                    {partialCount}
+                  </span>
+                </button>
+              )}
               {tags.map((item) => (
                 <button
                   key={item.name}
@@ -552,18 +570,6 @@ export function SkillsView(props: Props) {
                   </span>
                 </button>
               ))}
-              {hasPartial && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyPartial((value) => !value)}
-                  className={cn(
-                    "chip",
-                    onlyPartial ? "border-accent/45 bg-accent/10 text-accent" : "text-muted",
-                  )}
-                >
-                  只看信息不完整
-                </button>
-              )}
             </div>
           )}
 
@@ -715,6 +721,15 @@ export function SkillsView(props: Props) {
                         className="tip-hint tip-top btn btn-ghost btn-sm ml-1"
                       >
                         详情
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="删除"
+                        data-tip="删除"
+                        onClick={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                        className="tip-hint tip-top icon-button icon-button-sm hover:text-accent"
+                      >
+                        <TrashIcon size={14} />
                       </button>
                     </div>
                   </div>

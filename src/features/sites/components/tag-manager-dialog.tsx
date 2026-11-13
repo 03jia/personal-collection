@@ -7,11 +7,7 @@ import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Confirm } from "@/components/confirm";
 import type { CollectionKind } from "@/lib/kinds";
-import {
-  cleanupTagsAction,
-  deleteTagAction,
-  renameTagAction,
-} from "@/features/collection/actions";
+import { deleteTagAction, renameTagAction } from "@/features/collection/actions";
 
 type Props = {
   kind: CollectionKind;
@@ -83,18 +79,6 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
     done(result.updated > 0 ? `已从 ${result.updated} 条收藏中移除标签` : "标签已不存在");
   }
 
-  async function cleanup() {
-    if (busy) return;
-    setBusy(true);
-    const result = await cleanupTagsAction(kind);
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    done(result.updated > 0 ? `已整理 ${result.updated} 条收藏的标签` : "标签已经是整洁状态");
-  }
-
   return (
     <>
       <Modal labelledBy="tag-manager-title" className="modal-backdrop">
@@ -111,7 +95,7 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
                   管理标签
                 </h2>
                 <p className="modal-hint">
-                  重命名为已有标签即合并；清理会去掉空白与重复标签，每条最多保留 8 个。
+                  重命名为已有标签即合并，删除只移除标签本身。
                 </p>
               </div>
               <button
@@ -223,14 +207,6 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
             )}
 
             <div className="modal-actions mt-6 flex flex-wrap justify-end gap-2 border-t border-border pt-5">
-              <button
-                type="button"
-                onClick={() => void cleanup()}
-                disabled={busy || tags.length === 0}
-                className="btn btn-secondary mr-auto"
-              >
-                清理空白与重复
-              </button>
               <button type="button" onClick={onClose} disabled={busy} className="btn btn-secondary">
                 关闭
               </button>

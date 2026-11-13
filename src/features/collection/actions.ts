@@ -5,7 +5,6 @@ import { z } from "zod";
 import { collectionKinds, type CollectionKind } from "@/lib/kinds";
 import { requireUser } from "@/server/auth/session";
 import {
-  cleanupTags,
   countBookmarks,
   deleteTag,
   listBookmarkIds,
@@ -137,22 +136,6 @@ export async function deleteTagAction(
     }
 
     const updated = await deleteTag(user.id, parsedKind.data, parsedName.data);
-    revalidateCollections();
-    return { ok: true as const, updated };
-  });
-}
-
-export async function cleanupTagsAction(
-  kind: CollectionKind,
-): Promise<{ ok: true; updated: number } | Failure> {
-  return guard(async () => {
-    const user = await requireUser();
-    const parsedKind = kindSchema.safeParse(kind);
-    if (!parsedKind.success) {
-      return { ok: false as const, message: "收藏类型不正确" };
-    }
-
-    const updated = await cleanupTags(user.id, parsedKind.data);
     revalidateCollections();
     return { ok: true as const, updated };
   });
