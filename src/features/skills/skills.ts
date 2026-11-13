@@ -1,10 +1,39 @@
 import * as cheerio from "cheerio";
+import { isSafeGithubRepository, isSafeSkillId, isSafeSkillUrl, isSafeSource } from "@/lib/skill-url";
 
 const SKILLS_BASE = "https://www.skills.sh";
+const GITHUB_RAW_BASE = "https://raw.githubusercontent.com";
 const REQUEST_TIMEOUT_MS = 10000;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const CACHE_LIMIT = 50;
 const USER_AGENT = "PersonalCollection/0.1";
+
+export { isSafeSkillId, isSafeSkillUrl, isSafeSource };
+
+async function readLimitedText(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > MAX_RESPONSE_BYTES) {
+      await reader.cancel();
+      throw new SkillsError("上游响应过大");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8").decode(bytes);
+}
 
 export type SkillSearchResult = {
   id: string;
@@ -31,17 +60,6 @@ export type SkillDetail = {
 
 export class SkillsError extends Error {}
 
-const SOURCE_PATTERN = /^[\w.-]+\/[\w.-]+$/;
-const SKILL_ID_PATTERN = /^[\w.-]+$/;
-
-export function isSafeSource(source: string): boolean {
-  return SOURCE_PATTERN.test(source);
-}
-
-export function isSafeSkillId(skillId: string): boolean {
-  return SKILL_ID_PATTERN.test(skillId);
-}
-
 export async function searchSkills(query: string): Promise<SkillSearchResult[]> {
   const keyword = query.trim();
   if (!keyword) return [];
@@ -53,6 +71,7 @@ export async function searchSkills(query: string): Promise<SkillSearchResult[]> 
   let response: Response;
   try {
     response = await fetch(url, {
+      redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: { accept: "application/json", "user-agent": USER_AGENT },
     });
@@ -61,7 +80,13 @@ export async function searchSkills(query: string): Promise<SkillSearchResult[]> 
   }
   if (!response.ok) throw new SkillsError("skills.sh 暂不可用，可稍后重试");
 
-  const data = (await response.json()) as {
+  let data: unknown;
+  try {
+    data = JSON.parse(await readLimitedText(response));
+  } catch {
+    throw new SkillsError("skills.sh 暂不可用，可稍后重试");
+  }
+  const payload = data as {
     skills?: {
       id?: unknown;
       source?: unknown;
@@ -71,7 +96,7 @@ export async function searchSkills(query: string): Promise<SkillSearchResult[]> 
     }[];
   };
 
-  const skills = Array.isArray(data.skills) ? data.skills : [];
+  const skills = Array.isArray(payload.skills) ? payload.skills : [];
   return skills
     .filter(
       (skill) =>
@@ -149,7 +174,8 @@ export function parseSkillDetail(html: string, source: string, skillId: string):
     typeof interaction?.userInteractionCount === "number" ? interaction.userInteractionCount : null;
 
   const installs = ldInstalls ?? parseInstalls(labelValue($, "Installs"));
-  const repository = labelLink($, "Repository");
+  const repositoryLabel = labelLink($, "Repository");
+  const repository = repositoryLabel && isSafeGithubRepository(repositoryLabel) ? repositoryLabel : null;
 
   let installCommand: string | null = null;
   $("code").each((_, element) => {
@@ -173,25 +199,26 @@ export function parseSkillDetail(html: string, source: string, skillId: string):
     summary,
     installCommand,
     installs,
-    stars: labelValue($, "GitHub Stars"),
-    firstSeen: labelValue($, "First Seen"),
+    stars: labelValue($, "GitHub Stars")?.slice(0, 40) ?? null,
+    firstSeen: labelValue($, "First Seen")?.slice(0, 40) ?? null,
     repository,
-    skillMd: findLabel($, "SKILL.md")?.next().text().trim() || null,
+    skillMd: (findLabel($, "SKILL.md")?.next().text().trim() || null)?.slice(0, 200_000) ?? null,
     detailUrl,
     partial: false,
   };
 }
 
 async function fetchSkillMarkdown(source: string, skillId: string): Promise<string | null> {
-  const url = `https://raw.githubusercontent.com/${source}/main/skills/${skillId}/SKILL.md`;
+  const url = `${GITHUB_RAW_BASE}/${source}/main/skills/${skillId}/SKILL.md`;
   try {
     const response = await fetch(url, {
+      redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: { accept: "text/plain", "user-agent": USER_AGENT },
     });
     if (!response.ok) return null;
-    const text = await response.text();
-    return text.trim() || null;
+    const text = await readLimitedText(response);
+    return text.trim().slice(0, 200_000) || null;
   } catch {
     return null;
   }
@@ -251,11 +278,12 @@ async function loadSkillDetail(source: string, skillId: string): Promise<SkillDe
   let html: string;
   try {
     const response = await fetch(detailUrl, {
+      redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: { accept: "text/html", "user-agent": USER_AGENT },
     });
     if (!response.ok) throw new Error(String(response.status));
-    html = await response.text();
+    html = await readLimitedText(response);
   } catch {
     return {
       source,

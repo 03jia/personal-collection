@@ -68,6 +68,8 @@ const SEND_WINDOW_SECONDS = 3600;
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 60 * 60 * 1000;
 
+const tokenSchema = z.string().min(1).max(200);
+
 function trimSlash(value: string): string {
   return value.replace(/\/+$/, "");
 }
@@ -220,9 +222,10 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
 
 /** `/verify` 页面的确认按钮：一次性消费 token，验证邮箱并直接登录。 */
 export async function verifyEmailAction(formData: FormData): Promise<void> {
-  const token = String(formData.get("token") ?? "");
   const next = safeNextPath(formData.get("next"));
-  if (!token) redirect("/verify?state=invalid");
+  const parsedToken = tokenSchema.safeParse(formData.get("token"));
+  if (!parsedToken.success) redirect("/verify?state=invalid");
+  const token = parsedToken.data;
 
   const userId = await consumeAuthToken(hashAuthToken(token), "verify_email");
   if (!userId) redirect("/verify?state=invalid");
@@ -322,8 +325,9 @@ export async function resetPasswordAction(
   _prev: AuthState,
   formData: FormData,
 ): Promise<AuthState> {
-  const token = String(formData.get("token") ?? "");
-  if (!token) return { error: "链接无效或已过期，请重新申请" };
+  const parsedToken = tokenSchema.safeParse(formData.get("token"));
+  if (!parsedToken.success) return { error: "链接无效或已过期，请重新申请" };
+  const token = parsedToken.data;
 
   const parsed = z
     .object({ password: passwordSchema, confirmPassword: passwordSchema })

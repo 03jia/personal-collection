@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { safeHttpUrl } from "@/lib/validation";
 
 export function UserAvatar({
   name,
@@ -18,17 +19,18 @@ export function UserAvatar({
 }) {
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   const initial = (name?.trim() || email).slice(0, 1).toUpperCase();
+  const src = safeHttpUrl(avatarUrl);
 
-  if (avatarUrl && brokenUrl !== avatarUrl) {
+  if (src && brokenUrl !== src) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={avatarUrl}
+        src={src}
         alt=""
         width={size}
         height={size}
         referrerPolicy="no-referrer"
-        onError={() => setBrokenUrl(avatarUrl)}
+        onError={() => setBrokenUrl(src)}
         className={cn("shrink-0 rounded-full object-cover", className)}
         style={{ width: size, height: size }}
       />

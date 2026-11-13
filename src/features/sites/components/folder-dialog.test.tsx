@@ -40,6 +40,31 @@ describe("FolderDialog", () => {
     expect(screen.getByRole("textbox", { name: "文件夹名称" })).not.toBeDisabled();
   });
 
+  it("shows the parent picker only when creating a folder", () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(
+      <FolderDialog
+        mode="create"
+        parentPicker={<div>上级选择器</div>}
+        onCancel={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getByText("上级选择器")).toBeInTheDocument();
+
+    rerender(
+      <FolderDialog
+        mode="rename"
+        parentPicker={<div>上级选择器</div>}
+        onCancel={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.queryByText("上级选择器")).not.toBeInTheDocument();
+  });
+
   it("does not submit an empty name", async () => {
     const onSubmit = vi.fn();
     const user = userEvent.setup();

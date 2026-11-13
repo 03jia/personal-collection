@@ -7,6 +7,7 @@ import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { copyText } from "@/lib/clipboard";
 import { formatCount } from "@/lib/format";
+import { isSafeGithubRepository, isSafeSkillUrl } from "@/lib/skill-url";
 import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { generateSkillIntroAction } from "@/features/settings/actions";
@@ -42,6 +43,9 @@ type Props = {
 
 export function SkillDrawer({ detail, folders, suggestions, existing, onClose, onSaved }: Props) {
   const router = useRouter();
+  const detailHref = isSafeSkillUrl(detail.detailUrl) ? detail.detailUrl : undefined;
+  const repositoryHref =
+    detail.repository && isSafeGithubRepository(detail.repository) ? detail.repository : undefined;
   const [folderId, setFolderId] = useState(existing?.folderId ?? "");
   const [tags, setTags] = useState<string[]>(existing?.tags ?? []);
   const [tagDraft, setTagDraft] = useState("");
@@ -50,6 +54,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   const [generatingNote, setGeneratingNote] = useState(false);
   const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderParent, setNewFolderParent] = useState("");
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -74,7 +79,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   }
 
   async function createFolder(rawName: string) {
-    const result = await createFolderAction("skill", rawName, null);
+    const result = await createFolderAction("skill", rawName, newFolderParent || null);
     if (!result.ok) return result;
     setFolderId(result.id);
     setCreatingFolder(false);
@@ -148,7 +153,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
               <span className="truncate">{detail.source}</span>
               <span className="opacity-40">·</span>
               <a
-                href={detail.detailUrl}
+                href={detailHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 underline-offset-4 hover:text-ink hover:underline"
@@ -184,7 +189,10 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
                   />
                   <button
                     type="button"
-                    onClick={() => setCreatingFolder(true)}
+                    onClick={() => {
+                      setNewFolderParent(folderId);
+                      setCreatingFolder(true);
+                    }}
                     disabled={saving}
                     className="btn btn-secondary h-10 shrink-0 px-3 text-[12.5px]"
                   >
@@ -286,7 +294,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
             <MetaCell
               label="Repository"
               value={detail.repository ? detail.repository.replace("https://github.com/", "") : "—"}
-              href={detail.repository ?? undefined}
+              href={repositoryHref}
               wrap
             />
           </div>
@@ -339,7 +347,16 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
       {creatingFolder && (
         <FolderDialog
           mode="create"
-          hint="会创建在当前分类的根级，完成后自动选中。"
+          hint="可选择上级文件夹，创建完成后自动选中。"
+          parentPicker={
+            <FolderPicker
+              folders={folders}
+              value={newFolderParent || null}
+              onChange={(id) => setNewFolderParent(id ?? "")}
+              ariaLabel="选择新建文件夹的上级"
+              rootLabel="根目录"
+            />
+          }
           onCancel={() => setCreatingFolder(false)}
           onSubmit={createFolder}
         />

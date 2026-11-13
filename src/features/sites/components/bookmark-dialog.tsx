@@ -59,6 +59,7 @@ export function BookmarkDialog({
   const [pastedContent, setPastedContent] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
+  const [newFolderParent, setNewFolderParent] = useState("");
   const creatingFolderRef = useRef(false);
 
   useEffect(() => {
@@ -102,7 +103,7 @@ export function BookmarkDialog({
     }
     creatingFolderRef.current = true;
     try {
-      const result = await createFolderAction(kind, name, null);
+      const result = await createFolderAction(kind, name, newFolderParent || null);
       if (!result.ok) return toast.error(result.message);
       setFolderId(result.id);
       setFolderDraft("");
@@ -311,26 +312,37 @@ export function BookmarkDialog({
         <div className="mt-4">
           <span className={LABEL}>文件夹</span>
           {creatingFolder ? (
-            <div className="flex gap-1.5">
-              <input
-                autoFocus
-                value={folderDraft}
-                onChange={(event) => setFolderDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") handleCreateFolder();
-                  if (event.key === "Escape") setCreatingFolder(false);
-                }}
-                maxLength={24}
-                placeholder="新文件夹名称"
-                className={FIELD}
+            <div className="space-y-2">
+              <FolderPicker
+                folders={folders}
+                value={newFolderParent || null}
+                onChange={(id) => setNewFolderParent(id ?? "")}
+                ariaLabel="选择新建文件夹的上级"
+                placeholder="新建在根目录"
+                rootLabel="根目录"
+                triggerClassName="h-[42px]"
               />
-              <button
-                type="button"
-                onClick={handleCreateFolder}
-                className="btn btn-primary shrink-0"
-              >
-                创建
-              </button>
+              <div className="flex gap-1.5">
+                <input
+                  autoFocus
+                  value={folderDraft}
+                  onChange={(event) => setFolderDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") handleCreateFolder();
+                    if (event.key === "Escape") setCreatingFolder(false);
+                  }}
+                  maxLength={24}
+                  placeholder="新文件夹名称"
+                  className={FIELD}
+                />
+                <button
+                  type="button"
+                  onClick={handleCreateFolder}
+                  className="btn btn-primary shrink-0"
+                >
+                  创建
+                </button>
+              </div>
             </div>
           ) : (
             <div className="flex gap-1.5">
@@ -344,7 +356,10 @@ export function BookmarkDialog({
               </div>
               <button
                 type="button"
-                onClick={() => setCreatingFolder(true)}
+                onClick={() => {
+                  setNewFolderParent(folderId);
+                  setCreatingFolder(true);
+                }}
                 aria-label="新建文件夹"
                 className="icon-button h-[42px] w-[42px] border border-border"
               >

@@ -17,7 +17,7 @@ import {
   renameFolder,
   updateBookmark,
 } from "@/server/db/bookmarks";
-import { normalizeUrl, toHttpUrl } from "@/lib/validation";
+import { isHttpUrl, normalizeUrl } from "@/lib/validation";
 import type { CollectionKind } from "@/lib/kinds";
 import { listLocalBookmarkSources, readLocalBookmarks } from "./local-bookmarks";
 import { fetchSitePreview, PreviewError } from "./preview";
@@ -29,17 +29,24 @@ export type ActionResult<T = undefined> =
 const tagsSchema = z.array(z.string().trim().min(1).max(20)).max(8).default([]);
 const folderIdSchema = z.string().uuid().nullable().default(null);
 const noteSchema = z.string().trim().max(2000).default("");
+const optionalHttpUrl = z
+  .string()
+  .max(2000)
+  .refine(isHttpUrl, "链接需为 http/https 地址")
+  .nullable()
+  .default(null);
+const idSchema = z.string().uuid();
 
 const saveSchema = z.object({
-  url: z.string().min(1),
+  url: z.string().min(1).max(2000),
   title: z.string().trim().min(1).max(200),
   summary: z.string().trim().max(500).nullable().default(null),
   note: noteSchema,
   folderId: folderIdSchema,
   tags: tagsSchema,
   siteName: z.string().trim().max(80).nullable().default(null),
-  faviconUrl: z.string().url().nullable().default(null),
-  coverUrl: z.string().url().nullable().default(null),
+  faviconUrl: optionalHttpUrl,
+  coverUrl: optionalHttpUrl,
 });
 
 function revalidateCollection() {
@@ -66,14 +73,18 @@ async function guard<T>(run: () => Promise<T>): Promise<T | { ok: false; message
   }
 }
 
+const previewUrlSchema = z.string().trim().min(1).max(2000);
+
 export async function previewSiteAction(rawUrl: string) {
   return guard(async () => {
     const user = await requireUser();
+    const parsed = previewUrlSchema.safeParse(rawUrl);
+    if (!parsed.success) return { ok: false as const, message: "链接格式不正确" };
     if (!(await consumeFetchQuota(user.id))) {
       return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
     }
     try {
-      const preview = await fetchSitePreview(rawUrl);
+      const preview = await fetchSitePreview(parsed.data);
       return { ok: true as const, preview };
     } catch (error) {
       return {
@@ -129,6 +140,7 @@ export async function updateBookmarkAction(
 ): Promise<ActionResult> {
   return guard(async () => {
     const user = await requireUser();
+    if (!idSchema.safeParse(id).success) return { ok: false as const, message: "条目不存在" };
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
 
@@ -136,7 +148,7 @@ export async function updateBookmarkAction(
       return { ok: false as const, message: "文件夹不存在" };
     }
 
-    const updated = await updateBookmark(user.id, id, {
+    const updated = await updateBookmark(user.id, "site", id, {
       folderId: parsed.data.folderId,
       title: parsed.data.title,
       summary: parsed.data.summary,
@@ -153,13 +165,19 @@ export async function updateBookmarkAction(
   });
 }
 
-export async function deleteBookmarksAction(ids: string[]): Promise<ActionResult> {
+export async function deleteBookmarksAction(
+  kind: CollectionKind,
+  ids: string[],
+): Promise<ActionResult> {
   return guard(async () => {
     const user = await requireUser();
+    if (kind !== "site" && kind !== "skill") {
+      return { ok: false as const, message: "收藏类型不正确" };
+    }
     const parsed = z.array(z.string().uuid()).min(1).max(500).safeParse(ids);
     if (!parsed.success) return { ok: false as const, message: "请选择要删除的条目" };
 
-    await deleteBookmarks(user.id, parsed.data);
+    await deleteBookmarks(user.id, kind, parsed.data);
     revalidateCollection();
     return { ok: true as const };
   });
@@ -212,6 +230,7 @@ export async function createFolderAction(
 export async function renameFolderAction(id: string, rawName: string): Promise<ActionResult> {
   return guard(async () => {
     const user = await requireUser();
+    if (!idSchema.safeParse(id).success) return { ok: false as const, message: "文件夹不存在" };
     const parsed = z.string().trim().min(1).max(24).safeParse(rawName);
     if (!parsed.success) return { ok: false as const, message: "文件夹名称需为 1–24 个字符" };
 
@@ -224,20 +243,28 @@ export async function renameFolderAction(id: string, rawName: string): Promise<A
 export async function deleteFolderAction(id: string): Promise<ActionResult> {
   return guard(async () => {
     const user = await requireUser();
+    if (!idSchema.safeParse(id).success) return { ok: false as const, message: "文件夹不存在" };
     await deleteFolder(user.id, id);
     revalidateCollection();
     return { ok: true as const };
   });
 }
 
+const optionalImportUrl = z
+  .string()
+  .max(2000)
+  .refine(isHttpUrl, "链接需为 http/https 地址")
+  .nullable()
+  .optional();
+
 const importEntrySchema = z.object({
   folderPath: z.array(z.string().trim().min(1).max(24)).max(8),
   title: z.string().trim().min(1).max(200),
-  url: z.string().min(1),
+  url: z.string().min(1).max(2000),
   summary: z.string().trim().max(500).nullable().optional(),
   siteName: z.string().trim().max(80).nullable().optional(),
-  faviconUrl: z.string().url().nullable().optional(),
-  coverUrl: z.string().url().nullable().optional(),
+  faviconUrl: optionalImportUrl,
+  coverUrl: optionalImportUrl,
 });
 
 export async function importBookmarksAction(
@@ -370,6 +397,9 @@ export async function listLocalBookmarkSourcesAction(): Promise<
 > {
   return guard(async () => {
     await requireUser();
+    if (process.env.VERCEL) {
+      return { ok: true as const, sources: [] };
+    }
     return { ok: true as const, sources: listLocalBookmarkSources() };
   });
 }
@@ -379,6 +409,9 @@ export async function readLocalBookmarksAction(
 ): Promise<ActionResult<{ name: string; text: string }>> {
   return guard(async () => {
     await requireUser();
+    if (process.env.VERCEL) {
+      return { ok: false as const, message: "本机书签读取仅在本地开发环境可用" };
+    }
     const parsed = z.string().min(1).max(200).safeParse(id);
     if (!parsed.success) return { ok: false as const, message: "书签来源不正确" };
 
@@ -395,8 +428,4 @@ export async function readLocalBookmarksAction(
       };
     }
   });
-}
-
-export async function normalizeInputUrl(raw: string): Promise<string | null> {
-  return toHttpUrl(raw);
 }

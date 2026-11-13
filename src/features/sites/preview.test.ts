@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   lookup: vi.fn(),
+  close: vi.fn(async () => {}),
+  agentOptions: [] as unknown[],
 }));
 
 vi.mock("node:dns/promises", () => ({
@@ -9,12 +11,24 @@ vi.mock("node:dns/promises", () => ({
   lookup: mocks.lookup,
 }));
 
+vi.mock("undici", () => ({
+  Agent: class {
+    constructor(options: unknown) {
+      mocks.agentOptions.push(options);
+    }
+    async close() {
+      await mocks.close();
+    }
+  },
+}));
+
 import { fetchSitePreview, fetchSiteContent, PreviewError } from "./preview";
 
 describe("fetchSitePreview", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.lookup.mockResolvedValue([{ address: "93.184.216.34" }]);
+    mocks.agentOptions.length = 0;
+    mocks.lookup.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
   });
 
   it("keeps clamped metadata within the import schema limits", async () => {
@@ -83,6 +97,66 @@ describe("fetchSitePreview", () => {
       "目标站点拒绝访问（可能需要登录或禁止抓取）",
     );
     await expect(fetchSiteContent("https://example.com")).rejects.toBeInstanceOf(PreviewError);
+    vi.unstubAllGlobals();
+  });
+
+  it("pins the connection to the validated DNS address", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html><head><title>Pinned</title></head></html>", {
+        headers: { "content-type": "text/html" },
+      })),
+    );
+
+    const preview = await fetchSitePreview("https://example.com");
+
+    expect(preview.title).toBe("Pinned");
+    const options = mocks.agentOptions[0] as {
+      connect: { lookup: (hostname: string, options: unknown, callback: (error: Error | null, address: string, family: number) => void) => void };
+    };
+    const lookup = vi.fn();
+    options.connect.lookup("example.com", {}, lookup);
+    expect(lookup).toHaveBeenCalledWith(null, "93.184.216.34", 4);
+    expect(mocks.close).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("rejects redirect targets that resolve to a private address", async () => {
+    mocks.lookup
+      .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
+      .mockResolvedValueOnce([{ address: "169.254.169.254", family: 4 }]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(null, { status: 302, headers: { location: "http://rebind.example/" } }),
+      ),
+    );
+
+    await expect(fetchSitePreview("https://example.com")).rejects.toThrow(
+      "不能抓取本机或内网地址",
+    );
+    expect(mocks.lookup).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it("rejects non-web schemes in preview metadata URLs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          `<html><head>
+            <link rel="icon" href="javascript:alert(1)">
+            <meta property="og:image" content="data:text/html,<script>alert(1)</script>">
+          </head></html>`,
+          { headers: { "content-type": "text/html" } },
+        ),
+      ),
+    );
+
+    const preview = await fetchSitePreview("https://example.com");
+
+    expect(preview.faviconUrl).toBe("https://example.com/favicon.ico");
+    expect(preview.coverUrl).toBeNull();
     vi.unstubAllGlobals();
   });
 });

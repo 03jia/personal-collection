@@ -370,11 +370,15 @@ export async function findExistingUrls(
   return existing;
 }
 
-export async function getBookmark(userId: string, id: string): Promise<Bookmark | null> {
+export async function getBookmark(
+  userId: string,
+  kind: CollectionKind,
+  id: string,
+): Promise<Bookmark | null> {
   const rows = await getDb()
     .select()
     .from(bookmarks)
-    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId)))
+    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId), eq(bookmarks.kind, kind)))
     .limit(1);
   return rows[0] ? toBookmark(rows[0]) : null;
 }
@@ -400,6 +404,7 @@ export async function createBookmark(input: {
 
 export async function updateBookmark(
   userId: string,
+  kind: CollectionKind,
   id: string,
   input: {
     folderId: string | null;
@@ -416,16 +421,20 @@ export async function updateBookmark(
   const rows = await getDb()
     .update(bookmarks)
     .set({ ...input, updatedAt: new Date() })
-    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId)))
+    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId), eq(bookmarks.kind, kind)))
     .returning({ id: bookmarks.id });
   return rows.length > 0;
 }
 
-export async function deleteBookmarks(userId: string, ids: string[]): Promise<number> {
+export async function deleteBookmarks(
+  userId: string,
+  kind: CollectionKind,
+  ids: string[],
+): Promise<number> {
   if (ids.length === 0) return 0;
   const rows = await getDb()
     .delete(bookmarks)
-    .where(and(eq(bookmarks.userId, userId), inArray(bookmarks.id, ids)))
+    .where(and(eq(bookmarks.userId, userId), eq(bookmarks.kind, kind), inArray(bookmarks.id, ids)))
     .returning({ id: bookmarks.id });
   return rows.length;
 }

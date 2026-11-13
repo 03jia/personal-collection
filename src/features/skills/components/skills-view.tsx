@@ -15,6 +15,7 @@ import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { parseSkillMeta } from "@/lib/kinds";
+import { isSafeGithubRepository } from "@/lib/skill-url";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
@@ -691,7 +692,7 @@ export function SkillsView(props: Props) {
                       >
                         <CopyIcon size={14} />
                       </button>
-                      {detail?.repository && (
+                      {detail?.repository && isSafeGithubRepository(detail.repository) && (
                         <a
                           href={detail.repository}
                           target="_blank"

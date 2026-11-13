@@ -12,9 +12,11 @@ import {
   updateBookmark,
 } from "@/server/db/bookmarks";
 import { skillMetaSchema, type SkillMeta } from "@/lib/kinds";
+import { isSafeGithubRepository } from "@/lib/skill-url";
 import {
   fetchSkillDetail,
   isSafeSkillId,
+  isSafeSkillUrl,
   isSafeSource,
   searchSkills,
   SkillsError,
@@ -35,9 +37,9 @@ const detailSchema = z.object({
   installs: z.number().int().nonnegative().nullable(),
   stars: z.string().max(40).nullable(),
   firstSeen: z.string().max(40).nullable(),
-  repository: z.string().url().nullable(),
+  repository: z.string().max(500).refine(isSafeGithubRepository, "仓库链接不合法").nullable(),
   skillMd: z.string().max(200_000).nullable(),
-  detailUrl: z.string().url(),
+  detailUrl: z.string().max(500).refine(isSafeSkillUrl, "详情链接不合法"),
   partial: z.boolean(),
 });
 
@@ -145,6 +147,10 @@ export async function saveSkillAction(
     if (!isSafeSource(detail.source) || !isSafeSkillId(detail.skillId)) {
       return { ok: false as const, message: "技能标识不合法" };
     }
+    const expectedDetailUrl = `https://www.skills.sh/${detail.source}/${detail.skillId}`;
+    if (detail.detailUrl !== expectedDetailUrl) {
+      return { ok: false as const, message: "详情链接不合法" };
+    }
     if (parsed.data.folderId && !(await folderBelongsTo(user.id, "skill", parsed.data.folderId))) {
       return { ok: false as const, message: "文件夹不存在" };
     }
@@ -154,7 +160,7 @@ export async function saveSkillAction(
     const existing = await findBookmarkByExternalId(user.id, "skill", externalId);
 
     if (existing) {
-      await updateBookmark(user.id, existing.id, {
+      await updateBookmark(user.id, "skill", existing.id, {
         folderId: parsed.data.folderId,
         title: detail.name,
         summary: detail.summary ?? existing.summary,
@@ -220,7 +226,7 @@ export async function refreshSkillAction(id: string): Promise<{ ok: true } | Fai
       return { ok: false as const, message: "条目不存在" };
     }
 
-    const item = await getBookmark(user.id, id);
+    const item = await getBookmark(user.id, "skill", id);
     if (!item || item.kind !== "skill") {
       return { ok: false as const, message: "条目不存在" };
     }
@@ -229,7 +235,14 @@ export async function refreshSkillAction(id: string): Promise<{ ok: true } | Fai
     }
 
     const meta = skillMetaSchema.safeParse(item.meta);
-    if (!meta.success) return { ok: false as const, message: "该条目缺少技能信息" };
+    if (
+      !meta.success ||
+      !isSafeSource(meta.data.source) ||
+      !isSafeSkillId(meta.data.skillId) ||
+      !isSafeSkillUrl(meta.data.detailUrl)
+    ) {
+      return { ok: false as const, message: "该条目缺少技能信息" };
+    }
 
     let detail: SkillDetail;
     try {
@@ -241,7 +254,7 @@ export async function refreshSkillAction(id: string): Promise<{ ok: true } | Fai
       };
     }
 
-    await updateBookmark(user.id, id, {
+    await updateBookmark(user.id, "skill", id, {
       folderId: item.folderId,
       title: detail.name || item.title,
       summary: detail.summary ?? item.summary,
@@ -263,11 +276,18 @@ const REFRESH_CONCURRENCY = 3;
 const REFRESH_MAX_ITEMS = 200;
 
 async function refreshOne(userId: string, id: string): Promise<boolean> {
-  const item = await getBookmark(userId, id);
+  const item = await getBookmark(userId, "skill", id);
   if (!item || item.kind !== "skill") return false;
 
   const meta = skillMetaSchema.safeParse(item.meta);
-  if (!meta.success) return false;
+  if (
+    !meta.success ||
+    !isSafeSource(meta.data.source) ||
+    !isSafeSkillId(meta.data.skillId) ||
+    !isSafeSkillUrl(meta.data.detailUrl)
+  ) {
+    return false;
+  }
 
   let detail: SkillDetail;
   try {
@@ -276,7 +296,7 @@ async function refreshOne(userId: string, id: string): Promise<boolean> {
     return false;
   }
 
-  await updateBookmark(userId, id, {
+  await updateBookmark(userId, "skill", id, {
     folderId: item.folderId,
     title: detail.name || item.title,
     summary: detail.summary ?? item.summary,

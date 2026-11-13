@@ -92,7 +92,7 @@ describe("buildBookmarksHtml", () => {
       bookmarks: [
         bookmark({
           title: '<script>alert("x")</script>',
-          url: "https://example.com/?a=1&b=2",
+          url: "https://example.com/?a=1&b=2&c='",
         }),
       ],
       exportedAt,
@@ -100,8 +100,9 @@ describe("buildBookmarksHtml", () => {
 
     expect(html).toContain("<H3>A &amp; B &lt;&quot;x&quot;&gt;</H3>");
     expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
-    expect(html).toContain('HREF="https://example.com/?a=1&amp;b=2"');
+    expect(html).toContain('HREF="https://example.com/?a=1&amp;b=2&amp;c=&#39;"');
     expect(html).not.toContain("<script>");
+    expect(html).toContain("&#39;");
   });
 });
 

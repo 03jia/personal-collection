@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
@@ -11,12 +11,15 @@ export function FolderDialog({
   mode,
   initialName = "",
   hint,
+  parentPicker,
   onCancel,
   onSubmit,
 }: {
   mode: "create" | "rename";
   initialName?: string;
   hint?: string;
+  /** 新建时可选的上级文件夹选择器，由调用方渲染。 */
+  parentPicker?: ReactNode;
   onCancel: () => void;
   onSubmit: (name: string) => Promise<Result>;
 }) {
@@ -86,7 +89,17 @@ export function FolderDialog({
           </button>
         </div>
 
-        <label htmlFor="folder-name" className="form-label mt-6">
+        {mode === "create" && parentPicker && (
+          <div className="mt-6">
+            <span className="form-label mb-0">上级文件夹</span>
+            <div className="mt-2">{parentPicker}</div>
+          </div>
+        )}
+
+        <label
+          htmlFor="folder-name"
+          className={cn("form-label", mode === "create" && parentPicker ? "mt-4" : "mt-6")}
+        >
           文件夹名称
         </label>
         <input

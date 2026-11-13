@@ -28,7 +28,9 @@ export async function GET(request: Request) {
       "content-type":
         format === "html" ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
       "content-disposition": `attachment; filename="${exportFilename(format, exportedAt)}"`,
-      "cache-control": "no-store",
+      "cache-control": "private, no-store, max-age=0",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox; base-uri 'none'; form-action 'none'",
     },
   });
 }

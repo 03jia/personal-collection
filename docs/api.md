@@ -303,10 +303,11 @@ type SitePreview = {
 | --- | --- |
 | 协议 | 仅 `http` / `https` |
 | 主机 | 拒绝 `localhost`、`*.localhost`、`0.0.0.0` |
-| IPv4 | 拒绝 `0/8`、`10/8`、`127/8`、`169.254/16`、`172.16/12`、`192.168/16`、`100.64/10` |
-| IPv6 | 拒绝 `::1`、`::`、`fc00::/7`，并检查 `::ffff:` 映射地址 |
+| IPv4 | 拒绝 `0/8`、`10/8`、`127/8`（含 `127.1` 等缩短写法）、`169.254/16`、`172.16/12`、`192.168/16`、`100.64/10`、`192.0.0/24`、`192.0.2/24`、`198.18/15`、组播与保留段 |
+| IPv6 | 拒绝 `::1`、`::`、`fc00::/7`、`fe80::/10`，并检查 `::ffff:` 映射地址 |
 | DNS | 解析出的所有地址都必须是公网地址 |
-| 重定向 | 手动跟随，最多 3 次；每一跳重新校验 |
+| 连接 | 把已校验的 IP 固定到 `undici` 连接层（自定义 `lookup`），避免校验后再解析 |
+| 重定向 | 手动跟随，最多 3 次；每一跳重新校验主机与 DNS |
 | 超时 | 8 秒 |
 | 响应体 | 最多 2MB，超限立即取消 |
 | 内容类型 | 仅 HTML 或 `text/plain` |
@@ -323,7 +324,7 @@ type SitePreview = {
 
 错误消息包括：`只支持 http/https 链接`、`不能抓取本机或内网地址`、`域名解析失败`、`抓取超时`、`重定向次数过多`、`页面超过 2MB，无法抓取`、`该链接不是网页`、`目标站点返回 <status>`、`无法访问该链接`。
 
-已知边界：DNS 校验与实际连接之间仍存在 DNS rebinding 的理论窗口；当前通过校验全部解析地址降低风险，但没有把连接绑定到已校验的 IP。
+已知边界：连接已绑定到校验时解析出的地址，DNS rebinding 窗口关闭；上游若在连接建立前更换 DNS 记录，本次抓取会失败而不是访问新地址。
 
 ### 3.2 `createBookmarkAction`
 
@@ -389,7 +390,7 @@ updateBookmarkAction(id: string, input: unknown): Promise<ActionResult>
 输入结构与 `createBookmarkAction` 相同，但：
 
 - **`url` 会被校验，却不会被写入数据库。** 收藏创建后 URL 不可修改；客户端在编辑模式下也禁用了链接输入框。
-- 更新条件为 `id + userId`，无法修改其他用户的条目。
+- 更新条件为 `id + userId + kind`（固定为 `site`），无法修改其他用户的条目或其它分类的数据。
 - 条目不存在时返回 `{ ok: false, message: "条目不存在" }`。
 - 成功后更新 `updated_at`。
 
@@ -398,13 +399,13 @@ updateBookmarkAction(id: string, input: unknown): Promise<ActionResult>
 批量删除收藏。
 
 ```ts
-deleteBookmarksAction(ids: string[]): Promise<ActionResult>
+deleteBookmarksAction(kind: CollectionKind, ids: string[]): Promise<ActionResult>
 ```
 
 规则：
 
-- `ids` 必须为 1–500 个合法 UUID。
-- 删除条件为 `userId + id IN (ids)`（Drizzle `inArray`），数组参数由驱动展开，不拼接字符串。
+- `kind` 只能是 `site` 或 `skill`；`ids` 必须为 1–500 个合法 UUID。
+- 删除条件为 `userId + kind + id IN (ids)`（Drizzle `inArray`），数组参数由驱动展开，不拼接字符串。
 - 删除是永久的，不进入回收站。
 
 ### 3.5 `moveBookmarksAction`
@@ -616,7 +617,7 @@ listLocalBookmarkSourcesAction(): Promise<
 >
 ```
 
-- 仅本地开发可用；Vercel 上没有用户本机文件，返回空列表。
+- 部署在 Vercel 时返回空列表（没有用户本机文件）；本地开发与自托管生产环境可用。
 - 支持 macOS 的 Chrome、Edge、Brave、Arc，以及 Windows 的 Chrome、Edge、Brave。
 - 只返回服务端白名单计算出的来源，不接受客户端路径。
 
@@ -785,7 +786,8 @@ type SkillDetail = {
 
 规则：
 
-- `source` 必须匹配 `owner/repo`，`skillId` 只允许字母、数字、点、下划线与连字符。
+- `source` 必须为 `owner/repo`，`skillId` 为单段；两段都拒绝 `.` / `..`，只允许字母、数字、点、下划线与连字符。
+- 上游请求禁用自动重定向，响应体上限 2MB。
 - 默认读取 5 分钟内存缓存（最多 50 条）；`force: true` 绕过缓存，用于刷新。
 - `SKILL.md` 优先从 `https://raw.githubusercontent.com/{source}/main/skills/{skillId}/SKILL.md` 读取完整内容；raw 获取失败时才回退到详情页的预览片段。
 - 详情页抓取失败时仍返回 `ok: true`，`partial: true`，并尽量保留 `SKILL.md`。
@@ -820,7 +822,7 @@ saveSkillAction(
 
 | 字段 | 规则 |
 | --- | --- |
-| `detail` | 字段结构与 `SkillDetail` 一致；`skillMd` 最多 200,000 字符 |
+| `detail` | 字段结构与 `SkillDetail` 一致；`skillMd` 最多 200,000 字符；`repository` 只接受 `https://github.com/<owner>/<repo>`；`detailUrl` 必须等于 `https://www.skills.sh/<source>/<skillId>` |
 | `folderId` | UUID 或 `null`；非空时必须是当前用户、`kind = "skill"` 的文件夹 |
 | `tagNames` | 最多 8 个，每个 1–20 字符 |
 | `note` | trim 后最多 2000 字符；空字符串存为 `null` |
@@ -890,7 +892,7 @@ getSkillSaveStateAction(
 
 设置与 AI 生成 Action 均位于 `src/features/settings/actions.ts`，全部要求登录。对 DeepSeek 的外部请求固定指向 `https://api.deepseek.com`，不接受客户端传入地址或提供方；模型由用户在账户中选择，默认 `deepseek-chat`。
 
-AI 生成共用每用户 30 次 / 小时的配额（`ai-user`），超限返回“请求过于频繁，请 N 分钟后再试”；网站抓取与缺失快照时的 Skill 详情抓取另扣每用户 600 次 / 小时的抓取配额。
+AI 生成共用每用户 30 次 / 小时的配额（`ai-user`），超限返回“请求过于频繁，请 N 分钟后再试”；网站抓取与缺失快照时的 Skill 详情抓取另扣每用户 600 次 / 小时的抓取配额。所有会请求 DeepSeek 的入口（添加账户、刷新模型、测试连接、生成备注）都先扣 `ai-user` 配额。
 
 ### 5.1 `updateProfileAction`
 
@@ -933,7 +935,7 @@ addAiAccountAction(input: unknown): Promise<Result<string>>
 | `apiKey` | trim 后 20–200 字符 |
 | `label` | 可选，最多 40 字符；空字符串存为 `null` |
 
-- 先调用 `GET https://api.deepseek.com/models` 校验 Key 并读取可用模型，失败不落库。
+- 先扣 `ai-user` 配额，再调用 `GET https://api.deepseek.com/models` 校验 Key 并读取可用模型，失败不落库。
 - 默认模型优先 `deepseek-chat`，否则取上游返回的第一个。
 - 使用 `AI_KEY_SECRET` 做 AES-256-GCM 加密，数据库只存密文与末 4 位；明文不返回客户端、不写日志。
 - 第一个账户自动设为当前账户。
@@ -973,7 +975,9 @@ updateAiModelAction(input: unknown): Promise<Result>
 | 字段 | 规则 |
 | --- | --- |
 | `id` | UUID，属于当前用户 |
-| `model` | trim 后 1–120 字符 |
+| `model` | trim 后 1–120 字符，且必须在该账户已保存的 `models` 列表内 |
+
+不在列表内的模型返回 `模型不可用`。
 
 ### 5.7 `refreshAiModelsAction`
 
@@ -983,7 +987,7 @@ updateAiModelAction(input: unknown): Promise<Result>
 refreshAiModelsAction(id: unknown): Promise<Result<string[]>>
 ```
 
-- 返回最新的模型 ID 列表，同时写回 `ai_accounts.models`。
+- 先扣 `ai-user` 配额，再请求 DeepSeek；返回最新的模型 ID 列表，同时写回 `ai_accounts.models`。
 
 ### 5.8 `testAiAccountAction`
 
@@ -993,7 +997,7 @@ refreshAiModelsAction(id: unknown): Promise<Result<string[]>>
 testAiAccountAction(id: unknown): Promise<Result>
 ```
 
-- 不消耗 `ai-user` 配额。
+- 先扣 `ai-user` 配额，再请求 DeepSeek。
 - 上游 401 返回 `API Key 无效，请在设置中更新`；402 返回 `DeepSeek 账户余额不足`。
 
 ### 5.9 `updateAiPromptAction`

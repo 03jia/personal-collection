@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import * as cheerio from "cheerio";
+import { Agent } from "undici";
 import { hostnameIsPrivate, normalizeUrl } from "@/lib/validation";
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -17,50 +18,94 @@ export type SitePreview = {
 
 export class PreviewError extends Error {}
 
-async function assertPublicUrl(url: URL): Promise<void> {
+type PinnedFetchInit = RequestInit & { dispatcher?: Agent };
+
+/** 把校验过的 IP 直接交给连接层，避免校验与连接之间重新解析 DNS。 */
+function pinnedDispatcher(address: string, family: number) {
+  return new Agent({
+    connect: {
+      lookup: (_hostname, _options, callback) => callback(null, address, family),
+    },
+  });
+}
+
+async function resolvePublicAddress(url: URL): Promise<{ address: string; family: number }> {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new PreviewError("只支持 http/https 链接");
   }
-  if (hostnameIsPrivate(url.hostname)) {
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  if (hostnameIsPrivate(hostname)) {
     throw new PreviewError("不能抓取本机或内网地址");
   }
 
-  let addresses: { address: string }[];
+  let addresses: { address: string; family: number }[];
   try {
-    addresses = await lookup(url.hostname, { all: true, verbatim: true });
+    addresses = await lookup(hostname, { all: true, verbatim: true });
   } catch {
     throw new PreviewError("域名解析失败");
   }
-  if (addresses.length === 0 || addresses.some((item) => hostnameIsPrivate(item.address))) {
+  if (
+    addresses.length === 0 ||
+    addresses.some((item) => hostnameIsPrivate(item.address))
+  ) {
     throw new PreviewError("不能抓取本机或内网地址");
   }
+  return { address: addresses[0].address, family: addresses[0].family };
 }
 
 async function request(
   url: URL,
   redirectsLeft: number,
   signal: AbortSignal,
-): Promise<Response> {
-  await assertPublicUrl(url);
+): Promise<{ response: Response; finalUrl: string }> {
+  const resolved = await resolvePublicAddress(url);
+  const dispatcher = pinnedDispatcher(resolved.address, resolved.family);
 
-  const response = await fetch(url, {
+  return fetch(url, {
     redirect: "manual",
     signal,
+    dispatcher,
     headers: {
       accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
       "user-agent": "PersonalCollection/0.1 (+bookmark metadata fetcher)",
     },
-  });
+  } as PinnedFetchInit).then(
+    async (response) => {
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel();
+        await dispatcher.close();
+        if (redirectsLeft <= 0) throw new PreviewError("重定向次数过多");
+        const location = response.headers.get("location");
+        if (!location) throw new PreviewError("重定向缺少目标地址");
+        const next = new URL(location, url);
+        if (next.protocol !== "http:" && next.protocol !== "https:") {
+          throw new PreviewError("只支持 http/https 链接");
+        }
+        return request(next, redirectsLeft - 1, signal);
+      }
 
-  if (response.status >= 300 && response.status < 400) {
-    if (redirectsLeft <= 0) throw new PreviewError("重定向次数过多");
-    const location = response.headers.get("location");
-    if (!location) throw new PreviewError("重定向缺少目标地址");
-    return request(new URL(location, url), redirectsLeft - 1, signal);
-  }
-
-  return response;
+      // 读取完整响应后关闭 dispatcher，再返回新的独立 Response，避免连接被提前释放。
+      let bytes: Uint8Array;
+      try {
+        bytes = await readLimited(response);
+      } finally {
+        await dispatcher.close();
+      }
+      return {
+        response: new Response(bytes.buffer as ArrayBuffer, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        }),
+        finalUrl: url.toString(),
+      };
+    },
+    async (error) => {
+      await dispatcher.close();
+      throw error;
+    },
+  );
 }
 
 async function readLimited(response: Response): Promise<Uint8Array> {
@@ -174,7 +219,8 @@ function pageDescription($: cheerio.CheerioAPI): string | null {
 function resolveUrl(value: string | undefined, base: string): string | null {
   if (!value) return null;
   try {
-    return new URL(value, base).toString();
+    const url = new URL(value, base);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
   } catch {
     return null;
   }
@@ -204,17 +250,20 @@ async function loadPage(rawUrl: string, deadline?: number): Promise<LoadedPage> 
   const timer = setTimeout(() => controller.abort(), Math.min(TIMEOUT_MS, remaining));
 
   try {
-    const response = await request(new URL(normalized), MAX_REDIRECTS, controller.signal);
-    if (!response.ok) throw statusError(response.status);
+    const { response, finalUrl } = await request(new URL(normalized), MAX_REDIRECTS, controller.signal);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw statusError(response.status);
+    }
 
     const contentType = response.headers.get("content-type") ?? "";
     if (contentType && !contentType.includes("html") && !contentType.includes("text/plain")) {
+      await response.body?.cancel();
       throw new PreviewError("该链接不是网页");
     }
 
-    const bytes = await readLimited(response);
-    const html = decodeHtml(bytes, contentType);
-    const finalUrl = response.url || normalized;
+    const bytes = await response.arrayBuffer();
+    const html = decodeHtml(new Uint8Array(bytes), contentType);
     return {
       $: cheerio.load(html),
       finalUrl,

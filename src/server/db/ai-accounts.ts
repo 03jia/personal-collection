@@ -60,6 +60,15 @@ export async function deleteAiAccount(userId: string, id: string): Promise<void>
     .where(and(eq(aiAccounts.id, id), eq(aiAccounts.userId, userId)));
 }
 
+export async function listAccountModels(userId: string, id: string): Promise<string[] | null> {
+  const rows = await getDb()
+    .select({ models: aiAccounts.models })
+    .from(aiAccounts)
+    .where(and(eq(aiAccounts.id, id), eq(aiAccounts.userId, userId)))
+    .limit(1);
+  return rows[0]?.models ?? null;
+}
+
 export async function updateAiAccountModel(
   userId: string,
   id: string,

@@ -218,7 +218,7 @@ components/icons ← 任意层
 | 属性 | `httpOnly`、`sameSite=lax`、生产环境 `secure`、`path=/` |
 | 清理 | 每次创建 Session 时删除所有已过期 Session |
 
-读取流程：Cookie → 哈希 → `sessions` 联表 `users` → 校验 `expiresAt > now()`。无效、过期或不存在均视为未登录。
+读取流程：Cookie → 哈希 → `sessions` 联表 `users` → 校验 `expiresAt > now()` 且 `email_verified_at` 非空。无效、过期或邮箱未验证均视为未登录。
 
 ### 4.7 页面与 Action 鉴权
 
@@ -321,9 +321,13 @@ components/icons ← 任意层
 | 约束 | 值 |
 | --- | --- |
 | 请求超时 | 10 秒 |
+| 重定向 | `redirect: "error"`，上游重定向直接失败 |
+| 响应体 | 流式读取，最多 2MB，超限取消 |
 | 详情缓存 | 进程内 5 分钟，最多 50 条；`partial` 结果不缓存 |
 | 搜索结果数量 | 请求上游 `limit=100`，过滤非法条目后全部展示，当前不做客户端截断 |
-| 标识符校验 | `source` 必须匹配 `owner/repo`，`skillId` 仅允许字母、数字、点、下划线与连字符 |
+| 标识符校验 | `source` 必须为 `owner/repo`，`skillId` 为单段；两段都拒绝 `.`、`..`，只允许字母、数字、点、下划线与连字符 |
+| 详情链接 | 只接受 `https://www.skills.sh/<owner>/<repo>/<skillId>`；保存时与 `source`/`skillId` 重新拼出的地址逐字比对 |
+| 仓库链接 | 只接受 `https://github.com/<owner>/<repo>` |
 | 失败降级 | 详情页失败返回 `partial: true`；`SKILL.md` 失败返回 `null` |
 
 外部请求只允许固定的 skills.sh 与 raw.githubusercontent.com 地址，不接受客户端传入任意 URL。
@@ -351,10 +355,11 @@ components/icons ← 任意层
 | --- | --- |
 | 协议 | 仅 `http` / `https` |
 | 主机名 | 拒绝 `localhost`、`*.localhost`、`0.0.0.0` |
-| IPv4 | 拒绝 `0/8`、`10/8`、`127/8`、`169.254/16`、`172.16/12`、`192.168/16`、`100.64/10` |
-| IPv6 | 拒绝 `::1`、`::`、`fc00::/7`，并递归检查 `::ffff:` 映射地址 |
+| IPv4 | 拒绝 `0/8`、`10/8`、`127/8`（含 `127.1` 等缩短写法）、`169.254/16`、`172.16/12`、`192.168/16`、`100.64/10`、`192.0.0/24`、`192.0.2/24`、`198.18/15`、组播与保留段 |
+| IPv6 | 拒绝 `::1`、`::`、`fc00::/7`、`fe80::/10`，并递归检查 `::ffff:` 映射地址 |
 | DNS | `lookup(hostname, { all: true })`，任一地址为私有即拒绝 |
-| 重定向 | `redirect: "manual"`，最多 3 次，每跳重新校验 |
+| 连接绑定 | 把校验通过的 IP 交给 `undici` 自定义 `lookup`，连接不会重新解析 DNS |
+| 重定向 | `redirect: "manual"`，最多 3 次，每跳重新校验主机与 DNS |
 | 超时 | 8 秒 `AbortController` |
 | 体积 | 流式读取，超过 2MB 立即取消 |
 | 内容类型 | 仅 HTML 或 `text/plain` |
@@ -363,7 +368,7 @@ components/icons ← 任意层
 
 抓取失败按上游状态与网络错误码映射成可读文案：401/403 提示目标站点拒绝访问，404 提示页面不存在，429 提示站点限流，5xx 提示站点不可用；`ENOTFOUND` / `EAI_AGAIN`、`UND_ERR_CONNECT_TIMEOUT`、`ECONNREFUSED`、`ECONNRESET` 与证书错误分别给出对应原因。请求头只带 `accept`、`accept-language` 与项目 UA，不伪造浏览器指纹，也不做代理或反爬绕过。
 
-已知边界：DNS 校验与实际连接之间仍存在 DNS rebinding 的理论窗口；当前通过校验所有解析地址降低风险，未做自定义 `lookup` 绑定。
+DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用校验时解析出的地址，校验后 DNS 变化不会改变本次请求目标。上游在连接前更换记录时表现为抓取失败，而不是访问新地址。
 
 ### 5.5 文件夹删除
 
@@ -526,6 +531,8 @@ new Pool({
 | Production | 推送到 `master` | `DATABASE_URL`、`SIGNUP_INVITE_CODE`、`AI_KEY_SECRET` |
 | Preview | 其他分支或 PR | 同上，需单独配置并重新部署后生效 |
 | Local | `npm run dev` | `.env.local` |
+
+`next.config.ts` 为所有路由下发基础安全响应头：CSP（默认 `'self'`，允许 `https:`/`http:` 图片与内联样式，开发模式额外放行 HMR）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`、`Permissions-Policy`；生产环境追加 HSTS。`/api/export` 额外返回私有缓存与沙箱 CSP。
 
 迁移不随部署自动执行。新增迁移后，在本地执行：
 

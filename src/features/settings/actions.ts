@@ -14,6 +14,7 @@ import {
   createAiAccount,
   deleteAiAccount,
   getAccountCredentials,
+  listAccountModels,
   listAiAccounts,
   resolveActiveAccount,
   setActiveAccount,
@@ -25,7 +26,7 @@ import { deleteUserAuthTokens } from "@/server/db/auth-tokens";
 import type { PublicSettings } from "./types";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
 import { parseSkillMeta } from "@/lib/kinds";
-import { normalizeUrl } from "@/lib/validation";
+import { isHttpUrl, normalizeUrl } from "@/lib/validation";
 import { fetchSiteContent, PreviewError } from "@/features/sites/preview";
 import {
   fetchSkillDetail,
@@ -81,13 +82,14 @@ const skillTargetSchema = z.object({
   skillId: z.string().min(1).max(120),
 });
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
+async function consumeAiQuota(userId: string): Promise<Failure | null> {
+  const limited = await consumeRateLimit({
+    bucket: "ai-user",
+    key: userId,
+    limit: AI_HOURLY_LIMIT,
+    windowSeconds: 60 * 60,
+  });
+  return limited.ok ? null : { ok: false, message: rateLimitMessage(limited.retryAfterSeconds) };
 }
 
 function revalidateSettings() {
@@ -146,6 +148,9 @@ export async function addAiAccountAction(raw: unknown): Promise<Result<string>> 
     const parsed = aiAccountSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "API Key 格式不正确" };
 
+    const limited = await consumeAiQuota(user.id);
+    if (limited) return limited;
+
     // 先用上游模型列表验证 Key：无效的 Key 不落库。
     const models = await listDeepSeekModels(parsed.data.apiKey);
 
@@ -197,6 +202,10 @@ export async function updateAiModelAction(raw: unknown): Promise<Result> {
 
     const account = await getAccountCredentials(user.id, parsed.data.id);
     if (!account) return { ok: false as const, message: "账户不存在" };
+    const models = await listAccountModels(user.id, parsed.data.id);
+    if (!models?.includes(parsed.data.model)) {
+      return { ok: false as const, message: "模型不可用" };
+    }
 
     await updateAiAccountModel(user.id, parsed.data.id, { model: parsed.data.model });
     return { ok: true as const };
@@ -211,6 +220,8 @@ export async function refreshAiModelsAction(raw: unknown): Promise<Result<string
 
     const account = await getAccountCredentials(user.id, parsed.data);
     if (!account) return { ok: false as const, message: "账户不存在" };
+    const limited = await consumeAiQuota(user.id);
+    if (limited) return limited;
 
     const models = await listDeepSeekModels(decryptApiKey(account.keyEncrypted));
     const model = models.includes(account.model) ? account.model : pickDefaultModel(models);
@@ -227,6 +238,8 @@ export async function testAiAccountAction(raw: unknown): Promise<Result> {
 
     const account = await getAccountCredentials(user.id, parsed.data);
     if (!account) return { ok: false as const, message: "账户不存在" };
+    const limited = await consumeAiQuota(user.id);
+    if (limited) return limited;
 
     await testDeepSeekKey(decryptApiKey(account.keyEncrypted), account.model);
     return { ok: true as const };
@@ -253,15 +266,8 @@ async function readyToGenerate(userId: string): Promise<
     return { ok: false, message: "请先在设置中添加 DeepSeek 账户" };
   }
 
-  const limited = await consumeRateLimit({
-    bucket: "ai-user",
-    key: userId,
-    limit: AI_HOURLY_LIMIT,
-    windowSeconds: 60 * 60,
-  });
-  if (!limited.ok) {
-    return { ok: false, message: rateLimitMessage(limited.retryAfterSeconds) };
-  }
+  const limited = await consumeAiQuota(userId);
+  if (limited) return limited;
 
   return {
     ok: true,
@@ -271,14 +277,24 @@ async function readyToGenerate(userId: string): Promise<
   };
 }
 
+const siteIntroSchema = z.union([
+  z.string().trim().min(1).max(2000),
+  z.object({
+    url: z.string().trim().min(1).max(2000),
+    content: z.string().max(50_000).optional(),
+  }),
+]);
+
 export async function generateSiteIntroAction(
-  input: string | { url: string; content?: string },
+  input: unknown,
 ): Promise<Result<string>> {
   return guard(async () => {
     const user = await requireUser();
-    const rawUrl = typeof input === "string" ? input : input.url;
+    const parsed = siteIntroSchema.safeParse(input);
+    if (!parsed.success) return { ok: false as const, message: "链接格式不正确" };
+    const rawUrl = typeof parsed.data === "string" ? parsed.data : parsed.data.url;
     const pasted =
-      typeof input === "string" ? "" : (input.content ?? "").trim().slice(0, 20_000);
+      typeof parsed.data === "string" ? "" : (parsed.data.content ?? "").trim().slice(0, 20_000);
 
     const normalized = normalizeUrl(rawUrl);
     if (!normalized) return { ok: false as const, message: "链接格式不正确" };

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isSafeGithubRepository, isSafeSkillId, isSafeSkillUrl, isSafeSource } from "@/lib/skill-url";
 
 export const collectionKinds = ["site", "skill"] as const;
 
@@ -27,17 +28,17 @@ export function isCollectionKind(value: string): value is CollectionKind {
 }
 
 export const skillMetaSchema = z.object({
-  source: z.string(),
-  skillId: z.string(),
-  repository: z.string().optional(),
-  installCommand: z.string().optional(),
-  installs: z.number().optional(),
-  stars: z.string().optional(),
-  firstSeen: z.string().optional(),
-  summary: z.string().optional(),
-  skillMd: z.string().optional(),
-  detailUrl: z.string(),
-  snapshotAt: z.string(),
+  source: z.string().max(120).refine(isSafeSource),
+  skillId: z.string().max(120).refine(isSafeSkillId),
+  repository: z.string().max(500).refine(isSafeGithubRepository).optional(),
+  installCommand: z.string().max(500).optional(),
+  installs: z.number().int().nonnegative().optional(),
+  stars: z.string().max(40).optional(),
+  firstSeen: z.string().max(40).optional(),
+  summary: z.string().max(5000).optional(),
+  skillMd: z.string().max(200_000).optional(),
+  detailUrl: z.string().max(500).refine(isSafeSkillUrl),
+  snapshotAt: z.string().max(40),
   partial: z.boolean().optional(),
 });
 

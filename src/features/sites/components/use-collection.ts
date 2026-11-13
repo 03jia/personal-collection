@@ -78,7 +78,7 @@ export function useBookmarkSelection({
     let deleted = 0;
     for (let index = 0; index < ids.length; index += 500) {
       const chunk = ids.slice(index, index + 500);
-      const result = await deleteBookmarksAction(chunk);
+      const result = await deleteBookmarksAction(kind, chunk);
       if (!result.ok) {
         toast.error(
           deleted > 0

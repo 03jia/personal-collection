@@ -8,7 +8,7 @@ import {
   TrashIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
-import { siteDomain } from "@/lib/validation";
+import { safeHttpUrl, siteDomain } from "@/lib/validation";
 import type { Bookmark } from "@/server/db/bookmarks";
 
 type Actions = {
@@ -25,12 +25,13 @@ const ICON_BUTTON =
 function Favicon({ item }: { item: Bookmark }) {
   const [broken, setBroken] = useState(false);
   const letter = (item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase();
+  const faviconUrl = safeHttpUrl(item.faviconUrl);
 
-  if (item.faviconUrl && !broken) {
+  if (faviconUrl && !broken) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={item.faviconUrl}
+        src={faviconUrl}
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"
@@ -49,12 +50,13 @@ function Favicon({ item }: { item: Bookmark }) {
 
 function Cover({ item }: { item: Bookmark }) {
   const [broken, setBroken] = useState(false);
+  const coverUrl = safeHttpUrl(item.coverUrl);
 
-  if (item.coverUrl && !broken) {
+  if (coverUrl && !broken) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={item.coverUrl}
+        src={coverUrl}
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"
@@ -88,6 +90,7 @@ function Tags({ tags }: { tags: string[] }) {
 
 export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions) {
   const domain = siteDomain(item.url);
+  const href = safeHttpUrl(item.url) ?? undefined;
 
   return (
     <article
@@ -98,7 +101,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
     >
       <div className="cover-frame">
         <a
-          href={item.url}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
           tabIndex={actions.selecting ? -1 : 0}
@@ -125,7 +128,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
       ) : (
         <div className="action-bar absolute right-3 top-3 z-10 max-md:opacity-100">
           <a
-            href={item.url}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="打开原站"
@@ -162,7 +165,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
         </div>
         <h3 className="card-title line-clamp-2">
           <a
-            href={item.url}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             className="transition-colors"
@@ -186,6 +189,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
 
 export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) {
   const domain = siteDomain(item.url);
+  const href = safeHttpUrl(item.url) ?? undefined;
 
   return (
     <div
@@ -215,7 +219,7 @@ export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <a
-            href={item.url}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             className="truncate text-[16px] font-medium tracking-[-0.012em] transition-colors"

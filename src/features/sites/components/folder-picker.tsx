@@ -22,6 +22,7 @@ export function FolderPicker({
   placeholder,
   triggerClassName,
   ariaLabel = "选择文件夹",
+  rootLabel = "未分类",
 }: {
   folders: Folder[];
   value?: string | null;
@@ -30,6 +31,7 @@ export function FolderPicker({
   placeholder?: string;
   triggerClassName?: string;
   ariaLabel?: string;
+  rootLabel?: string;
 }) {
   const titleId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -45,7 +47,7 @@ export function FolderPicker({
     );
   }, [keyword, rows]);
   const selected = value !== undefined;
-  const currentPath = selected ? folderPathLabel(folders, value) : null;
+  const currentPath = selected ? (value ? folderPathLabel(folders, value) : rootLabel) : null;
 
   useEffect(() => {
     if (!open) return;
@@ -143,7 +145,7 @@ export function FolderPicker({
                     )}
                   >
                     <InboxIcon size={15} className="shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1 truncate text-[14px]">未分类</span>
+                    <span className="min-w-0 flex-1 truncate text-[14px]">{rootLabel}</span>
                     {selected && value === null && (
                       <CheckIcon size={14} className="shrink-0 text-muted" />
                     )}

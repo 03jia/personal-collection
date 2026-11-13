@@ -17,7 +17,15 @@ export function hashPassword(password: string): string {
 
 export function verifyPassword(password: string, stored: string): boolean {
   const [scheme, cost, salt, hash] = stored.split("$");
-  if (scheme !== "scrypt" || !cost || !salt || !hash) return false;
+  if (
+    scheme !== "scrypt" ||
+    cost !== String(SCRYPT_COST) ||
+    !salt ||
+    !hash ||
+    !/^[0-9a-f]{128}$/i.test(hash)
+  ) {
+    return false;
+  }
 
   const expected = Buffer.from(hash, "hex");
   const derived = scryptSync(password.normalize("NFKC"), salt, expected.length, {
