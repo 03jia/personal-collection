@@ -43,6 +43,19 @@ const FILE = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
   </DL><p>
 </DL><p>`;
 
+const TWO_FOLDERS = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><H3>设计</H3>
+  <DL><p>
+    <DT><A HREF="https://example.com/a">A</A>
+    <DT><A HREF="https://example.com/b">B</A>
+  </DL><p>
+  <DT><H3>工具</H3>
+  <DL><p>
+    <DT><A HREF="https://example.com/c">C</A>
+  </DL><p>
+</DL><p>`;
+
 function fileWith(count: number): string {
   const items = Array.from(
     { length: count },
@@ -232,6 +245,68 @@ describe("BookmarkImportDialog", () => {
 
     pending[1].resolve(metaResult(pending[1].entries.map((entry) => entry.url)));
     expect(await screen.findByText("页面信息读取完成")).toBeInTheDocument();
+  });
+
+  it("only fetches metadata for the folders that stay selected", async () => {
+    mocks.fetchImportMetaAction.mockResolvedValue(
+      metaResult(["https://example.com/a", "https://example.com/b"]),
+    );
+
+    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    const user = await selectFile(TWO_FOLDERS);
+
+    await user.click(await screen.findByRole("checkbox", { name: "选择文件夹 工具" }));
+    expect(screen.getByRole("button", { name: /获取 2 条页面信息/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
+    await waitFor(() => expect(mocks.fetchImportMetaAction).toHaveBeenCalledTimes(1));
+    expect(mocks.fetchImportMetaAction.mock.calls[0][0]).toEqual([
+      { url: "https://example.com/a", title: "A" },
+      { url: "https://example.com/b", title: "B" },
+    ]);
+    expect(await screen.findByRole("button", { name: /确认导入 2 条/ })).toBeInTheDocument();
+  });
+
+  it("marks a folder as partially selected when one of its bookmarks is unchecked", async () => {
+    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    const user = await selectFile(TWO_FOLDERS);
+
+    await user.click(await screen.findByRole("checkbox", { name: "选择 A" }));
+
+    const folder = screen.getByRole("checkbox", {
+      name: "选择文件夹 设计",
+    }) as HTMLInputElement;
+    expect(folder.checked).toBe(false);
+    expect(folder.indeterminate).toBe(true);
+    expect(screen.getByRole("button", { name: /获取 2 条页面信息/ })).toBeInTheDocument();
+  });
+
+  it("clears and restores the whole selection", async () => {
+    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    const user = await selectFile(TWO_FOLDERS);
+
+    await screen.findByRole("checkbox", { name: "选择文件夹 设计" });
+    await user.click(screen.getByRole("button", { name: "清空" }));
+    expect(screen.getByRole("button", { name: /获取 0 条页面信息/ })).toBeDisabled();
+    expect(screen.getByText("没有选中任何条目")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "全选" }));
+    expect(screen.getByRole("button", { name: /获取 3 条页面信息/ })).toBeEnabled();
+  });
+
+  it("writes only the selected entries when metadata fetching is off", async () => {
+    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    const user = await selectFile(TWO_FOLDERS);
+
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("checkbox", { name: "选择文件夹 工具" }));
+    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+
+    await waitFor(() => expect(mocks.importBookmarksAction).toHaveBeenCalledTimes(1));
+    expect(
+      mocks.importBookmarksAction.mock.calls[0][0].map((entry: { url: string }) => entry.url),
+    ).toEqual(["https://example.com/a", "https://example.com/b"]);
+    expect(mocks.fetchImportMetaAction).not.toHaveBeenCalled();
   });
 
   it("imports directly when metadata fetching is turned off", async () => {

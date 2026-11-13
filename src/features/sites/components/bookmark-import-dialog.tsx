@@ -14,6 +14,7 @@ import {
   type ImportEntry,
   type ImportPreview,
 } from "../bookmark-import";
+import { ImportFilter } from "./import-filter";
 import {
   checkExistingUrlsAction,
   fetchImportMetaAction,
@@ -81,6 +82,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   const [fileName, setFileName] = useState("");
   const [fileSize, setFileSize] = useState(0);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [existing, setExisting] = useState(0);
   const [fetchMeta, setFetchMeta] = useState(true);
   const [metaByUrl, setMetaByUrl] = useState<Map<string, Meta>>(new Map());
@@ -115,25 +117,30 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, onClose]);
 
-  const importable = preview?.entries.length ?? 0;
   const skippedTotal = useMemo(
     () => (preview ? preview.duplicates + preview.invalid + existing : 0),
     [preview, existing],
   );
 
-  const importEntries = useMemo<ImportEntryWithMeta[]>(() => {
-    if (!preview) return [];
-    return preview.entries.map((entry) => {
-      const meta = metaByUrl.get(entry.url);
-      return meta ? { ...entry, ...meta, title: meta.title || entry.title } : entry;
-    });
-  }, [preview, metaByUrl]);
+  const selectedEntries = useMemo<ImportEntry[]>(
+    () => (preview ? preview.entries.filter((entry) => selected.has(entry.url)) : []),
+    [preview, selected],
+  );
+  const selectedTotal = selectedEntries.length;
+
+  const importEntries = useMemo<ImportEntryWithMeta[]>(
+    () =>
+      selectedEntries.map((entry) => {
+        const meta = metaByUrl.get(entry.url);
+        return meta ? { ...entry, ...meta, title: meta.title || entry.title } : entry;
+      }),
+    [selectedEntries, metaByUrl],
+  );
 
   const failedEntries = useMemo(() => {
-    if (!preview) return [];
     const failed = new Set(failedUrls);
-    return preview.entries.filter((entry) => failed.has(entry.url));
-  }, [preview, failedUrls]);
+    return selectedEntries.filter((entry) => failed.has(entry.url));
+  }, [selectedEntries, failedUrls]);
 
   function closeDialog() {
     cancelledRef.current = true;
@@ -149,6 +156,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     setFileName("");
     setFileSize(0);
     setPreview(null);
+    setSelected(new Set());
     setExisting(0);
     setMetaByUrl(new Map());
     setFailedUrls([]);
@@ -178,6 +186,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
       setFileSize(size);
       setExisting(parsed.entries.length - entries.length);
       setPreview({ ...parsed, entries, valid: entries.length });
+      setSelected(new Set(entries.map((entry) => entry.url)));
       setMetaByUrl(new Map());
       setFailedUrls([]);
       setMetaProgress(null);
@@ -292,7 +301,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function handleFetchMeta() {
-    if (!preview || phase === "meta" || preview.entries.length === 0) return;
+    if (!preview || phase === "meta" || selectedEntries.length === 0) return;
     cancelledRef.current = false;
     const runId = ++metaRunRef.current;
     setPhase("meta");
@@ -303,15 +312,15 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     setStep("");
     setMetaProgress({
       completed: 0,
-      total: preview.entries.length,
+      total: selectedEntries.length,
       batchesDone: 0,
-      batchesTotal: Math.ceil(preview.entries.length / META_BATCH_SIZE),
+      batchesTotal: Math.ceil(selectedEntries.length / META_BATCH_SIZE),
     });
 
     let result: Awaited<ReturnType<typeof fetchMetaFor>>;
     try {
       result = await fetchMetaFor(
-        preview.entries,
+        selectedEntries,
         Date.now() + META_TOTAL_DEADLINE_MS,
         runId,
         (progress) => {
@@ -347,7 +356,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     });
 
     const failed = new Set(failedUrls);
-    const entries = preview.entries.filter((entry) => failed.has(entry.url));
+    const entries = selectedEntries.filter((entry) => failed.has(entry.url));
     let result: Awaited<ReturnType<typeof fetchMetaFor>>;
     try {
       result = await fetchMetaFor(
@@ -449,7 +458,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
   function handlePrimary() {
     if (!preview) return;
     if (!fetchMeta) {
-      void startWriting(preview.entries, 0);
+      void startWriting(selectedEntries, 0);
       return;
     }
     void handleFetchMeta();
@@ -540,7 +549,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             <div className="rounded-[12px] border border-border bg-bg/45 px-4 py-3">
               <p className="text-[14px] font-medium">页面信息读取完成</p>
               <p className="mt-1 text-[12px] text-muted">
-                成功 {preview.entries.length - failedUrls.length} 条
+                成功 {selectedTotal - failedUrls.length} 条
                 {failedUrls.length > 0 ? `，失败 ${failedUrls.length} 条` : ""}
               </p>
             </div>
@@ -625,7 +634,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                 disabled={Boolean(retryProgress)}
                 className="btn btn-primary btn-sm disabled:opacity-50"
               >
-                确认导入 {preview.entries.length} 条
+                确认导入 {selectedTotal} 条
               </button>
             </div>
           </div>
@@ -667,20 +676,13 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
               </p>
             )}
 
-            {preview.entries.length > 0 && (
-              <div className="mt-3 overflow-hidden rounded-[12px] border border-border">
-                {preview.entries.slice(0, 3).map((entry) => (
-                  <div
-                    key={entry.url}
-                    className="flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-b-0"
-                  >
-                    <span className="min-w-0 flex-1 truncate text-[12.5px]">{entry.title}</span>
-                    <span className="max-w-[9rem] shrink-0 truncate font-mono text-[10.5px] text-muted">
-                      {entry.folderPath.join(" / ") || "未分类"}
-                    </span>
-                  </div>
-                ))}
-              </div>
+            {phase === "preview" && preview.entries.length > 0 && (
+              <ImportFilter
+                key={fileName}
+                entries={preview.entries}
+                selected={selected}
+                onChange={setSelected}
+              />
             )}
 
             {phase === "preview" && (
@@ -745,10 +747,10 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   onClick={handlePrimary}
-                  disabled={importable === 0}
+                  disabled={selectedTotal === 0}
                   className="btn btn-primary btn-sm disabled:opacity-50"
                 >
-                  {fetchMeta ? `获取 ${importable} 条页面信息` : `导入 ${importable} 条`}
+                  {fetchMeta ? `获取 ${selectedTotal} 条页面信息` : `导入 ${selectedTotal} 条`}
                 </button>
               ) : (
                 <span className="inline-flex h-8 items-center px-1 font-mono text-[11.5px] text-muted">
