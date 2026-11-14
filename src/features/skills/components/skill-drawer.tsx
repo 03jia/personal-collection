@@ -78,6 +78,13 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
     else toast.error("复制失败，请手动选择命令文本复制");
   }
 
+  async function copySkillMd() {
+    if (!detail.skillMd) return toast.error("没有可复制的 SKILL.md");
+    const copied = await copyText(detail.skillMd);
+    if (copied) toast.success("SKILL.md 已复制");
+    else toast.error("复制失败，请手动选择文本复制");
+  }
+
   async function createFolder(rawName: string) {
     const result = await createFolderAction("skill", rawName, newFolderParent || null);
     if (!result.ok) return result;
@@ -331,7 +338,20 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
           )}
 
           <section className="mt-8 border-t border-border pt-6">
-            <h3 className="section-label mb-2.5">SKILL.md</h3>
+            <div className="mb-2.5 flex items-center justify-between gap-3">
+              <h3 className="section-label">SKILL.md</h3>
+              {detail.skillMd && (
+                <button
+                  type="button"
+                  onClick={copySkillMd}
+                  aria-label="复制 SKILL.md"
+                  data-tip="复制"
+                  className="tip-hint icon-button icon-button-sm shrink-0"
+                >
+                  <CopyIcon size={14} />
+                </button>
+              )}
+            </div>
             {detail.skillMd ? (
               <pre className="whitespace-pre-wrap break-words rounded-[14px] border border-border bg-bg px-4 py-4 font-mono text-[12px] leading-[1.75] text-ink/90">
                 {detail.skillMd}

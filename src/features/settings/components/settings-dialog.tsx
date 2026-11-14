@@ -495,7 +495,7 @@ export function SettingsDialog({
               />
               <div className="mt-1.5 flex items-center justify-between gap-3">
                 <p className="text-[11.5px] text-muted">
-                  只替换系统提示词，输入结构固定；{prompt.length}/2000
+                  追加在内置系统提示词之后，输入结构固定；{prompt.length}/2000
                 </p>
                 <button
                   type="button"

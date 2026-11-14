@@ -20,7 +20,22 @@ describe("prompt", () => {
     expect(messages[1].content).toContain("https://example.com");
   });
 
-  it("uses a custom prompt and includes skill source", () => {
+  it("labels skill source and content", () => {
+    const messages = buildIntroMessages({
+      kind: "skill",
+      title: "tdd",
+      url: "https://www.skills.sh/owner/repo/tdd",
+      source: "owner/repo/tdd",
+      content: "简介：先写测试再实现。",
+    });
+
+    expect(messages[0]).toEqual({ role: "system", content: DEFAULT_AI_PROMPT });
+    expect(messages[1].content).toContain("分类：Skill");
+    expect(messages[1].content).toContain("来源：owner/repo/tdd");
+    expect(messages[1].content).toContain("简介：先写测试再实现。");
+  });
+
+  it("appends a custom prompt after the default constraints", () => {
     const messages = buildIntroMessages(
       {
         kind: "skill",
@@ -32,7 +47,9 @@ describe("prompt", () => {
       "自定义提示词",
     );
 
-    expect(messages[0]).toEqual({ role: "system", content: "自定义提示词" });
+    expect(messages[0].content).toContain(DEFAULT_AI_PROMPT);
+    expect(messages[0].content).toContain("用户补充要求");
+    expect(messages[0].content).toContain("自定义提示词");
     expect(messages[1].content).toContain("分类：Skill");
     expect(messages[1].content).toContain("来源：owner/repo");
   });

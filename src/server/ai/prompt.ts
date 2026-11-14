@@ -43,8 +43,14 @@ export function buildIntroMessages(
   if (input.source) lines.push(`来源：${input.source}`);
   lines.push("", "正文/说明：", content);
 
+  const custom = customPrompt?.trim();
+  // 自定义 Prompt 只做补充，不覆盖格式、长度与防编造等默认约束。
+  const system = custom
+    ? `${DEFAULT_AI_PROMPT}\n\n用户补充要求（在不放宽上面的格式、长度和事实约束的前提下遵守）：\n${custom}`
+    : DEFAULT_AI_PROMPT;
+
   return [
-    { role: "system", content: customPrompt?.trim() || DEFAULT_AI_PROMPT },
+    { role: "system", content: system },
     { role: "user", content: lines.join("\n") },
   ];
 }

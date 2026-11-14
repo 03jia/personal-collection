@@ -1012,6 +1012,7 @@ updateAiPromptAction(input: unknown): Promise<Result>
 | --- | --- |
 | `prompt` | 最多 2000 字符；trim 后空字符串存为 `null`，表示使用默认 Prompt |
 
+- 未设置时使用内置默认 Prompt；自定义 Prompt 会追加在内置 Prompt 之后，只作补充，不放宽格式、长度与防编造约束。
 - 错误：`Prompt 最多 2000 个字符`。
 
 ### 5.10 `generateSiteIntroAction`
