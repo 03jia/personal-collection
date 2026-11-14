@@ -1718,25 +1718,9 @@ body {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
   }
 
-  .discovery-submit {
-    height: 62px;
-    padding: 0 28px;
-    border-radius: 14px;
-    font-size: 14.5px;
-  }
-
   @media (max-width: 639px) {
     .discovery-intro {
       gap: 14px;
-    }
-
-    .discovery-search {
-      flex-direction: column;
-    }
-
-    .discovery-submit {
-      width: 100%;
-      height: 50px;
     }
   }
 

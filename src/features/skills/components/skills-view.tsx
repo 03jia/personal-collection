@@ -7,7 +7,6 @@ import {
   CopyIcon,
   InboxIcon,
   RefreshIcon,
-  SearchIcon,
   SparklesIcon,
   TrashIcon,
 } from "@/components/icons";
@@ -26,6 +25,7 @@ import {
   SelectionBar,
 } from "@/features/sites/components/collection-parts";
 import { CollectionShell } from "@/features/sites/components/collection-shell";
+import { CommandSearch } from "@/features/sites/components/command-search";
 import { UNFILED } from "@/features/sites/components/folder-rail";
 import { TagManagerDialog } from "@/features/sites/components/tag-manager-dialog";
 import {
@@ -115,7 +115,7 @@ export function SkillsView(props: Props) {
 
   const [tab, setTab] = useState<TabKey>(stats.total > 0 ? "library" : "discover");
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [appliedQuery, setAppliedQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("updated");
   const [onlyPartial, setOnlyPartial] = useState(false);
@@ -125,17 +125,12 @@ export function SkillsView(props: Props) {
   const [batchRefreshing, setBatchRefreshing] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 300);
-    return () => clearTimeout(timer);
-  }, [query]);
-
   const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
 
   const scopedFolderIds = useMemo(() => {
     if (!folder || folder === UNFILED) return null;
-    return debouncedQuery.trim() || tag ? (folderIds ? [...folderIds] : null) : [folder];
-  }, [folder, folderIds, debouncedQuery, tag]);
+    return appliedQuery.trim() || tag ? (folderIds ? [...folderIds] : null) : [folder];
+  }, [folder, folderIds, appliedQuery, tag]);
 
   const pagedQuery = useMemo(
     () => ({
@@ -143,11 +138,11 @@ export function SkillsView(props: Props) {
       folderIds: scopedFolderIds,
       unfiled: folder === UNFILED,
       tag,
-      q: debouncedQuery.trim(),
+      q: appliedQuery.trim(),
       sort,
       partialOnly: onlyPartial,
     }),
-    [scopedFolderIds, folder, tag, debouncedQuery, sort, onlyPartial],
+    [scopedFolderIds, folder, tag, appliedQuery, sort, onlyPartial],
   );
 
   const {
@@ -195,11 +190,11 @@ export function SkillsView(props: Props) {
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, debouncedQuery, tag, tab, setSelected, setSelecting]);
+  }, [folder, appliedQuery, tag, tab, setSelected, setSelecting]);
 
   // 只要库里还有 Skill 就保留这个入口，条数为 0 时也能看出当前没有信息不完整的条目
   const showPartialFilter = stats.total > 0;
-  const showFolders = !debouncedQuery.trim() && !tag && childFolders.length > 0;
+  const showFolders = !appliedQuery.trim() && !tag && childFolders.length > 0;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
   const heading = folder === UNFILED
     ? "未分类"
@@ -209,7 +204,7 @@ export function SkillsView(props: Props) {
 
   function resetFilters() {
     setQuery("");
-    setDebouncedQuery("");
+    setAppliedQuery("");
     setFolder(null);
     setTag(null);
     setOnlyPartial(false);
@@ -220,7 +215,7 @@ export function SkillsView(props: Props) {
     setFolder(null);
     setTag(null);
     setQuery("");
-    setDebouncedQuery("");
+    setAppliedQuery("");
     setOnlyPartial(false);
     setSelected(new Set());
     setSelecting(false);
@@ -481,18 +476,15 @@ export function SkillsView(props: Props) {
       ) : (
         <>
           <div className="command-deck">
-            <div className="command-search">
-              <SearchIcon size={20} />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索名称、来源、标签或备注"
-                aria-label="搜索我的 Skills"
-              />
-              <span className="command-hint hidden sm:inline">
-                {debouncedQuery.trim() ? `${total} 条结果` : "输入关键词筛选"}
-              </span>
-            </div>
+            <CommandSearch
+              value={query}
+              appliedValue={appliedQuery}
+              total={total}
+              onChange={setQuery}
+              onSearch={() => setAppliedQuery(query.trim())}
+              placeholder="搜索名称、来源、标签或备注"
+              ariaLabel="搜索我的 Skills"
+            />
 
             <div className="command-tools">
               <select
@@ -595,7 +587,7 @@ export function SkillsView(props: Props) {
             />
           )}
 
-          {!debouncedQuery.trim() && !tag && childFolders.length > 0 && (
+          {!appliedQuery.trim() && !tag && childFolders.length > 0 && (
             <FolderBand title="子文件夹" folders={childFolders} onSelect={setFolder} />
           )}
 

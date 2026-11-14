@@ -9,7 +9,6 @@ import {
   InboxIcon,
   ListIcon,
   PlusIcon,
-  SearchIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Confirm } from "@/components/confirm";
@@ -20,6 +19,7 @@ import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { BookmarkletDialog } from "./bookmarklet-dialog";
+import { CommandSearch } from "./command-search";
 import { TagManagerDialog } from "./tag-manager-dialog";
 import { CollectionMasthead, EmptyState, FolderBand, SelectionBar } from "./collection-parts";
 import { CollectionShell } from "./collection-shell";
@@ -64,7 +64,7 @@ export function CollectionView(props: Props) {
   } = props;
 
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [appliedQuery, setAppliedQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("recent");
   const [view, setView] = useState<"grid" | "list">("grid");
@@ -76,17 +76,12 @@ export function CollectionView(props: Props) {
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 300);
-    return () => clearTimeout(timer);
-  }, [query]);
-
   const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
 
   const scopedFolderIds = useMemo(() => {
     if (!folder || folder === UNFILED) return null;
-    return debouncedQuery.trim() || tag ? (folderIds ? [...folderIds] : null) : [folder];
-  }, [folder, folderIds, debouncedQuery, tag]);
+    return appliedQuery.trim() || tag ? (folderIds ? [...folderIds] : null) : [folder];
+  }, [folder, folderIds, appliedQuery, tag]);
 
   const pagedQuery = useMemo(
     () => ({
@@ -94,10 +89,10 @@ export function CollectionView(props: Props) {
       folderIds: scopedFolderIds,
       unfiled: folder === UNFILED,
       tag,
-      q: debouncedQuery.trim(),
+      q: appliedQuery.trim(),
       sort,
     }),
-    [kind, scopedFolderIds, folder, tag, debouncedQuery, sort],
+    [kind, scopedFolderIds, folder, tag, appliedQuery, sort],
   );
 
   const {
@@ -140,11 +135,11 @@ export function CollectionView(props: Props) {
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, debouncedQuery, tag, setSelected, setSelecting]);
+  }, [folder, appliedQuery, tag, setSelected, setSelecting]);
 
-  const rootMode = folder === null && !debouncedQuery.trim() && !tag;
+  const rootMode = folder === null && !appliedQuery.trim() && !tag;
   const showFolders =
-    !debouncedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
+    !appliedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
   const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
   const foldersByParent = useMemo(() => {
     const map = new Map<string | null, Folder[]>();
@@ -186,7 +181,7 @@ export function CollectionView(props: Props) {
     setFolder(null);
     setTag(null);
     setQuery("");
-    setDebouncedQuery("");
+    setAppliedQuery("");
     setSelected(new Set());
     setSelecting(false);
   }
@@ -351,18 +346,15 @@ export function CollectionView(props: Props) {
       />
 
       <div className="command-deck">
-        <div className="command-search">
-          <SearchIcon size={20} />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索标题、网址、标签或备注"
-            aria-label="搜索收藏"
-          />
-          <span className="command-hint hidden sm:inline">
-            {debouncedQuery.trim() ? `${total} 条结果` : "输入关键词筛选"}
-          </span>
-        </div>
+        <CommandSearch
+          value={query}
+          appliedValue={appliedQuery}
+          total={total}
+          onChange={setQuery}
+          onSearch={() => setAppliedQuery(query.trim())}
+          placeholder="搜索标题、网址、标签或备注"
+          ariaLabel="搜索收藏"
+        />
 
         <div className="command-tools">
           <select

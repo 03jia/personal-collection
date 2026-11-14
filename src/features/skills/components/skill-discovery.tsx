@@ -99,10 +99,14 @@ export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
 
       <form onSubmit={handleSearch} className="discovery-search">
         <div className="relative min-w-0 flex-1">
-          <SearchIcon
-            size={18}
-            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted"
-          />
+          <button
+            type="submit"
+            aria-label="搜索"
+            disabled={loading || query.trim().length < 2}
+            className="absolute left-4 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <SearchIcon size={18} />
+          </button>
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -111,18 +115,15 @@ export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
             className="discovery-input"
           />
         </div>
-        <button
-          type="submit"
-          disabled={loading || query.trim().length < 2}
-          className="btn btn-primary discovery-submit"
-        >
-          {loading ? "搜索中…" : "搜索"}
-        </button>
       </form>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12.5px] leading-relaxed text-muted/80">
-          回车或点击「搜索」后才会请求 skills.sh，输入过程中不会重复请求。
+          {loading
+            ? "正在请求 skills.sh…"
+            : query.trim().length === 1
+              ? "至少输入 2 个字符。"
+              : "回车或点击放大镜后才会请求 skills.sh，输入过程中不会重复请求。"}
         </p>
         <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted/55">
           Press Enter
