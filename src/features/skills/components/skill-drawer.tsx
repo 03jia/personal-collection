@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { useDialogLayer } from "@/components/dialog-layer";
+import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
 import { formatCount } from "@/lib/format";
 import { isSafeGithubRepository, isSafeSkillUrl } from "@/lib/skill-url";
@@ -99,7 +100,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
       skillId: detail.skillId,
     });
     setGeneratingNote(false);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
     setNote(result.value ?? "");
     toast.success("备注已生成，可继续修改");
   }
@@ -121,7 +122,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
       note,
     });
     setSaving(false);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     toast.success(existing ? "快照已更新" : "已保存到我的 Skills");
     onClose();

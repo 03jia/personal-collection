@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { notifyFailure } from "@/lib/action-feedback";
 import { UNFILED, collectSubtreeIds, folderPathOf } from "@/features/collection/folders";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
@@ -80,11 +81,15 @@ export function useBookmarkSelection({
       const chunk = ids.slice(index, index + 500);
       const result = await deleteBookmarksAction(kind, chunk);
       if (!result.ok) {
-        toast.error(
-          deleted > 0
-            ? `已删除 ${deleted} 条，后续删除失败：${result.message}`
-            : result.message,
-        );
+        if (result.code === "UNAUTHENTICATED") {
+          notifyFailure(result);
+        } else {
+          toast.error(
+            deleted > 0
+              ? `已删除 ${deleted} 条，后续删除失败：${result.message}`
+              : result.message,
+          );
+        }
         refresh();
         return;
       }
@@ -103,9 +108,13 @@ export function useBookmarkSelection({
       const result = await moveBookmarksAction(kind, ids.slice(index, index + 500), folderId);
       if (!result.ok) {
         setMoving(false);
-        toast.error(
-          moved > 0 ? `已移动 ${moved} 条，后续移动失败：${result.message}` : result.message,
-        );
+        if (result.code === "UNAUTHENTICATED") {
+          notifyFailure(result);
+        } else {
+          toast.error(
+            moved > 0 ? `已移动 ${moved} 条，后续移动失败：${result.message}` : result.message,
+          );
+        }
         setSelected(new Set());
         refresh();
         return;

@@ -130,6 +130,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 涉及界面的改动在 390 / 1024 / 1440 宽度、浅色与深色下各自查一遍，并在汇报或 PR 中附截图。
 - 新增样式前先在 `src/app/globals.css` 中搜索已有类名与 token，能复用就不新建；不写一次性的魔法数值（位移、圆角、阴影优先用已有 token）。
 - 新增弹窗复用 `src/components/modal.tsx` 与 `Confirm`，不自建遮罩层。
+- 客户端处理 Server Action 失败统一用 `src/lib/action-feedback.ts` 的 `notifyFailure()`；登录、注册等表单在原位显示的错误保持原位，不改成 toast。
 - 用户可见文案遵循 `docs/design.md` §7：说明原因与下一步，不显示上游原始报错或英文异常。
 - 不为了视觉效果牺牲列表可读性、筛选效率或触屏操作面积。
 - Skills 的搜索、列表与详情抽屉沿用同一套 token 与侧栏，不单独引入第二套视觉体系。

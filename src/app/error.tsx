@@ -1,0 +1,41 @@
+"use client";
+
+import { useEffect } from "react";
+import { WarningIcon } from "@/components/icons";
+
+export default function ErrorPage({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  return (
+    <main className="app-bg flex min-h-screen items-center justify-center px-6 py-12">
+      <div className="empty-state enter w-full max-w-xl">
+        <span className="empty-plate">
+          <WarningIcon size={22} />
+        </span>
+        <h1 className="mt-5 text-[17px] font-medium tracking-[-0.01em]">页面出了点问题</h1>
+        <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
+          可能是网络或服务暂时不可用。你的收藏没有受影响。
+        </p>
+        {error.digest && (
+          <p className="mt-3 font-mono text-xs text-muted">错误编号 {error.digest}</p>
+        )}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+          <button type="button" onClick={reset} className="btn btn-primary">
+            重试
+          </button>
+          <a href="/sites" className="btn btn-secondary">
+            回到收藏
+          </a>
+        </div>
+      </div>
+    </main>
+  );
+}

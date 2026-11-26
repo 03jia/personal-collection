@@ -1,7 +1,16 @@
 "use client";
 
-import { ChevronIcon, FolderIcon, InboxIcon, TrashIcon } from "@/components/icons";
+import {
+  ChevronIcon,
+  FolderIcon,
+  InboxIcon,
+  LogoutIcon,
+  RefreshIcon,
+  TrashIcon,
+  WarningIcon,
+} from "@/components/icons";
 import { UNFILED } from "@/features/collection/folders";
+import { loginHref } from "@/lib/action-feedback";
 import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { FolderPicker } from "./folder-picker";
@@ -195,7 +204,12 @@ export function EmptyState({
   icon: React.ReactNode;
   title: string;
   description: string;
-  action?: { label: string; icon: React.ReactNode; onClick: () => void };
+  action?: {
+    label: string;
+    icon: React.ReactNode;
+    onClick: () => void;
+    variant?: "primary" | "secondary";
+  };
   className?: string;
 }) {
   return (
@@ -209,12 +223,43 @@ export function EmptyState({
         <button
           type="button"
           onClick={action.onClick}
-          className="btn btn-primary mt-6"
+          className={cn("btn mt-6", action.variant === "secondary" ? "btn-secondary" : "btn-primary")}
         >
           {action.icon}
           {action.label}
         </button>
       )}
+    </div>
+  );
+}
+
+export function CollectionLoadError({
+  message,
+  code,
+  onRetry,
+  className,
+}: {
+  message: string;
+  code: string | null;
+  onRetry: () => void;
+  className?: string;
+}) {
+  const needsLogin = code === "UNAUTHENTICATED";
+
+  return (
+    <div role="alert">
+      <EmptyState
+        className={className ?? "mt-10"}
+        icon={<WarningIcon size={22} />}
+        title="加载失败"
+        description={message}
+        action={{
+          label: needsLogin ? "重新登录" : "重试",
+          icon: needsLogin ? <LogoutIcon size={14} /> : <RefreshIcon size={14} />,
+          onClick: needsLogin ? () => window.location.assign(loginHref()) : onRetry,
+          variant: "secondary",
+        }}
+      />
     </div>
   );
 }

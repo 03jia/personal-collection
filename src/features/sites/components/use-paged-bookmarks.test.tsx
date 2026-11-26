@@ -2,14 +2,19 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bookmark } from "@/server/db/bookmarks";
 
-const { listBookmarksAction, listBookmarkIdsAction } = vi.hoisted(() => ({
+const { listBookmarksAction, listBookmarkIdsAction, toastError } = vi.hoisted(() => ({
   listBookmarksAction: vi.fn(),
   listBookmarkIdsAction: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 vi.mock("@/features/collection/actions", () => ({
   listBookmarksAction,
   listBookmarkIdsAction,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { error: toastError },
 }));
 
 import { usePagedBookmarks, type CollectionQuery } from "./use-paged-bookmarks";
@@ -47,6 +52,7 @@ describe("usePagedBookmarks", () => {
   beforeEach(() => {
     listBookmarksAction.mockReset();
     listBookmarkIdsAction.mockReset();
+    toastError.mockReset();
   });
 
   it("keeps the server-provided first page until filters change", () => {
@@ -130,5 +136,95 @@ describe("usePagedBookmarks", () => {
 
     expect(result.current.items.map((item) => item.id)).toEqual(["first", "second"]);
     expect(result.current.hasMore).toBe(false);
+  });
+
+  it("shows a first-page load failure in place without a toast", async () => {
+    listBookmarksAction.mockResolvedValue({
+      ok: false,
+      message: "加载失败，请稍后重试",
+      code: "UNKNOWN",
+    });
+
+    const { result, rerender } = renderHook(
+      ({ query }) =>
+        usePagedBookmarks({
+          initialItems: [bookmark("initial")],
+          initialTotal: 1,
+          initialKey: JSON.stringify(initialQuery),
+          query,
+        }),
+      { initialProps: { query: initialQuery } },
+    );
+
+    rerender({ query: { ...initialQuery, q: "fail" } });
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("加载失败，请稍后重试");
+    });
+    expect(result.current.items).toEqual([]);
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("retries the first page and clears the error on success", async () => {
+    listBookmarksAction
+      .mockResolvedValueOnce({
+        ok: false,
+        message: "加载失败，请稍后重试",
+        code: "UNKNOWN",
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        items: [bookmark("retried")],
+        total: 1,
+        page: 1,
+        pageSize: 15,
+      });
+
+    const { result, rerender } = renderHook(
+      ({ query }) =>
+        usePagedBookmarks({
+          initialItems: [],
+          initialTotal: 0,
+          initialKey: JSON.stringify(initialQuery),
+          query,
+        }),
+      { initialProps: { query: initialQuery } },
+    );
+
+    rerender({ query: { ...initialQuery, q: "retry" } });
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.items.map((item) => item.id)).toEqual(["retried"]);
+    expect(listBookmarksAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps loaded items when loading more fails", async () => {
+    listBookmarksAction.mockResolvedValue({
+      ok: false,
+      message: "加载更多失败",
+      code: "UNKNOWN",
+    });
+
+    const { result } = renderHook(() =>
+      usePagedBookmarks({
+        initialItems: [bookmark("existing")],
+        initialTotal: 2,
+        initialKey: JSON.stringify(initialQuery),
+        query: initialQuery,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    expect(result.current.items.map((item) => item.id)).toEqual(["existing"]);
+    expect(result.current.loadMoreError).toBe(true);
+    expect(toastError).toHaveBeenCalledWith("加载更多失败");
   });
 });

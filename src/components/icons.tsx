@@ -21,6 +21,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  TriangleAlert,
   Trash2,
   Upload,
   X,
@@ -57,6 +58,7 @@ export const EyeIcon = createIcon(Eye, 14);
 export const EyeOffIcon = createIcon(EyeOff, 14);
 export const GlobeIcon = createIcon(Globe, 14);
 export const SparklesIcon = createIcon(Sparkles, 14);
+export const WarningIcon = createIcon(TriangleAlert, 14);
 export const CopyIcon = createIcon(Copy, 14);
 export const RefreshIcon = createIcon(RefreshCw, 14);
 export const UploadIcon = createIcon(Upload, 14);

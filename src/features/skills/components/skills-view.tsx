@@ -14,6 +14,7 @@ import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { parseSkillMeta } from "@/lib/kinds";
+import { notifyFailure } from "@/lib/action-feedback";
 import { isSafeGithubRepository } from "@/lib/skill-url";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
@@ -21,6 +22,7 @@ import { Confirm } from "@/components/confirm";
 import { UNFILED } from "@/features/collection/folders";
 import {
   CollectionMasthead,
+  CollectionLoadError,
   EmptyState,
   FolderBand,
   SelectionBar,
@@ -150,7 +152,11 @@ export function SkillsView(props: Props) {
     total,
     loading,
     loadingMore,
+    loadMoreError,
     selectingAll,
+    error,
+    errorCode,
+    retry,
     hasMore,
     loadMore,
     loadAllIds,
@@ -236,7 +242,8 @@ export function SkillsView(props: Props) {
     const existing = state.ok ? state.existing : null;
 
     if (!response.ok) {
-      toast.error(response.message);
+      notifyFailure(response);
+      if (response.code === "UNAUTHENTICATED") return;
       setDrawer({
         detail: {
           source: result.source,
@@ -288,7 +295,7 @@ export function SkillsView(props: Props) {
     const result = await refreshSkillAction(item.id);
     setRefreshingId(null);
     if (!result.ok) {
-      toast.error(result.message);
+      notifyFailure(result);
       return;
     }
     toast.success("元数据已刷新");
@@ -306,7 +313,7 @@ export function SkillsView(props: Props) {
     const result = await refreshSkillsAction(ids);
     setBatchRefreshing(false);
     if (!result.ok) {
-      toast.error(result.message);
+      notifyFailure(result);
       return;
     }
     if (result.updated === 0) {
@@ -348,7 +355,7 @@ export function SkillsView(props: Props) {
             disabled={loadingMore}
             className="btn btn-secondary btn-sm"
           >
-            {loadingMore ? "加载中…" : "加载更多"}
+            {loadMoreError ? "加载失败，点击重试" : loadingMore ? "加载中…" : "加载更多"}
           </button>
         )}
       </div>
@@ -595,6 +602,13 @@ export function SkillsView(props: Props) {
             <div className="mt-8 flex items-center justify-center py-16 text-[13px] text-muted">
               加载中…
             </div>
+          ) : error ? (
+            <CollectionLoadError
+              className="mt-8"
+              message={error}
+              code={errorCode}
+              onRetry={() => void retry()}
+            />
           ) : items.length === 0 && !showFolders ? (
             <EmptyState
               className="mt-8"
