@@ -220,6 +220,34 @@ describe("BookmarkImportDialog", () => {
     resolveFetch(metaResult(["https://example.com/a", "https://example.com/b"]));
   });
 
+  it("ignores Escape while writing imported bookmarks", async () => {
+    let resolveImport: (value: {
+      ok: true;
+      created: number;
+      skipped: number;
+      foldersCreated: number;
+    }) => void = () => {};
+    mocks.importBookmarksAction.mockReturnValue(
+      new Promise((resolve) => {
+        resolveImport = resolve;
+      }),
+    );
+    const onClose = vi.fn();
+
+    render(<BookmarkImportDialog onClose={onClose} />);
+    const user = await selectFile();
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+    expect(await screen.findByText("正在写入收藏")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("正在写入收藏")).toBeInTheDocument();
+
+    resolveImport({ ok: true, created: 2, skipped: 0, foldersCreated: 1 });
+    await screen.findByText(/导入完成/);
+  });
+
   it("reports metadata progress by bookmark count and runs two batches concurrently", async () => {
     const pending: {
       entries: { url: string; title: string }[];

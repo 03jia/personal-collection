@@ -37,14 +37,6 @@ export function FolderDialog({
     input.select();
   }, []);
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !submittingRef.current) onCancel();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-
   async function submit() {
     if (submittingRef.current) return;
     const value = name.trim();
@@ -69,6 +61,9 @@ export function FolderDialog({
     <Modal
       labelledBy={titleId}
       className="modal-backdrop"
+      onEscape={() => {
+        if (!submittingRef.current) onCancel();
+      }}
     >
       <div className="modal-panel sheet-in max-w-[25rem]">
         <div className="flex items-start justify-between gap-4">

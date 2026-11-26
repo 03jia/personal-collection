@@ -105,18 +105,6 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && phase !== "writing") {
-        cancelledRef.current = true;
-        metaRunRef.current += 1;
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [phase, onClose]);
-
   const skippedTotal = useMemo(
     () => (preview ? preview.duplicates + preview.invalid + existing : 0),
     [preview, existing],
@@ -472,6 +460,15 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     <Modal
       labelledBy={titleId}
       className="modal-backdrop"
+      onEscape={
+        phase === "writing"
+          ? undefined
+          : () => {
+              cancelledRef.current = true;
+              metaRunRef.current += 1;
+              onClose();
+            }
+      }
     >
       <div
         className="modal-panel sheet-in max-w-[33rem] p-6 sm:p-7"

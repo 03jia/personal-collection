@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
@@ -16,16 +15,8 @@ export function SidebarTagsDialog({
   onSelect: (name: string | null) => void;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   return (
-    <Modal labelledBy="sidebar-tags-title" className="modal-backdrop">
+    <Modal labelledBy="sidebar-tags-title" className="modal-backdrop" onEscape={onClose}>
       <div className="modal-panel sheet-in max-w-[30rem]">
         <div className="flex items-start justify-between gap-4">
           <div>

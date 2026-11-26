@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CheckIcon, CloseIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -62,14 +62,6 @@ export function SettingsDialog({
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !deleteTarget) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, deleteTarget]);
 
   function applyAccounts(next: PublicAiAccount[], nextActive?: string | null) {
     setAccounts(next);
@@ -202,7 +194,7 @@ export function SettingsDialog({
   }
 
   return (
-    <Modal labelledBy={titleId} className="modal-backdrop">
+    <Modal labelledBy={titleId} className="modal-backdrop" onEscape={onClose}>
       <div className="modal-panel sheet-in max-w-[34rem]">
         <div className="flex items-start justify-between gap-4">
           <div>
