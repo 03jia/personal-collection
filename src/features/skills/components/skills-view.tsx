@@ -18,6 +18,7 @@ import { isSafeGithubRepository } from "@/lib/skill-url";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
+import { UNFILED } from "@/features/collection/folders";
 import {
   CollectionMasthead,
   EmptyState,
@@ -26,7 +27,6 @@ import {
 } from "@/features/sites/components/collection-parts";
 import { CollectionShell } from "@/features/sites/components/collection-shell";
 import { CommandSearch } from "@/features/sites/components/command-search";
-import { UNFILED } from "@/features/sites/components/folder-rail";
 import { TagManagerDialog } from "@/features/sites/components/tag-manager-dialog";
 import {
   useBookmarkSelection,

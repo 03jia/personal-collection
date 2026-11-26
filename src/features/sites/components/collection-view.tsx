@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Confirm } from "@/components/confirm";
 import type { CollectionKind } from "@/lib/kinds";
+import { UNFILED } from "@/features/collection/folders";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
@@ -23,7 +24,6 @@ import { CommandSearch } from "./command-search";
 import { TagManagerDialog } from "./tag-manager-dialog";
 import { CollectionMasthead, EmptyState, FolderBand, SelectionBar } from "./collection-parts";
 import { CollectionShell } from "./collection-shell";
-import { UNFILED } from "./folder-rail";
 import { useBookmarkSelection, useFolderNavigation } from "./use-collection";
 import { usePagedBookmarks } from "./use-paged-bookmarks";
 

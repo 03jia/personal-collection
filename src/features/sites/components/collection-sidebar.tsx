@@ -16,13 +16,14 @@ import {
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
 import { logoutAction } from "@/features/auth/actions";
+import { UNFILED } from "@/features/collection/folders";
 import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
 import type { PublicSettings } from "@/features/settings/types";
 import { cn } from "@/lib/utils";
 import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
-import { FolderRail, UNFILED } from "./folder-rail";
+import { FolderRail } from "./folder-rail";
 import { SidebarTagsDialog } from "./sidebar-tags-dialog";
 
 export type SidebarProps = {
