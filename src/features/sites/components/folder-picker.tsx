@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
   ChevronIcon,
@@ -49,18 +49,6 @@ export function FolderPicker({
   const selected = value !== undefined;
   const currentPath = selected ? (value ? folderPathLabel(folders, value) : rootLabel) : null;
 
-  useEffect(() => {
-    if (!open) return;
-    searchRef.current?.focus();
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.stopImmediatePropagation();
-      setOpen(false);
-    }
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open]);
-
   function close() {
     setOpen(false);
     setKeyword("");
@@ -95,6 +83,8 @@ export function FolderPicker({
         <Modal
           labelledBy={titleId}
           className="modal-backdrop z-[80]"
+          onEscape={close}
+          initialFocus={searchRef}
         >
           <div
             className="flex h-full w-full items-end justify-center sm:items-center"

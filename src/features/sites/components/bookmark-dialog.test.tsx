@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   previewSiteAction: vi.fn(),
   createBookmarkAction: vi.fn(),
   updateBookmarkAction: vi.fn(),
+  generateSiteIntroAction: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -23,7 +24,7 @@ vi.mock("../actions", () => ({
   updateBookmarkAction: mocks.updateBookmarkAction,
 }));
 vi.mock("@/features/settings/actions", () => ({
-  generateSiteIntroAction: vi.fn(),
+  generateSiteIntroAction: mocks.generateSiteIntroAction,
 }));
 
 import { BookmarkDialog } from "./bookmark-dialog";
@@ -77,5 +78,49 @@ describe("BookmarkDialog folder creation", () => {
     await waitFor(() => {
       expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "排版", "f1");
     });
+  });
+});
+
+describe("BookmarkDialog dialog layers", () => {
+  it("closes only the AI overwrite confirmation on the first Escape", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <BookmarkDialog
+        kind="site"
+        folders={folders}
+        tagSuggestions={[]}
+        editing={{
+          id: "b1",
+          kind: "site",
+          externalId: null,
+          folderId: null,
+          url: "https://example.com",
+          title: "示例",
+          summary: null,
+          note: "已有备注",
+          tags: [],
+          siteName: null,
+          faviconUrl: null,
+          coverUrl: null,
+          meta: {},
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        }}
+        onClose={onClose}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "AI 生成备注" }));
+    expect(screen.getByText("覆盖当前备注")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByText("覆盖当前备注")).not.toBeInTheDocument(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

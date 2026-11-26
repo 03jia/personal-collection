@@ -16,14 +16,6 @@ export function BookmarkletDialog({ onClose }: { onClose: () => void }) {
     );
   }, []);
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(code);
@@ -36,7 +28,11 @@ export function BookmarkletDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal labelledBy="bookmarklet-dialog-title" className="modal-backdrop">
+    <Modal
+      labelledBy="bookmarklet-dialog-title"
+      className="modal-backdrop"
+      onEscape={onClose}
+    >
       <div
         className="flex h-full w-full items-end justify-center sm:items-center"
         onMouseDown={(event) => {

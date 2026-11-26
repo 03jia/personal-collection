@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon } from "@/components/icons";
@@ -24,18 +24,6 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
   const [deleting, setDeleting] = useState<{ name: string; count: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !busy) {
-        if (deleting) setDeleting(null);
-        else if (editing) setEditing(null);
-        else onClose();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, deleting, editing, onClose]);
 
   function done(message: string) {
     toast.success(message);
@@ -81,7 +69,11 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
 
   return (
     <>
-      <Modal labelledBy="tag-manager-title" className="modal-backdrop">
+      <Modal
+        labelledBy="tag-manager-title"
+        className="modal-backdrop"
+        onEscape={busy ? undefined : editing ? () => setEditing(null) : onClose}
+      >
         <div
           className="flex h-full w-full items-end justify-center sm:items-center"
           onMouseDown={(event) => {

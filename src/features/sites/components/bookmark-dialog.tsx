@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
@@ -61,14 +61,6 @@ export function BookmarkDialog({
   const [folderDraft, setFolderDraft] = useState("");
   const [newFolderParent, setNewFolderParent] = useState("");
   const creatingFolderRef = useRef(false);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !saving && !aiConfirmOpen) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, saving, aiConfirmOpen]);
 
   function addTag(raw: string) {
     const value = raw.trim().slice(0, 20);
@@ -177,6 +169,7 @@ export function BookmarkDialog({
     <Modal
       labelledBy="bookmark-dialog-title"
       className="modal-backdrop"
+      onEscape={saving ? undefined : onClose}
     >
       <div
         className="flex h-full w-full items-end justify-center sm:items-center"
@@ -329,7 +322,10 @@ export function BookmarkDialog({
                   onChange={(event) => setFolderDraft(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") handleCreateFolder();
-                    if (event.key === "Escape") setCreatingFolder(false);
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      setCreatingFolder(false);
+                    }
                   }}
                   maxLength={24}
                   placeholder="新文件夹名称"

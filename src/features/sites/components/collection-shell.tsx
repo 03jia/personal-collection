@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useDialogLayer } from "@/components/dialog-layer";
 import { ChevronIcon, MenuIcon } from "@/components/icons";
 import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
@@ -66,22 +67,7 @@ export function CollectionShell({
         />
       </aside>
 
-      {menuOpen && (
-        <div className="fade-in fixed inset-0 z-50 md:hidden">
-          <button
-            type="button"
-            aria-label="关闭菜单"
-            onClick={() => setMenuOpen(false)}
-            className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
-          />
-          <div className="menu-in absolute inset-y-0 left-0 flex w-[min(20rem,88vw)] flex-col border-r border-border bg-surface px-5 py-6 shadow-float">
-            <CollectionSidebar
-              {...sidebar}
-              onNavigate={() => setMenuOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      {menuOpen && <MobileMenu sidebar={sidebar} onClose={() => setMenuOpen(false)} />}
 
       <main className="min-w-0 flex-1">
         <Topbar>
@@ -125,6 +111,38 @@ export function CollectionShell({
       </main>
 
       {overlay}
+    </div>
+  );
+}
+
+function MobileMenu({
+  sidebar,
+  onClose,
+}: {
+  sidebar: SidebarConfig;
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogLayer(panelRef, { onEscape: onClose });
+
+  return (
+    <div className="fade-in fixed inset-0 z-50 md:hidden">
+      <button
+        type="button"
+        aria-label="关闭菜单"
+        onClick={onClose}
+        className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
+      />
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="导航菜单"
+        className="menu-in absolute inset-y-0 left-0 flex w-[min(20rem,88vw)] flex-col border-r border-border bg-surface px-5 py-6 shadow-float"
+      >
+        <CollectionSidebar {...sidebar} onNavigate={onClose} />
+      </div>
     </div>
   );
 }

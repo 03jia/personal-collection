@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { Modal } from "@/components/modal";
 import { FolderPicker } from "./folder-picker";
 
 const folders = [
@@ -62,17 +63,27 @@ describe("FolderPicker", () => {
     expect(onChange).toHaveBeenCalledWith(null);
   });
 
-  it("closes on Escape without reaching a parent dialog", async () => {
+  it("closes on Escape without closing the parent dialog and clears the keyword", async () => {
     const user = userEvent.setup();
     const onParentEscape = vi.fn();
-    window.addEventListener("keydown", onParentEscape);
 
-    render(<FolderPicker folders={folders} value={null} onChange={vi.fn()} />);
+    render(
+      <Modal labelledBy="parent-title" onEscape={onParentEscape}>
+        <h2 id="parent-title">父层</h2>
+        <FolderPicker folders={folders} value={null} onChange={vi.fn()} />
+      </Modal>,
+    );
     await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await user.type(screen.getByRole("textbox", { name: "搜索文件夹" }), "设计");
     await user.keyboard("{Escape}");
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "选择文件夹" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "父层" })).toBeInTheDocument();
     expect(onParentEscape).not.toHaveBeenCalled();
-    window.removeEventListener("keydown", onParentEscape);
+
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    expect(screen.getByRole("textbox", { name: "搜索文件夹" })).toHaveValue("");
   });
 });

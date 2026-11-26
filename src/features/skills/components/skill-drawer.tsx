@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
+import { useDialogLayer } from "@/components/dialog-layer";
 import { copyText } from "@/lib/clipboard";
 import { formatCount } from "@/lib/format";
 import { isSafeGithubRepository, isSafeSkillUrl } from "@/lib/skill-url";
@@ -43,6 +44,8 @@ type Props = {
 
 export function SkillDrawer({ detail, folders, suggestions, existing, onClose, onSaved }: Props) {
   const router = useRouter();
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
   const detailHref = isSafeSkillUrl(detail.detailUrl) ? detail.detailUrl : undefined;
   const repositoryHref =
     detail.repository && isSafeGithubRepository(detail.repository) ? detail.repository : undefined;
@@ -56,13 +59,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderParent, setNewFolderParent] = useState("");
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !aiConfirmOpen) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, aiConfirmOpen]);
+  useDialogLayer(panelRef, { onEscape: onClose });
 
   function addTag(raw: string) {
     const value = raw.trim().slice(0, 20);
@@ -140,16 +137,20 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={`${detail.name} 详情`}
+        aria-labelledby={titleId}
         className="drawer drawer-in"
       >
         <div className="flex items-start justify-between gap-5 border-b border-border px-6 py-5 sm:px-8 sm:py-6">
           <div className="min-w-0">
             <p className="section-label">Skill detail</p>
             <div className="mt-2 flex items-center gap-2.5">
-              <h2 className="modal-title truncate">{detail.name}</h2>
+              <h2 id={titleId} className="modal-title truncate">
+                {detail.name}
+              </h2>
               {detail.partial && (
                 <span className="shrink-0 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-[10.5px] text-accent">
                   信息不完整
