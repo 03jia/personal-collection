@@ -165,7 +165,7 @@ Skills 页 /skills
 - 统一使用 `src/components/icons.tsx` 导出的图标，底层为 `lucide-react`，统一 `strokeWidth=1.6`、`currentColor`，不在业务组件中直接引入其他图标库。
 - 常用尺寸：导航 13px、卡片操作 11px、空状态 18px、移动端菜单 16px。
 - 图标按钮必须有 `aria-label`；有文字的按钮不再重复图标含义。
-- 站点图标为 `public/favicon.ico`，浏览器默认请求 `/favicon.ico`；`public/icon.svg` 是同一标识的矢量版本，但 `src/app/layout.tsx` 的 `metadata.icons` 目前没有声明它，浏览器不会主动使用。侧栏品牌 `src/components/brand.tsx` 也使用 `favicon.ico`（显示 34px、圆角 10px）。`src/app/apple-icon.png` 已移除，iOS 添加到主屏暂无专用图标。标签页标题为「个人收藏夹」，子页面为「页面名 · 个人收藏夹」。
+- 站点图标为 `public/favicon.ico`，浏览器默认请求 `/favicon.ico`；`public/icon.svg` 是同一标识的矢量版本，但 `src/app/layout.tsx` 的 `metadata.icons` 目前没有声明它，浏览器不会主动使用。侧栏品牌 `src/components/brand.tsx` 也使用 `/favicon.ico`（显示 34px、圆角 10px）。`src/app/apple-icon.png` 已移除，iOS 添加到主屏暂无专用图标。标签页标题为「个人收藏夹」，子页面为「页面名 · 个人收藏夹」。
 
 ## 4. 布局
 
