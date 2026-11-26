@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDialogLayer } from "@/components/dialog-layer";
 import { ChevronIcon, MenuIcon } from "@/components/icons";
 import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
+import { readPreference, writePreference } from "@/lib/preferences";
 import type { CollectionKind } from "@/lib/kinds";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Folder } from "@/server/db/bookmarks";
@@ -49,6 +50,18 @@ export function CollectionShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
+  useEffect(() => {
+    setSidebarCollapsed(
+      readPreference("pc.sidebar", ["open", "collapsed"] as const, "open") === "collapsed",
+    );
+  }, []);
+
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    writePreference("pc.sidebar", next ? "collapsed" : "open");
+  }
+
   return (
     <div
       className="app-bg flex min-h-screen"
@@ -67,7 +80,7 @@ export function CollectionShell({
         <CollectionSidebar
           {...sidebar}
           collapsed={sidebarCollapsed}
-          onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
+          onToggleCollapsed={toggleSidebar}
         />
       </aside>
 

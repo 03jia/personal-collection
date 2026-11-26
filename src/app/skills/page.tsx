@@ -1,4 +1,10 @@
 import { requirePageUser } from "@/features/auth/actions";
+import { UNFILED } from "@/features/collection/folders";
+import {
+  parseCollectionUrlState,
+  toCollectionQuery,
+  type CollectionUrlState,
+} from "@/features/collection/url-state";
 import { SkillsView } from "@/features/skills/components/skills-view";
 import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
 import {
@@ -16,13 +22,16 @@ import { getPublicSettings } from "@/server/db/user-settings";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export default async function SkillsPage() {
+export default async function SkillsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const user = await requirePageUser();
   const kind = "skill" as const;
+  const parsed = parseCollectionUrlState(await searchParams, kind);
 
   const [
-    bookmarks,
-    total,
     folders,
     tags,
     unfiled,
@@ -31,8 +40,6 @@ export default async function SkillsPage() {
     partialCount,
     settings,
   ] = await Promise.all([
-    listBookmarks({ userId: user.id, kind, sort: "updated", limit: COLLECTION_PAGE_SIZE }),
-    countBookmarks({ userId: user.id, kind }),
     listFolders(user.id, kind),
     listTags(user.id, kind),
     countUnfiled(user.id, kind),
@@ -42,12 +49,27 @@ export default async function SkillsPage() {
     getPublicSettings(user.id),
   ]);
 
+  const folder =
+    parsed.folder && parsed.folder !== UNFILED && !folders.some((item) => item.id === parsed.folder)
+      ? null
+      : parsed.folder;
+  const tab = parsed.tab ?? (stats.total > 0 ? "library" : "discover");
+  const urlState: CollectionUrlState = { ...parsed, folder, tab };
+  const query = toCollectionQuery(urlState, folders, kind);
+
+  const [bookmarks, total] = await Promise.all([
+    listBookmarks({ userId: user.id, ...query, limit: COLLECTION_PAGE_SIZE }),
+    countBookmarks({ userId: user.id, ...query }),
+  ]);
+
   return (
     <SkillsView
       email={user.email}
       settings={settings}
       initialItems={bookmarks}
       initialTotal={total}
+      initialKey={JSON.stringify(query)}
+      initialUrlState={urlState}
       folders={folders}
       tags={tags}
       unfiledCount={unfiled}

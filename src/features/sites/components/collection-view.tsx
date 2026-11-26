@@ -11,10 +11,16 @@ import {
   PlusIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import { readPreference, writePreference } from "@/lib/preferences";
 import { Confirm } from "@/components/confirm";
 import { useHotkey } from "@/components/use-hotkey";
 import type { CollectionKind } from "@/lib/kinds";
 import { UNFILED } from "@/features/collection/folders";
+import {
+  toCollectionQuery,
+  type CollectionUrlState,
+} from "@/features/collection/url-state";
+import { useCollectionUrlState } from "@/features/collection/use-url-state";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { BookmarkCard, BookmarkRow } from "./bookmark-card";
@@ -40,22 +46,20 @@ type Props = {
   settings: PublicSettings;
   initialItems: Bookmark[];
   initialTotal: number;
+  initialKey: string;
+  initialUrlState: CollectionUrlState;
   folders: Folder[];
   tags: { name: string; count: number }[];
   unfiledCount: number;
   stats: { total: number; thisWeek: number };
 };
 
-function initialQueryKey(kind: CollectionKind) {
-  return JSON.stringify({
-    kind,
-    folderIds: null,
-    unfiled: false,
-    tag: null,
-    q: "",
-    sort: "recent",
-  });
-}
+const SITE_URL_FALLBACK: CollectionUrlState = {
+  folder: null,
+  tag: null,
+  q: "",
+  sort: "recent",
+};
 
 export function CollectionView(props: Props) {
   const {
@@ -64,16 +68,16 @@ export function CollectionView(props: Props) {
     settings,
     initialItems,
     initialTotal,
+    initialKey,
+    initialUrlState,
     folders,
     tags,
     unfiledCount,
     stats,
   } = props;
 
-  const [query, setQuery] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
-  const [tag, setTag] = useState<string | null>(null);
-  const [sort, setSort] = useState<SortKey>("recent");
+  const { state, update } = useCollectionUrlState(kind, SITE_URL_FALLBACK, initialUrlState);
+  const [query, setQuery] = useState(state.q);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [dialog, setDialog] = useState<{ mode: "create" } | { mode: "edit"; item: Bookmark } | null>(
     null,
@@ -92,23 +96,38 @@ export function CollectionView(props: Props) {
   });
   useHotkey("n", () => setDialog({ mode: "create" }));
 
-  const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
+  const appliedQuery = state.q;
+  const tag = state.tag;
+  const sort = state.sort;
+  const rawFolder = state.folder;
+  const folder =
+    rawFolder && rawFolder !== UNFILED && !folders.some((item) => item.id === rawFolder)
+      ? null
+      : rawFolder;
 
-  const scopedFolderIds = useMemo(() => {
-    if (!folder || folder === UNFILED) return null;
-    return appliedQuery.trim() || tag ? (folderIds ? [...folderIds] : null) : [folder];
-  }, [folder, folderIds, appliedQuery, tag]);
+  const { path, childFolders } = useFolderNavigation(folders, folder);
 
+  useEffect(() => {
+    setQuery(state.q);
+  }, [state.q]);
+
+  useEffect(() => {
+    if (rawFolder && rawFolder !== UNFILED && folder === null) {
+      update({ folder: null }, "replace");
+    }
+  }, [rawFolder, folder, update]);
+
+  useEffect(() => {
+    setView(readPreference("pc.view.site", ["grid", "list"] as const, "grid"));
+  }, []);
+
+  const pageState = useMemo(
+    () => (folder === state.folder ? state : { ...state, folder }),
+    [state, folder],
+  );
   const pagedQuery = useMemo(
-    () => ({
-      kind,
-      folderIds: scopedFolderIds,
-      unfiled: folder === UNFILED,
-      tag,
-      q: appliedQuery.trim(),
-      sort,
-    }),
-    [kind, scopedFolderIds, folder, tag, appliedQuery, sort],
+    () => toCollectionQuery(pageState, folders, kind),
+    [pageState, folders, kind],
   );
 
   const {
@@ -128,7 +147,7 @@ export function CollectionView(props: Props) {
   } = usePagedBookmarks({
     initialItems,
     initialTotal,
-    initialKey: initialQueryKey(kind),
+    initialKey,
     query: pagedQuery,
   });
 
@@ -198,10 +217,8 @@ export function CollectionView(props: Props) {
   }
 
   function goToRoot() {
-    setFolder(null);
-    setTag(null);
+    update({ folder: null, tag: null, q: "" }, "push");
     setQuery("");
-    setAppliedQuery("");
     setSelected(new Set());
     setSelecting(false);
   }
@@ -231,7 +248,7 @@ export function CollectionView(props: Props) {
             </button>
             <button
               type="button"
-              onClick={() => setFolder(item.id)}
+              onClick={() => update({ folder: item.id }, "push")}
               className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
             >
               <FolderIcon size={14} className="shrink-0 text-muted" />
@@ -283,12 +300,12 @@ export function CollectionView(props: Props) {
         onImport: kind === "site" ? () => setImportOpen(true) : undefined,
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
         onManageTags: () => setTagManagerOpen(true),
-        onFolder: setFolder,
-        onTag: setTag,
+        onFolder: (id) => update({ folder: id }, "push"),
+        onTag: (name) => update({ tag: name }, "push"),
       }}
       path={path}
       onRoot={goToRoot}
-      onPathFolder={setFolder}
+      onPathFolder={(id) => update({ folder: id }, "push")}
       actions={
         <>
           <button
@@ -331,7 +348,7 @@ export function CollectionView(props: Props) {
               tags={tags}
               onClose={() => setTagManagerOpen(false)}
               onChanged={() => {
-                setTag(null);
+                update({ tag: null }, "replace");
                 void reload();
               }}
             />
@@ -372,7 +389,11 @@ export function CollectionView(props: Props) {
           appliedValue={appliedQuery}
           total={total}
           onChange={setQuery}
-          onSearch={() => setAppliedQuery(query.trim())}
+          onSearch={() => {
+            const next = query.trim();
+            update({ q: next }, "replace");
+            setQuery(next);
+          }}
           placeholder="搜索标题、网址、标签或备注"
           ariaLabel="搜索收藏"
         />
@@ -380,7 +401,9 @@ export function CollectionView(props: Props) {
         <div className="command-tools">
           <select
             value={sort}
-            onChange={(event) => setSort(event.target.value as SortKey)}
+            onChange={(event) =>
+              update({ sort: event.target.value as SortKey }, "replace")
+            }
             aria-label="排序方式"
             className="select"
           >
@@ -399,7 +422,10 @@ export function CollectionView(props: Props) {
                 key={key}
                 type="button"
                 aria-label={key === "grid" ? "网格视图" : "列表视图"}
-                onClick={() => setView(key)}
+                onClick={() => {
+                  setView(key);
+                  writePreference("pc.view.site", key);
+                }}
                 data-active={view === key}
               >
                 <Icon size={15} />
@@ -455,7 +481,7 @@ export function CollectionView(props: Props) {
               title="文件夹索引"
               folders={foldersHere}
               unfiledCount={unfiledCount}
-              onSelect={setFolder}
+              onSelect={(id) => update({ folder: id }, "push")}
             />
             {foldersHere.length === 0 && unfiledCount === 0 && (
               <EmptyState
@@ -498,7 +524,7 @@ export function CollectionView(props: Props) {
               <span className="ml-2 size-5 shrink-0" aria-hidden />
               <button
                 type="button"
-                onClick={() => setFolder(UNFILED)}
+                onClick={() => update({ folder: UNFILED }, "push")}
                 className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
               >
                 <InboxIcon size={13} className="shrink-0 text-muted" />
@@ -518,7 +544,11 @@ export function CollectionView(props: Props) {
       ) : (
         <>
           {showFolders && foldersHere.length > 0 && (
-            <FolderBand title="子文件夹" folders={foldersHere} onSelect={setFolder} />
+            <FolderBand
+              title="子文件夹"
+              folders={foldersHere}
+              onSelect={(id) => update({ folder: id }, "push")}
+            />
           )}
 
           {items.length === 0 ? (

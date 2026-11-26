@@ -22,6 +22,11 @@ import { Confirm } from "@/components/confirm";
 import { useHotkey } from "@/components/use-hotkey";
 import { UNFILED } from "@/features/collection/folders";
 import {
+  toCollectionQuery,
+  type CollectionUrlState,
+} from "@/features/collection/url-state";
+import { useCollectionUrlState } from "@/features/collection/use-url-state";
+import {
   CollectionMasthead,
   CollectionLoadError,
   EmptyState,
@@ -51,6 +56,8 @@ type Props = {
   settings: PublicSettings;
   initialItems: Bookmark[];
   initialTotal: number;
+  initialKey: string;
+  initialUrlState: CollectionUrlState;
   folders: Folder[];
   tags: { name: string; count: number }[];
   unfiledCount: number;
@@ -72,16 +79,6 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "installs", label: "安装量" },
   { value: "title", label: "名称" },
 ];
-
-const INITIAL_KEY = JSON.stringify({
-  kind: "skill",
-  folderIds: null,
-  unfiled: false,
-  tag: null,
-  q: "",
-  sort: "updated",
-  partialOnly: false,
-});
 
 function detailFromItem(item: Bookmark): SkillDetailData | null {
   const meta = parseSkillMeta(item.meta);
@@ -108,6 +105,8 @@ export function SkillsView(props: Props) {
     settings,
     initialItems,
     initialTotal,
+    initialKey,
+    initialUrlState,
     folders,
     tags,
     unfiledCount,
@@ -116,13 +115,20 @@ export function SkillsView(props: Props) {
     partialCount,
   } = props;
 
-  const [tab, setTab] = useState<TabKey>(stats.total > 0 ? "library" : "discover");
-  const [query, setQuery] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
+  const fallback = useMemo<CollectionUrlState>(
+    () => ({
+      folder: null,
+      tag: null,
+      q: "",
+      sort: "updated",
+      tab: stats.total > 0 ? "library" : "discover",
+    }),
+    [stats.total],
+  );
+  const { state, update } = useCollectionUrlState("skill", fallback, initialUrlState);
+
+  const [query, setQuery] = useState(state.q);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [tag, setTag] = useState<string | null>(null);
-  const [sort, setSort] = useState<SortKey>("updated");
-  const [onlyPartial, setOnlyPartial] = useState(false);
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
@@ -136,24 +142,36 @@ export function SkillsView(props: Props) {
     input.select();
   });
 
-  const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
+  const tab: TabKey = state.tab ?? "library";
+  const appliedQuery = state.q;
+  const tag = state.tag;
+  const sort = state.sort;
+  const onlyPartial = state.partialOnly ?? false;
+  const rawFolder = state.folder;
+  const folder =
+    rawFolder && rawFolder !== UNFILED && !folders.some((item) => item.id === rawFolder)
+      ? null
+      : rawFolder;
 
-  const scopedFolderIds = useMemo(() => {
-    if (!folder || folder === UNFILED) return null;
-    return appliedQuery.trim() || tag ? (folderIds ? [...folderIds] : null) : [folder];
-  }, [folder, folderIds, appliedQuery, tag]);
+  const { path, childFolders } = useFolderNavigation(folders, folder);
 
+  useEffect(() => {
+    setQuery(state.q);
+  }, [state.q]);
+
+  useEffect(() => {
+    if (rawFolder && rawFolder !== UNFILED && folder === null) {
+      update({ folder: null }, "replace");
+    }
+  }, [rawFolder, folder, update]);
+
+  const pageState = useMemo(
+    () => (folder === state.folder ? state : { ...state, folder }),
+    [state, folder],
+  );
   const pagedQuery = useMemo(
-    () => ({
-      kind: "skill" as const,
-      folderIds: scopedFolderIds,
-      unfiled: folder === UNFILED,
-      tag,
-      q: appliedQuery.trim(),
-      sort,
-      partialOnly: onlyPartial,
-    }),
-    [scopedFolderIds, folder, tag, appliedQuery, sort, onlyPartial],
+    () => toCollectionQuery(pageState, folders, "skill"),
+    [pageState, folders],
   );
 
   const {
@@ -173,7 +191,7 @@ export function SkillsView(props: Props) {
   } = usePagedBookmarks({
     initialItems,
     initialTotal,
-    initialKey: INITIAL_KEY,
+    initialKey,
     query: pagedQuery,
   });
 
@@ -218,20 +236,13 @@ export function SkillsView(props: Props) {
       : "全部 Skills";
 
   function resetFilters() {
+    update({ folder: null, tag: null, q: "", partialOnly: false }, "push");
     setQuery("");
-    setAppliedQuery("");
-    setFolder(null);
-    setTag(null);
-    setOnlyPartial(false);
   }
 
   function goToRoot() {
-    setTab("library");
-    setFolder(null);
-    setTag(null);
+    update({ tab: "library", folder: null, tag: null, q: "", partialOnly: false }, "push");
     setQuery("");
-    setAppliedQuery("");
-    setOnlyPartial(false);
     setSelected(new Set());
     setSelecting(false);
   }
@@ -347,7 +358,7 @@ export function SkillsView(props: Props) {
   }
 
   function openDiscover() {
-    setTab("discover");
+    update({ tab: "discover" }, "push");
   }
 
   function renderPager() {
@@ -386,15 +397,12 @@ export function SkillsView(props: Props) {
         actionLabel: "搜索 Skills",
         onManageTags: () => setTagManagerOpen(true),
         onCreate: openDiscover,
-        onFolder: (id) => {
-          setFolder(id);
-          setTab("library");
-        },
-        onTag: setTag,
+        onFolder: (id) => update({ folder: id, tab: "library" }, "push"),
+        onTag: (name) => update({ tag: name }, "push"),
       }}
       path={path}
       onRoot={goToRoot}
-      onPathFolder={setFolder}
+      onPathFolder={(id) => update({ folder: id }, "push")}
       actions={
         <button
           type="button"
@@ -424,7 +432,7 @@ export function SkillsView(props: Props) {
               tags={tags}
               onClose={() => setTagManagerOpen(false)}
               onChanged={() => {
-                setTag(null);
+                update({ tag: null }, "replace");
                 void reload();
               }}
             />
@@ -462,7 +470,7 @@ export function SkillsView(props: Props) {
             type="button"
             role="tab"
             aria-selected={tab === "discover"}
-            onClick={() => setTab("discover")}
+            onClick={openDiscover}
             data-active={tab === "discover"}
             className="skill-tab"
           >
@@ -473,7 +481,7 @@ export function SkillsView(props: Props) {
             type="button"
             role="tab"
             aria-selected={tab === "library"}
-            onClick={() => setTab("library")}
+            onClick={() => update({ tab: "library" }, "push")}
             data-active={tab === "library"}
             className="skill-tab"
           >
@@ -498,7 +506,11 @@ export function SkillsView(props: Props) {
               appliedValue={appliedQuery}
               total={total}
               onChange={setQuery}
-              onSearch={() => setAppliedQuery(query.trim())}
+              onSearch={() => {
+                const next = query.trim();
+                update({ q: next }, "replace");
+                setQuery(next);
+              }}
               placeholder="搜索名称、来源、标签或备注"
               ariaLabel="搜索我的 Skills"
             />
@@ -506,7 +518,9 @@ export function SkillsView(props: Props) {
             <div className="command-tools">
               <select
                 value={sort}
-                onChange={(event) => setSort(event.target.value as SortKey)}
+                onChange={(event) =>
+                  update({ sort: event.target.value as SortKey }, "replace")
+                }
                 aria-label="排序方式"
                 className="select"
               >
@@ -555,7 +569,7 @@ export function SkillsView(props: Props) {
                 <button
                   type="button"
                   aria-pressed={onlyPartial}
-                  onClick={() => setOnlyPartial((value) => !value)}
+                  onClick={() => update({ partialOnly: !onlyPartial }, "replace")}
                   className={cn(
                     "chip border-dashed",
                     onlyPartial ? "border-accent bg-accent/10 text-accent" : "text-muted",
@@ -571,7 +585,7 @@ export function SkillsView(props: Props) {
                 <button
                   key={item.name}
                   type="button"
-                  onClick={() => setTag(tag === item.name ? null : item.name)}
+                  onClick={() => update({ tag: tag === item.name ? null : item.name }, "push")}
                   className={cn("chip", tag === item.name && "chip-active")}
                 >
                   #{item.name}
@@ -605,7 +619,11 @@ export function SkillsView(props: Props) {
           )}
 
           {!appliedQuery.trim() && !tag && childFolders.length > 0 && (
-            <FolderBand title="子文件夹" folders={childFolders} onSelect={setFolder} />
+            <FolderBand
+              title="子文件夹"
+              folders={childFolders}
+              onSelect={(id) => update({ folder: id }, "push")}
+            />
           )}
 
           {loading ? (
@@ -634,7 +652,7 @@ export function SkillsView(props: Props) {
                   ? (
                       <button
                         type="button"
-                        onClick={() => setTab("discover")}
+                        onClick={openDiscover}
                         className="btn btn-primary w-full sm:w-auto"
                       >
                         <SparklesIcon size={14} />
