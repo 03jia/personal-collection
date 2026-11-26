@@ -10,9 +10,9 @@ import {
   SearchIcon,
 } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { folderPathLabel, folderRowsInTreeOrder } from "@/features/collection/folders";
 import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
-import { folderPathLabel, folderRowsInTreeOrder } from "./folder-rail";
 
 export function FolderPicker({
   folders,

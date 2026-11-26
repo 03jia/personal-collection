@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { UNFILED, collectSubtreeIds, folderPathOf } from "@/features/collection/folders";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, moveBookmarksAction } from "../actions";
-import { UNFILED, collectSubtreeIds, folderPathOf } from "./folder-rail";
 
 export function useFolderNavigation(folders: Folder[]) {
   const [folder, setFolder] = useState<string | null>(null);

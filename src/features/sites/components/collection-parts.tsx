@@ -1,10 +1,10 @@
 "use client";
 
 import { ChevronIcon, FolderIcon, InboxIcon, TrashIcon } from "@/components/icons";
+import { UNFILED } from "@/features/collection/folders";
 import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { FolderPicker } from "./folder-picker";
-import { UNFILED } from "./folder-rail";
 
 export function CollectionMasthead({
   label,

@@ -55,7 +55,7 @@
 src/app/                    路由、根布局、全局样式；/login、/forgot、/reset、/verify、/save、/sites、/skills
 src/app/api/export/         数据导出下载路由（JSON / 浏览器书签 HTML）
 src/features/auth/          注册、登录、退出、页面鉴权
-src/features/collection/    两个分类共用的列表查询 Actions（分页、计数、全选 ID）
+src/features/collection/    两个分类共用的列表查询 Actions（分页、计数、全选 ID）与文件夹树纯函数（folders.ts）
 src/features/sites/         网站收藏/文件夹 Server Actions、抓取、书签导入；components/ 内含两个分类共用的侧栏、外壳、文件夹与标签组件
 src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
 src/features/settings/      个人资料、AI 设置与生成备注的 Server Actions 与组件
