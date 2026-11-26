@@ -54,6 +54,10 @@ export function CollectionShell({
       className="app-bg flex min-h-screen"
       data-sidebar={sidebarCollapsed ? "collapsed" : "open"}
     >
+      <a href="#main" className="skip-link">
+        跳到主要内容
+      </a>
+
       <aside
         className={cn(
           "app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex",
@@ -69,7 +73,7 @@ export function CollectionShell({
 
       {menuOpen && <MobileMenu sidebar={sidebar} onClose={() => setMenuOpen(false)} />}
 
-      <main className="min-w-0 flex-1">
+      <main id="main" tabIndex={-1} className="min-w-0 flex-1">
         <Topbar>
           <div className="topbar-inner">
             <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowUpRightIcon,
@@ -19,6 +19,7 @@ import { isSafeGithubRepository } from "@/lib/skill-url";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
+import { useHotkey } from "@/components/use-hotkey";
 import { UNFILED } from "@/features/collection/folders";
 import {
   CollectionMasthead,
@@ -118,6 +119,7 @@ export function SkillsView(props: Props) {
   const [tab, setTab] = useState<TabKey>(stats.total > 0 ? "library" : "discover");
   const [query, setQuery] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("updated");
   const [onlyPartial, setOnlyPartial] = useState(false);
@@ -126,6 +128,13 @@ export function SkillsView(props: Props) {
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
+
+  useHotkey("/", () => {
+    const input = searchRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  });
 
   const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
 
@@ -484,6 +493,7 @@ export function SkillsView(props: Props) {
         <>
           <div className="command-deck">
             <CommandSearch
+              ref={searchRef}
               value={query}
               appliedValue={appliedQuery}
               total={total}

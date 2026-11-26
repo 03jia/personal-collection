@@ -10,6 +10,7 @@ type Props = {
   onSearch: () => void;
   placeholder: string;
   ariaLabel: string;
+  ref?: React.Ref<HTMLInputElement>;
 };
 
 /** 输入过程中不发请求；回车或点击框内放大镜才提交。 */
@@ -21,6 +22,7 @@ export function CommandSearch({
   onSearch,
   placeholder,
   ariaLabel,
+  ref,
 }: Props) {
   const applied = appliedValue.trim();
   const pending = value.trim() !== applied;
@@ -43,12 +45,27 @@ export function CommandSearch({
         <SearchIcon size={20} />
       </button>
       <input
+        ref={ref}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          onChange("");
+          event.currentTarget.blur();
+        }}
         placeholder={placeholder}
         aria-label={ariaLabel}
       />
-      <span className="command-hint hidden sm:inline">{hint}</span>
+      <span className="command-hint hidden sm:inline">
+        {value.trim() ? (
+          hint
+        ) : (
+          <kbd className="rounded border border-border px-1.5 font-mono text-[11px] text-muted">
+            /
+          </kbd>
+        )}
+      </span>
     </form>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ChevronIcon,
@@ -12,6 +12,7 @@ import {
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Confirm } from "@/components/confirm";
+import { useHotkey } from "@/components/use-hotkey";
 import type { CollectionKind } from "@/lib/kinds";
 import { UNFILED } from "@/features/collection/folders";
 import type { PublicSettings } from "@/features/settings/types";
@@ -81,6 +82,15 @@ export function CollectionView(props: Props) {
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useHotkey("/", () => {
+    const input = searchRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  });
+  useHotkey("n", () => setDialog({ mode: "create" }));
 
   const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
 
@@ -357,6 +367,7 @@ export function CollectionView(props: Props) {
 
       <div className="command-deck">
         <CommandSearch
+          ref={searchRef}
           value={query}
           appliedValue={appliedQuery}
           total={total}
