@@ -1,5 +1,6 @@
 import { requirePageUser } from "@/features/auth/actions";
 import { CollectionView } from "@/features/sites/components/collection-view";
+import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
 import {
   countBookmarks,
   countUnfiled,
@@ -13,14 +14,12 @@ import { getPublicSettings } from "@/server/db/user-settings";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const PAGE_SIZE = 15;
-
 export default async function SitesPage() {
   const user = await requirePageUser();
   const kind = "site" as const;
 
   const [bookmarks, total, folders, tags, unfiled, stats, settings] = await Promise.all([
-    listBookmarks({ userId: user.id, kind, sort: "recent", limit: PAGE_SIZE }),
+    listBookmarks({ userId: user.id, kind, sort: "recent", limit: COLLECTION_PAGE_SIZE }),
     countBookmarks({ userId: user.id, kind }),
     listFolders(user.id, kind),
     listTags(user.id, kind),

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { CollectionKind } from "@/lib/kinds";
+import { COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
 import { listBookmarkIdsAction, listBookmarksAction } from "@/features/collection/actions";
 import type { Bookmark, SortKey } from "@/server/db/bookmarks";
 
@@ -15,8 +15,6 @@ export type CollectionQuery = {
   sort: SortKey;
   partialOnly?: boolean;
 };
-
-const PAGE_SIZE = 15;
 
 export function usePagedBookmarks({
   initialItems,
@@ -57,7 +55,7 @@ export function usePagedBookmarks({
       const result = await listBookmarksAction({
         ...queryRef.current,
         page: 1,
-        pageSize: PAGE_SIZE,
+        pageSize: COLLECTION_PAGE_SIZE,
       });
       if (token !== requestRef.current) return;
       setLoading(false);
@@ -78,7 +76,7 @@ export function usePagedBookmarks({
     const result = await listBookmarksAction({
       ...queryRef.current,
       page: next,
-      pageSize: PAGE_SIZE,
+      pageSize: COLLECTION_PAGE_SIZE,
     });
     if (token !== requestRef.current) return;
     setLoadingMore(false);
@@ -114,7 +112,7 @@ export function usePagedBookmarks({
         listBookmarksAction({
           ...queryRef.current,
           page: index + 1,
-          pageSize: PAGE_SIZE,
+          pageSize: COLLECTION_PAGE_SIZE,
         }),
       ),
     );
