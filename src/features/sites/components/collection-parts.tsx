@@ -195,6 +195,7 @@ export function EmptyState({
   title,
   description,
   action,
+  actions,
   className,
 }: {
   icon: React.ReactNode;
@@ -206,6 +207,7 @@ export function EmptyState({
     onClick: () => void;
     variant?: "primary" | "secondary";
   };
+  actions?: React.ReactNode;
   className?: string;
 }) {
   return (
@@ -215,6 +217,11 @@ export function EmptyState({
       <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
         {description}
       </p>
+      {actions && (
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+          {actions}
+        </div>
+      )}
       {action && (
         <button
           type="button"

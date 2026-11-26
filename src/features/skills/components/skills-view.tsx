@@ -619,14 +619,27 @@ export function SkillsView(props: Props) {
                   ? "切换到「搜索 Skills」，找到技能后打开详情保存，就能在这里按文件夹和标签管理。"
                   : "换个关键词，或清除文件夹、标签与信息完整性筛选。"
               }
-              action={
+              actions={
                 total === 0
-                  ? {
-                      label: "去搜索技能",
-                      icon: <SparklesIcon size={14} />,
-                      onClick: () => setTab("discover"),
-                    }
-                  : undefined
+                  ? (
+                      <button
+                        type="button"
+                        onClick={() => setTab("discover")}
+                        className="btn btn-primary w-full sm:w-auto"
+                      >
+                        <SparklesIcon size={14} />
+                        去搜索 Skills
+                      </button>
+                    )
+                  : (
+                      <button
+                        type="button"
+                        onClick={resetFilters}
+                        className="text-[12.5px] text-muted underline decoration-border underline-offset-4 hover:text-ink"
+                      >
+                        清除筛选
+                      </button>
+                    )
               }
             />
           ) : items.length > 0 ? (

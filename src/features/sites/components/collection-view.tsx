@@ -451,11 +451,32 @@ export function CollectionView(props: Props) {
                 icon={<InboxIcon size={22} />}
                 title="还没有收藏"
                 description="粘贴一个网址，自动读取标题、摘要与封面。"
-                action={{
-                  label: "新增第一条",
-                  icon: <PlusIcon size={14} />,
-                  onClick: () => setDialog({ mode: "create" }),
-                }}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDialog({ mode: "create" })}
+                      className="btn btn-primary w-full sm:w-auto"
+                    >
+                      <PlusIcon size={14} />
+                      新增收藏
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportOpen(true)}
+                      className="btn btn-secondary w-full sm:w-auto"
+                    >
+                      导入浏览器书签
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBookmarkletOpen(true)}
+                      className="btn btn-secondary w-full sm:w-auto"
+                    >
+                      设置一键保存
+                    </button>
+                  </>
+                }
               />
             )}
           </>
@@ -500,14 +521,14 @@ export function CollectionView(props: Props) {
                   ? "换个关键词，或清除文件夹与标签筛选。"
                   : "粘贴一个网址，自动读取标题、摘要与封面。"
               }
-              action={
-                !query && !tag && !folder
-                  ? {
-                      label: "新增第一条",
-                      icon: <PlusIcon size={14} />,
-                      onClick: () => setDialog({ mode: "create" }),
-                    }
-                  : undefined
+              actions={
+                <button
+                  type="button"
+                  onClick={goToRoot}
+                  className="text-[12.5px] text-muted underline decoration-border underline-offset-4 hover:text-ink"
+                >
+                  清除筛选
+                </button>
               }
             />
           ) : view === "grid" ? (
