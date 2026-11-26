@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CheckIcon, CloseIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
+import { notifyFailure } from "@/lib/action-feedback";
 import { cn } from "@/lib/utils";
 import {
   addAiAccountAction,
@@ -70,7 +71,8 @@ export function SettingsDialog({
 
   async function reload() {
     const result = await getAiSettingsAction();
-    if (!result.ok || !result.value) return toast.error("读取账户失败，请重新打开设置");
+    if (!result.ok) return notifyFailure(result);
+    if (!result.value) return toast.error("读取账户失败，请重新打开设置");
     applyAccounts(result.value.accounts, result.value.activeId);
     router.refresh();
   }
@@ -82,7 +84,7 @@ export function SettingsDialog({
       avatarUrl: avatarUrl.trim() || null,
     });
     setSavingProfile(false);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     toast.success("资料已更新");
     router.refresh();
@@ -100,7 +102,7 @@ export function SettingsDialog({
       confirmPassword,
     });
     setSavingPassword(false);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     setCurrentPassword("");
     setNewPassword("");
@@ -113,7 +115,7 @@ export function SettingsDialog({
     setSavingKey(true);
     const result = await addAiAccountAction({ apiKey: keyInput, label: labelInput.trim() || null });
     setSavingKey(false);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     setKeyInput("");
     setLabelInput("");
@@ -129,7 +131,7 @@ export function SettingsDialog({
     setBusyId(target.id);
     const result = await deleteAiAccountAction(target.id);
     setBusyId(null);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     toast.success("账户已删除");
     await reload();
@@ -140,7 +142,7 @@ export function SettingsDialog({
     setBusyId(account.id);
     const result = await setActiveAiAccountAction(account.id);
     setBusyId(null);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     setActiveId(account.id);
     router.refresh();
@@ -150,7 +152,7 @@ export function SettingsDialog({
     setBusyId(account.id);
     const result = await updateAiModelAction({ id: account.id, model });
     setBusyId(null);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     setAccounts((prev) =>
       prev.map((item) => (item.id === account.id ? { ...item, model } : item)),
@@ -162,7 +164,7 @@ export function SettingsDialog({
     setBusyId(account.id);
     const result = await refreshAiModelsAction(account.id);
     setBusyId(null);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
 
     const models = result.value ?? [];
     setAccounts((prev) =>
@@ -180,7 +182,7 @@ export function SettingsDialog({
     setBusyId(account.id);
     const result = await testAiAccountAction(account.id);
     setBusyId(null);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
     toast.success(`连接成功，${account.model} 可用`);
   }
 
@@ -188,7 +190,7 @@ export function SettingsDialog({
     setSavingPrompt(true);
     const result = await updateAiPromptAction({ prompt });
     setSavingPrompt(false);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
     toast.success("Prompt 已保存");
     router.refresh();
   }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronIcon, FolderIcon, PenIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
+import { notifyFailure } from "@/lib/action-feedback";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import { groupByParent, type FolderOption } from "@/features/collection/folders";
@@ -57,7 +58,7 @@ export function FolderRail({
   async function submitDelete(folder: FolderOption) {
     const result = await deleteFolderAction(folder.id);
     setConfirming(null);
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
     if (selected === folder.id) onSelect(null);
     toast.success(`已删除「${folder.name}」，其中收藏移到未分类`);
     router.refresh();

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CheckIcon, CloseIcon, FolderIcon, UploadIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { notifyFailure } from "@/lib/action-feedback";
 import { cn } from "@/lib/utils";
 import {
   IMPORT_CHUNK_SIZE,
@@ -164,7 +165,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
       const parsed = parseBookmarkFile(name, text);
       const result = await checkExistingUrlsAction(parsed.entries.map((entry) => entry.url));
       if (!result.ok) {
-        toast.error(result.message);
+        notifyFailure(result);
         return;
       }
 
@@ -207,7 +208,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
     try {
       const result = await readLocalBookmarksAction(source.id);
       if (!result.ok) {
-        toast.error(result.message);
+        notifyFailure(result);
         return;
       }
       setReading(false);
@@ -244,6 +245,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
         if (metaRunRef.current !== runId) return;
 
         if (!result.ok) {
+          if (result.code === "UNAUTHENTICATED") notifyFailure(result);
           failed.push(...chunk.map((entry) => entry.url));
         } else {
           const requested = new Set(chunk.map((entry) => entry.url));
@@ -415,7 +417,11 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           total.stopped = true;
           setSummary(total);
           setPhase("done");
-          toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
+          if (result.code === "UNAUTHENTICATED") {
+            notifyFailure(result);
+          } else {
+            toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
+          }
           router.refresh();
           return;
         }

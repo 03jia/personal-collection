@@ -22,7 +22,13 @@ import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { BookmarkletDialog } from "./bookmarklet-dialog";
 import { CommandSearch } from "./command-search";
 import { TagManagerDialog } from "./tag-manager-dialog";
-import { CollectionMasthead, EmptyState, FolderBand, SelectionBar } from "./collection-parts";
+import {
+  CollectionLoadError,
+  CollectionMasthead,
+  EmptyState,
+  FolderBand,
+  SelectionBar,
+} from "./collection-parts";
 import { CollectionShell } from "./collection-shell";
 import { useBookmarkSelection, useFolderNavigation } from "./use-collection";
 import { usePagedBookmarks } from "./use-paged-bookmarks";
@@ -100,7 +106,11 @@ export function CollectionView(props: Props) {
     total,
     loading,
     loadingMore,
+    loadMoreError,
     selectingAll,
+    error,
+    errorCode,
+    retry,
     hasMore,
     loadMore,
     loadAllIds,
@@ -240,7 +250,7 @@ export function CollectionView(props: Props) {
             disabled={loadingMore}
             className="btn btn-secondary btn-sm"
           >
-            {loadingMore ? "加载中…" : "加载更多"}
+            {loadMoreError ? "加载失败，点击重试" : loadingMore ? "加载中…" : "加载更多"}
           </button>
         )}
       </div>
@@ -421,7 +431,13 @@ export function CollectionView(props: Props) {
         />
       )}
 
-      {rootMode ? (
+      {loading ? (
+        <div className="mt-10 flex items-center justify-center py-16 text-[13px] text-muted">
+          加载中…
+        </div>
+      ) : error ? (
+        <CollectionLoadError message={error} code={errorCode} onRetry={() => void retry()} />
+      ) : rootMode ? (
         view === "grid" ? (
           <>
             <FolderBand
@@ -473,11 +489,7 @@ export function CollectionView(props: Props) {
             <FolderBand title="子文件夹" folders={foldersHere} onSelect={setFolder} />
           )}
 
-          {loading ? (
-            <div className="mt-10 flex items-center justify-center py-16 text-[13px] text-muted">
-              加载中…
-            </div>
-          ) : items.length === 0 ? (
+          {items.length === 0 ? (
             <EmptyState
               icon={<InboxIcon size={22} />}
               title={

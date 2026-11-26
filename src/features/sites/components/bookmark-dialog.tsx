@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
+import { notifyFailure } from "@/lib/action-feedback";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
@@ -75,7 +76,10 @@ export function BookmarkDialog({
     setFetching(true);
     const result = await previewSiteAction(target);
     setFetching(false);
-    if (!result.ok) return toast.error(`${result.message}，可手动填写`);
+    if (!result.ok) {
+      if ("code" in result && result.code === "UNAUTHENTICATED") return notifyFailure(result);
+      return toast.error(`${result.message}，可手动填写`);
+    }
 
     if (!editing) setUrl(result.preview.url);
     setTitle(result.preview.title);
@@ -96,7 +100,7 @@ export function BookmarkDialog({
     creatingFolderRef.current = true;
     try {
       const result = await createFolderAction(kind, name, newFolderParent || null);
-      if (!result.ok) return toast.error(result.message);
+      if (!result.ok) return notifyFailure(result);
       setFolderId(result.id);
       setFolderDraft("");
       setCreatingFolder(false);
@@ -116,7 +120,7 @@ export function BookmarkDialog({
     if (!result.ok) {
       // 抓不到正文或正文不足时给出可操作的补救路径：粘贴正文再生成。
       if (/无法读取页面内容|内容不足|信息不足/.test(result.message)) setPasteOpen(true);
-      return toast.error(result.message);
+      return notifyFailure(result);
     }
     setNote(result.value ?? "");
     setPasteOpen(false);
@@ -155,7 +159,7 @@ export function BookmarkDialog({
       : await createBookmarkAction(payload);
     setSaving(false);
 
-    if (!result.ok) return toast.error(result.message);
+    if (!result.ok) return notifyFailure(result);
     toast.success(editing ? "已保存" : "已收藏");
     if (redirectOnSave) {
       router.push(redirectOnSave);
