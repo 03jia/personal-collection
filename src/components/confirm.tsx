@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId } from "react";
+import { useId } from "react";
 import { Modal } from "@/components/modal";
 
 export function Confirm({
@@ -20,19 +20,8 @@ export function Confirm({
 }) {
   const titleId = useId();
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onCancel();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-
   return (
-    <Modal
-      labelledBy={titleId}
-      className="modal-backdrop"
-    >
+    <Modal labelledBy={titleId} className="modal-backdrop" onEscape={onCancel}>
       <div className="modal-panel sheet-in max-w-[23rem]">
         <h3 id={titleId} className="modal-title">
           {title}
@@ -42,6 +31,7 @@ export function Confirm({
           <button
             type="button"
             onClick={onCancel}
+            data-autofocus
             className="btn btn-secondary"
           >
             取消
