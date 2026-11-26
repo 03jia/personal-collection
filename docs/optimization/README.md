@@ -27,7 +27,7 @@
 | 02 | [筛选状态写入 URL](./02-url-state.md) | P1 | 交互 | 03（建议） | 中 | 待开始 |
 | 03 | [错误页、加载失败与登录失效](./03-error-states.md) | P1 | 健壮性 | 04 阶段 A | 小–中 | 已完成（plan-2026-11-27-0151.md） |
 | 04 | [共享代码收敛](./04-shared-code.md) | P1 | 重构 | — | 中 | 进行中（阶段 A、B、C 完成；D 未开始，按 §2.2 排在第 12 步；改 AGENTS.md §4、§5） |
-| 05 | [交互与视觉打磨](./05-ui-polish.md) | P2 | UI | 01 | 中 | 待开始 |
+| 05 | [交互与视觉打磨](./05-ui-polish.md) | P2 | UI | 01 | 中 | 待手工验证（feat/opt-05-polish；改共享 src/app/globals.css） |
 | 06 | [深色模式手动切换](./06-theme-toggle.md) | P2 | UI | — | 小 | 待开始 |
 | 07 | [大文件拆分](./07-file-split.md) | P3 | 重构 | 01–06 | 大 | 待开始 |
 | 08 | [数据库加固](./08-database.md) | P2 / P3 | 数据库 | 04 阶段 A | 小 | 待开始（迁移需用户批准） |
@@ -60,12 +60,14 @@
 | 5 | 04 阶段 C：PAGE_SIZE 常量 | `refactor/opt-04c-page-size` |
 | 6 | 01 弹窗基础 | `feat/opt-01-dialog` |
 | 7 | 03 错误态 | `feat/opt-03-error-states` |
-| 8 | 02 URL 状态 | `feat/opt-02-url-state` |
-| 9 | 05 打磨（5.1 → 5.5 可在同一分支按小节提交） | `feat/opt-05-polish` |
+| 8 | 05 打磨（5.1 → 5.5 可在同一分支按小节提交） | `feat/opt-05-polish` |
+| 9 | 02 URL 状态 | `feat/opt-02-url-state` |
 | 10 | 06 深色模式切换 | `feat/opt-06-theme` |
 | 11 | 08 数据库加固（迁移只在非生产库执行，生产库由用户执行） | `feat/opt-08-root-folder-index` |
 | 12 | 04 阶段 D：共享组件搬家 | `refactor/opt-04d-move-shared` |
 | 13 | 07 大文件拆分（每个文件一步） | `refactor/opt-07-split-<文件>` |
+
+2026-11-27 监督者调整：05 只依赖 01，先做可见改动；5.3「清除筛选」先调用现有 setter，02 实施时改为 `update({ folder: null, tag: null, q: "" }, "push")`。
 
 ### 2.3 已定事项（2026-11-26，用户授权按建议决定）
 

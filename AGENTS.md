@@ -125,6 +125,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 参考 `design-taste-frontend` 的视觉与交互原则，但只采纳适合工具型应用的部分：信息密度优先，不做营销页式大区块、装饰性动画、WebGL 或静态导出。
 - 使用 `src/components/icons.tsx` 的线性图标，不混用图标库。
 - 图标按钮必须有 `aria-label`；键盘可操作，焦点可见；弹窗、抽屉、菜单必须用 `Modal` 或 `useDialogLayer`，不得在组件内自行监听 Escape。
+- 全局快捷键统一用 `src/components/use-hotkey.ts` 的 `useHotkey()`，不要在组件内另写 `keydown` 监听；它已处理输入控件、输入法组字、修饰键与弹窗层栈。
 - 删除操作必须二次确认，并明确说明影响。
 - 移动端至少检查 `390px`；桌面检查 `1024px` 与 `1440px`。
 - 涉及界面的改动在 390 / 1024 / 1440 宽度、浅色与深色下各自查一遍，并在汇报或 PR 中附截图。

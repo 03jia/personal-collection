@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ChevronIcon,
@@ -12,6 +12,7 @@ import {
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Confirm } from "@/components/confirm";
+import { useHotkey } from "@/components/use-hotkey";
 import type { CollectionKind } from "@/lib/kinds";
 import { UNFILED } from "@/features/collection/folders";
 import type { PublicSettings } from "@/features/settings/types";
@@ -81,6 +82,15 @@ export function CollectionView(props: Props) {
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useHotkey("/", () => {
+    const input = searchRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  });
+  useHotkey("n", () => setDialog({ mode: "create" }));
 
   const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
 
@@ -357,6 +367,7 @@ export function CollectionView(props: Props) {
 
       <div className="command-deck">
         <CommandSearch
+          ref={searchRef}
           value={query}
           appliedValue={appliedQuery}
           total={total}
@@ -451,11 +462,32 @@ export function CollectionView(props: Props) {
                 icon={<InboxIcon size={22} />}
                 title="还没有收藏"
                 description="粘贴一个网址，自动读取标题、摘要与封面。"
-                action={{
-                  label: "新增第一条",
-                  icon: <PlusIcon size={14} />,
-                  onClick: () => setDialog({ mode: "create" }),
-                }}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDialog({ mode: "create" })}
+                      className="btn btn-primary w-full sm:w-auto"
+                    >
+                      <PlusIcon size={14} />
+                      新增收藏
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportOpen(true)}
+                      className="btn btn-secondary w-full sm:w-auto"
+                    >
+                      导入浏览器书签
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBookmarkletOpen(true)}
+                      className="btn btn-secondary w-full sm:w-auto"
+                    >
+                      设置一键保存
+                    </button>
+                  </>
+                }
               />
             )}
           </>
@@ -500,14 +532,14 @@ export function CollectionView(props: Props) {
                   ? "换个关键词，或清除文件夹与标签筛选。"
                   : "粘贴一个网址，自动读取标题、摘要与封面。"
               }
-              action={
-                !query && !tag && !folder
-                  ? {
-                      label: "新增第一条",
-                      icon: <PlusIcon size={14} />,
-                      onClick: () => setDialog({ mode: "create" }),
-                    }
-                  : undefined
+              actions={
+                <button
+                  type="button"
+                  onClick={goToRoot}
+                  className="text-[12.5px] text-muted underline decoration-border underline-offset-4 hover:text-ink"
+                >
+                  清除筛选
+                </button>
               }
             />
           ) : view === "grid" ? (

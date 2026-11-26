@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowUpRightIcon,
@@ -19,6 +19,7 @@ import { isSafeGithubRepository } from "@/lib/skill-url";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
+import { useHotkey } from "@/components/use-hotkey";
 import { UNFILED } from "@/features/collection/folders";
 import {
   CollectionMasthead,
@@ -118,6 +119,7 @@ export function SkillsView(props: Props) {
   const [tab, setTab] = useState<TabKey>(stats.total > 0 ? "library" : "discover");
   const [query, setQuery] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>("updated");
   const [onlyPartial, setOnlyPartial] = useState(false);
@@ -126,6 +128,13 @@ export function SkillsView(props: Props) {
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
+
+  useHotkey("/", () => {
+    const input = searchRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  });
 
   const { folder, setFolder, folderIds, path, childFolders } = useFolderNavigation(folders);
 
@@ -484,6 +493,7 @@ export function SkillsView(props: Props) {
         <>
           <div className="command-deck">
             <CommandSearch
+              ref={searchRef}
               value={query}
               appliedValue={appliedQuery}
               total={total}
@@ -619,14 +629,27 @@ export function SkillsView(props: Props) {
                   ? "切换到「搜索 Skills」，找到技能后打开详情保存，就能在这里按文件夹和标签管理。"
                   : "换个关键词，或清除文件夹、标签与信息完整性筛选。"
               }
-              action={
+              actions={
                 total === 0
-                  ? {
-                      label: "去搜索技能",
-                      icon: <SparklesIcon size={14} />,
-                      onClick: () => setTab("discover"),
-                    }
-                  : undefined
+                  ? (
+                      <button
+                        type="button"
+                        onClick={() => setTab("discover")}
+                        className="btn btn-primary w-full sm:w-auto"
+                      >
+                        <SparklesIcon size={14} />
+                        去搜索 Skills
+                      </button>
+                    )
+                  : (
+                      <button
+                        type="button"
+                        onClick={resetFilters}
+                        className="text-[12.5px] text-muted underline decoration-border underline-offset-4 hover:text-ink"
+                      >
+                        清除筛选
+                      </button>
+                    )
               }
             />
           ) : items.length > 0 ? (
