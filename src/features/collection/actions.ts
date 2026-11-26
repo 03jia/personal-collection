@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { collectionKinds, type CollectionKind } from "@/lib/kinds";
 import { requireUser } from "@/server/auth/session";
+import { guard, type Failure } from "./action-guard";
 import {
   countBookmarks,
   deleteTag,
@@ -32,22 +33,13 @@ const pageSchema = querySchema.extend({
   pageSize: z.number().int().min(1).max(120).default(PAGE_SIZE),
 });
 
-type Failure = { ok: false; message: string };
-
-function guard<T>(run: () => Promise<T>): Promise<T | Failure> {
-  return run().catch((error: unknown) => {
-    if (error instanceof Error && error.message === "UNAUTHENTICATED") {
-      return { ok: false, message: "登录状态已失效，请重新登录" };
-    }
-    console.error("[collection query]", error);
-    return { ok: false, message: "加载失败，请稍后重试" };
-  });
-}
+const run = <T,>(fn: () => Promise<T>) =>
+  guard(fn, { scope: "collection", fallbackMessage: "加载失败，请稍后重试" });
 
 export async function listBookmarksAction(
   raw: unknown,
 ): Promise<{ ok: true; items: Bookmark[]; total: number; page: number; pageSize: number } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = pageSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "筛选条件不正确" };
@@ -75,7 +67,7 @@ export async function listBookmarksAction(
 export async function listBookmarkIdsAction(
   raw: unknown,
 ): Promise<{ ok: true; ids: string[]; truncated: boolean } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = querySchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "筛选条件不正确" };
@@ -102,7 +94,7 @@ export async function renameTagAction(
   from: string,
   to: string,
 ): Promise<{ ok: true; updated: number } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsedKind = kindSchema.safeParse(kind);
     const parsedFrom = tagSchema.safeParse(from);
@@ -127,7 +119,7 @@ export async function deleteTagAction(
   kind: CollectionKind,
   name: string,
 ): Promise<{ ok: true; updated: number } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsedKind = kindSchema.safeParse(kind);
     const parsedName = tagSchema.safeParse(name);

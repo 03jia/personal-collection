@@ -44,8 +44,8 @@ import {
 } from "@/server/ai/deepseek";
 import { AiKeyConfigError, apiKeyHint, decryptApiKey, encryptApiKey } from "@/server/ai/key-crypto";
 import { buildIntroMessages, hasEnoughContent } from "@/server/ai/prompt";
+import { guard, type Failure } from "@/features/collection/action-guard";
 
-type Failure = { ok: false; message: string };
 type Result<T = null> = { ok: true; value?: T } | Failure;
 
 const AI_HOURLY_LIMIT = 30;
@@ -97,24 +97,17 @@ function revalidateSettings() {
   revalidatePath("/skills");
 }
 
-async function guard<T>(run: () => Promise<T>): Promise<T | Failure> {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof Error && error.message === "UNAUTHENTICATED") {
-      return { ok: false, message: "登录状态已失效，请重新登录" };
-    }
-    if (error instanceof AiError || error instanceof AiKeyConfigError) {
-      return { ok: false, message: error.message };
-    }
-    return { ok: false, message: "操作失败，请稍后重试" };
-  }
-}
+const run = <T,>(fn: () => Promise<T>) =>
+  guard(fn, {
+    scope: "settings",
+    mapError: (error) =>
+      error instanceof AiError || error instanceof AiKeyConfigError ? error.message : null,
+  });
 
 export async function getAiSettingsAction(): Promise<
   Result<{ accounts: PublicSettings["aiAccounts"]; activeId: string | null }>
 > {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const settings = await getPublicSettings(user.id);
     return {
@@ -125,7 +118,7 @@ export async function getAiSettingsAction(): Promise<
 }
 
 export async function updateProfileAction(raw: unknown): Promise<Result> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = profileSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
@@ -143,7 +136,7 @@ export async function updateProfileAction(raw: unknown): Promise<Result> {
 }
 
 export async function addAiAccountAction(raw: unknown): Promise<Result<string>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = aiAccountSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "API Key 格式不正确" };
@@ -167,7 +160,7 @@ export async function addAiAccountAction(raw: unknown): Promise<Result<string>> 
 }
 
 export async function deleteAiAccountAction(raw: unknown): Promise<Result> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
@@ -181,7 +174,7 @@ export async function deleteAiAccountAction(raw: unknown): Promise<Result> {
 }
 
 export async function setActiveAiAccountAction(raw: unknown): Promise<Result> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
@@ -195,7 +188,7 @@ export async function setActiveAiAccountAction(raw: unknown): Promise<Result> {
 }
 
 export async function updateAiModelAction(raw: unknown): Promise<Result> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = modelSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "模型不可用" };
@@ -213,7 +206,7 @@ export async function updateAiModelAction(raw: unknown): Promise<Result> {
 }
 
 export async function refreshAiModelsAction(raw: unknown): Promise<Result<string[]>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
@@ -231,7 +224,7 @@ export async function refreshAiModelsAction(raw: unknown): Promise<Result<string
 }
 
 export async function testAiAccountAction(raw: unknown): Promise<Result> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
@@ -247,7 +240,7 @@ export async function testAiAccountAction(raw: unknown): Promise<Result> {
 }
 
 export async function updateAiPromptAction(raw: unknown): Promise<Result> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = aiPromptSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "Prompt 最多 2000 个字符" };
@@ -288,7 +281,7 @@ const siteIntroSchema = z.union([
 export async function generateSiteIntroAction(
   input: unknown,
 ): Promise<Result<string>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = siteIntroSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "链接格式不正确" };
@@ -349,7 +342,7 @@ export async function generateSiteIntroAction(
 }
 
 export async function generateSkillIntroAction(raw: unknown): Promise<Result<string>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = skillTargetSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "技能标识不合法" };
@@ -417,7 +410,7 @@ export async function generateSkillIntroAction(raw: unknown): Promise<Result<str
 }
 
 export async function changePasswordAction(raw: unknown): Promise<Result> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = changePasswordSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "新密码至少 10 位" };

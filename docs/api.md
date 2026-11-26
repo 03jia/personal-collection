@@ -21,9 +21,11 @@
 收藏与文件夹写操作统一返回：
 
 ```ts
+type FailureCode = "UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN";
+
 type ActionResult<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : T))
-  | { ok: false; message: string };
+  | { ok: false; message: string; code?: FailureCode };
 ```
 
 示例：
@@ -39,7 +41,9 @@ type ActionResult<T = undefined> =
 设置与 AI 生成 Action 使用带 `value` 的返回结构，成功时没有附加字段就省略 `value`：
 
 ```ts
-type Result<T = null> = { ok: true; value?: T } | { ok: false; message: string };
+type Result<T = null> =
+  | { ok: true; value?: T }
+  | { ok: false; message: string; code?: FailureCode };
 ```
 
 认证表单使用独立的返回结构：
@@ -61,20 +65,22 @@ type AuthState = {
 | --- | --- | --- |
 | `requirePageUser(nextPath?)` | 页面取数前校验 | `redirect("/login")` 或携带 `next` 跳转 |
 | `requireUser()` | Server Action 内校验 | 抛出 `UNAUTHENTICATED` |
-| `guard()` | 包装 Action，转换异常 | 返回 `{ ok: false, message: "登录状态已失效，请重新登录" }` |
+| `guard()` | 包装 Action，转换异常（`src/features/collection/action-guard.ts`） | 返回 `{ ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" }` |
 
 所有写操作与外部抓取 Action（包括 `previewSiteAction`）都要求登录，并在入口调用 `requireUser()`。例外只有 §2.1–§2.6 的注册、登录、验证与找回密码接口：它们面向未登录用户，靠限流、一次性 token 与邀请码约束，不做 `requireUser()`。
 
 ### 1.3 通用错误
 
-| 场景 | 返回 |
-| --- | --- |
-| 未登录或 Session 失效 | `{ ok: false, message: "登录状态已失效，请重新登录" }` |
-| 输入校验失败 | 各接口自定义提示，通常为 `{ ok: false, message: "填写内容不完整" }` |
-| 数据库或未知异常 | `{ ok: false, message: "操作失败，请稍后重试" }` |
-| 文件夹同级重名 | `{ ok: false, message: "已存在同名文件夹" }` |
+| 场景 | 返回 | `code` |
+| --- | --- | --- |
+| 未登录或 Session 失效 | `{ ok: false, message: "登录状态已失效，请重新登录" }` | `UNAUTHENTICATED` |
+| 输入校验失败 | 各接口自定义提示，通常为 `{ ok: false, message: "填写内容不完整" }` | — |
+| 数据库或未知异常 | `{ ok: false, message: "操作失败，请稍后重试" }` | `UNKNOWN` |
+| 文件夹同级重名 | `{ ok: false, message: "已存在同名文件夹" }` | `FOLDER_NAME_TAKEN` |
 
-`guard()` 会捕获所有未处理异常并返回通用提示；不会把数据库错误细节返回给客户端。
+失败结构为 `{ ok: false; message: string; code?: FailureCode }`，`code` 取 `"UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN"`；它是给客户端判断用的可选字段，展示文案仍以 `message` 为准。Action 内部手动返回的校验失败不带 `code`。
+
+`guard()` 会捕获所有未处理异常并返回通用提示；未知错误只在服务端记 `[scope]` 日志，不拼接入参，也不会把数据库错误细节返回给客户端。
 
 ## 2. 认证接口
 
