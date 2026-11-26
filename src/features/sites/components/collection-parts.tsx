@@ -16,9 +16,7 @@ import type { Folder } from "@/server/db/bookmarks";
 import { FolderPicker } from "./folder-picker";
 
 export function CollectionMasthead({
-  label,
   title,
-  description,
   count,
   unit,
   note,
@@ -33,9 +31,7 @@ export function CollectionMasthead({
   return (
     <section className="masthead">
       <div>
-        <p className="section-label">{label}</p>
-        <h1 className="page-title mt-3">{title}</h1>
-        <p className="page-description">{description}</p>
+        <h1 className="page-title">{title}</h1>
       </div>
 
       <div className="stat-block">
