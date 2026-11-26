@@ -13,6 +13,7 @@ import {
 } from "@/server/db/bookmarks";
 import { skillMetaSchema, type SkillMeta } from "@/lib/kinds";
 import { isSafeGithubRepository } from "@/lib/skill-url";
+import { guard, type Failure } from "@/features/collection/action-guard";
 import {
   fetchSkillDetail,
   isSafeSkillId,
@@ -23,8 +24,6 @@ import {
   type SkillDetail,
   type SkillSearchResult,
 } from "./skills";
-
-type Failure = { ok: false; message: string };
 
 const tagsSchema = z.array(z.string().trim().min(1).max(20)).max(8).default([]);
 
@@ -71,28 +70,12 @@ function buildMeta(detail: SkillDetail): SkillMeta {
   });
 }
 
-async function guard<T>(run: () => Promise<T>): Promise<T | Failure> {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof Error && error.message === "UNAUTHENTICATED") {
-      return { ok: false, message: "登录状态已失效，请重新登录" };
-    }
-    if (
-      error instanceof Error &&
-      (error.message.includes("folders_user_kind_parent_name_unique") ||
-        error.message === "FOLDER_NAME_TAKEN")
-    ) {
-      return { ok: false, message: "已存在同名文件夹" };
-    }
-    return { ok: false, message: "操作失败，请稍后重试" };
-  }
-}
+const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "skills" });
 
 export async function searchSkillsAction(
   query: string,
 ): Promise<{ ok: true; results: SkillSearchResult[] } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = z.string().trim().min(2).max(80).safeParse(query);
     if (!parsed.success) return { ok: false as const, message: "请输入至少 2 个字符" };
@@ -116,7 +99,7 @@ export async function loadSkillDetailAction(
   skillId: string,
   options?: { force?: boolean },
 ): Promise<{ ok: true; detail: SkillDetail } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (!isSafeSource(source) || !isSafeSkillId(skillId)) {
       return { ok: false as const, message: "技能标识不合法" };
@@ -138,7 +121,7 @@ export async function loadSkillDetailAction(
 export async function saveSkillAction(
   input: unknown,
 ): Promise<{ ok: true; id: string; created: boolean } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "保存内容不完整" };
@@ -204,7 +187,7 @@ export async function getSkillSaveStateAction(
   source: string,
   skillId: string,
 ): Promise<{ ok: true; existing: SkillSaveState } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (!isSafeSource(source) || !isSafeSkillId(skillId)) {
       return { ok: true as const, existing: null };
@@ -220,7 +203,7 @@ export async function getSkillSaveStateAction(
 }
 
 export async function refreshSkillAction(id: string): Promise<{ ok: true } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (!z.string().uuid().safeParse(id).success) {
       return { ok: false as const, message: "条目不存在" };
@@ -314,7 +297,7 @@ async function refreshOne(userId: string, id: string): Promise<boolean> {
 export async function refreshSkillsAction(
   ids: string[],
 ): Promise<{ ok: true; updated: number; failed: number } | Failure> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = z.array(z.string().uuid()).max(REFRESH_MAX_ITEMS).safeParse(ids);
     if (!parsed.success) return { ok: false as const, message: "请选择要刷新的条目" };

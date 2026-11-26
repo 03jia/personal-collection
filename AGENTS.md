@@ -82,7 +82,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 
 - 所有收藏、文件夹、标签查询与写入必须带当前用户的 `userId`；更新和删除同时使用 `(id, userId)`。
 - 收藏与文件夹查询必须同时带 `kind`；文件夹父级、标签、统计与去重都按 `(userId, kind)` 隔离。
-- 新增受保护的 Server Action 必须先调用 `requireUser()`，并通过 `guard()` 统一转换异常。
+- 新增受保护的 Server Action 必须先调用 `requireUser()`，并通过 `guard()`（`src/features/collection/action-guard.ts`）统一转换异常。
 - 页面取数前调用 `requirePageUser()`；未登录跳转 `/login`。
 - 不信任客户端输入：所有 Action 入参用 zod 校验，URL 必须经过 `normalizeUrl`。
 - 抓取 URL 必须经过现有 SSRF 校验：仅 `http/https`、限制超时与响应体、重定向逐跳校验、拒绝私有地址。

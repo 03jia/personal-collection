@@ -224,7 +224,7 @@ components/icons ← 任意层
 
 - 页面：`requirePageUser(nextPath?)`，未登录 `redirect("/login")`；传入 `nextPath` 时跳转 `/login?next=...`，登录或注册成功后回到该路径。`next` 由 `safeNextPath` 校验，只允许站内路径。
 - 登录页读取并校验 `next` 后传给 `AuthForm`；登录与注册 Action 使用同一校验函数，拒绝 `//`、反斜杠与控制字符，避免开放重定向。
-- 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `guard()` 转成 `{ ok: false, message }`。
+- 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `src/features/collection/action-guard.ts` 的 `guard()` 转成 `{ ok: false, code: "UNAUTHENTICATED", message }`。所有 Action 的异常统一经过该文件；未知错误在服务端记 `[scope]` 日志，返回客户端只保留可读文案与可选 `code`。
 - 外部抓取 Action（`previewSiteAction`、Skills 搜索与详情）同样先调用 `requireUser()`，再按用户扣减抓取配额；新增抓取入口必须复用鉴权与配额检查。
 - AI 生成 Action 先 `requireUser()`，再读取并解密当前用户的 Key、扣减 `ai-user` 配额；设置类 Action 同样只读写当前 `userId` 的 `user_settings`，Key 永不下发。
 - 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。

@@ -19,12 +19,13 @@ import {
 } from "@/server/db/bookmarks";
 import { isHttpUrl, normalizeUrl } from "@/lib/validation";
 import type { CollectionKind } from "@/lib/kinds";
+import { guard, type Failure } from "@/features/collection/action-guard";
 import { listLocalBookmarkSources, readLocalBookmarks } from "./local-bookmarks";
 import { fetchSitePreview, PreviewError } from "./preview";
 
 export type ActionResult<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : T))
-  | { ok: false; message: string };
+  | Failure;
 
 const tagsSchema = z.array(z.string().trim().min(1).max(20)).max(8).default([]);
 const folderIdSchema = z.string().uuid().nullable().default(null);
@@ -54,29 +55,12 @@ function revalidateCollection() {
   revalidatePath("/skills");
 }
 
-async function guard<T>(run: () => Promise<T>): Promise<T | { ok: false; message: string }> {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof Error && error.message === "UNAUTHENTICATED") {
-      return { ok: false, message: "登录状态已失效，请重新登录" };
-    }
-    if (
-      error instanceof Error &&
-      (error.message.includes("folders_user_kind_parent_name_unique") ||
-        error.message === "FOLDER_NAME_TAKEN")
-    ) {
-      return { ok: false, message: "已存在同名文件夹" };
-    }
-    console.error("[collection action]", error);
-    return { ok: false, message: "操作失败，请稍后重试" };
-  }
-}
+const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "sites" });
 
 const previewUrlSchema = z.string().trim().min(1).max(2000);
 
 export async function previewSiteAction(rawUrl: string) {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = previewUrlSchema.safeParse(rawUrl);
     if (!parsed.success) return { ok: false as const, message: "链接格式不正确" };
@@ -96,7 +80,7 @@ export async function previewSiteAction(rawUrl: string) {
 }
 
 export async function createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
@@ -138,7 +122,7 @@ export async function updateBookmarkAction(
   id: string,
   input: unknown,
 ): Promise<ActionResult> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "条目不存在" };
     const parsed = saveSchema.safeParse(input);
@@ -169,7 +153,7 @@ export async function deleteBookmarksAction(
   kind: CollectionKind,
   ids: string[],
 ): Promise<ActionResult> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (kind !== "site" && kind !== "skill") {
       return { ok: false as const, message: "收藏类型不正确" };
@@ -188,7 +172,7 @@ export async function moveBookmarksAction(
   ids: string[],
   folderId: string | null,
 ): Promise<ActionResult<{ moved: number }>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (kind !== "site" && kind !== "skill") {
       return { ok: false as const, message: "收藏类型不正确" };
@@ -210,7 +194,7 @@ export async function createFolderAction(
   rawName: string,
   parentId: string | null,
 ): Promise<ActionResult<{ id: string }>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (kind !== "site" && kind !== "skill") {
       return { ok: false as const, message: "收藏类型不正确" };
@@ -228,7 +212,7 @@ export async function createFolderAction(
 }
 
 export async function renameFolderAction(id: string, rawName: string): Promise<ActionResult> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "文件夹不存在" };
     const parsed = z.string().trim().min(1).max(24).safeParse(rawName);
@@ -241,7 +225,7 @@ export async function renameFolderAction(id: string, rawName: string): Promise<A
 }
 
 export async function deleteFolderAction(id: string): Promise<ActionResult> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "文件夹不存在" };
     await deleteFolder(user.id, id);
@@ -270,7 +254,7 @@ const importEntrySchema = z.object({
 export async function importBookmarksAction(
   rawEntries: unknown,
 ): Promise<ActionResult<{ created: number; skipped: number; foldersCreated: number }>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = z.array(importEntrySchema).min(1).max(200).safeParse(rawEntries);
     if (!parsed.success) return { ok: false as const, message: "导入内容不完整" };
@@ -308,7 +292,7 @@ export async function importBookmarksAction(
 export async function checkExistingUrlsAction(
   rawUrls: string[],
 ): Promise<ActionResult<{ existing: string[] }>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = z.array(z.string()).max(5000).safeParse(rawUrls);
     if (!parsed.success) return { ok: false as const, message: "链接列表不正确" };
@@ -338,7 +322,7 @@ export type ImportMetaResult = {
 export async function fetchImportMetaAction(
   rawEntries: { url: string; title: string }[],
 ): Promise<ActionResult<{ results: ImportMetaResult[] }>> {
-  return guard(async () => {
+  return run(async () => {
     const user = await requireUser();
     const parsed = z
       .array(z.object({ url: z.string().min(1), title: z.string().max(200).default("") }))
@@ -395,7 +379,7 @@ export async function fetchImportMetaAction(
 export async function listLocalBookmarkSourcesAction(): Promise<
   ActionResult<{ sources: { id: string; browser: string; profile: string }[] }>
 > {
-  return guard(async () => {
+  return run(async () => {
     await requireUser();
     if (process.env.VERCEL) {
       return { ok: true as const, sources: [] };
@@ -407,7 +391,7 @@ export async function listLocalBookmarkSourcesAction(): Promise<
 export async function readLocalBookmarksAction(
   id: string,
 ): Promise<ActionResult<{ name: string; text: string }>> {
-  return guard(async () => {
+  return run(async () => {
     await requireUser();
     if (process.env.VERCEL) {
       return { ok: false as const, message: "本机书签读取仅在本地开发环境可用" };
