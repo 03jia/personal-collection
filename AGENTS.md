@@ -164,6 +164,8 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 
 手工验证步骤写入最终汇报；无法执行的验证要说明原因和未覆盖部分。
 
+GitHub Actions（`.github/workflows/ci.yml`）会在每个 PR 和推送到 `master` 时运行 `npm ci`、`npm run check`、`npm test`、`npm run build`。CI 是兜底，不代替本地检查：提交前仍按上表在本地运行，汇报里只写本地实际跑过的结果；CI 结果要等用户推送后在 GitHub 上查看。
+
 ## 9. 文档同步
 
 | 改动 | 必须更新 |
@@ -183,7 +185,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 工作区有不属于本任务的未提交改动时，不要暂存、覆盖或还原它们；在计划的“风险与待确认”里记下，并在汇报中提醒用户。
 - 按任务建分支，不按对话建分支；小型文档或同一任务的后续修改沿用当前分支。
 - 分支命名 `<type>/<简短描述>`，`type` 与提交类型一致（`feat`、`fix`、`refactor`、`docs`、`chore`、`ci`）；实施优化模块时用 `<type>/opt-<编号>-<简述>`，例如 `feat/opt-02-url-state`。
-- 一个 PR 只对应一个计划文件；PR 描述按 `.github/pull_request_template.md`（若已存在）填写验证结果与文档更新情况。
+- 一个 PR 只对应一个计划文件；PR 描述按 `.github/pull_request_template.md` 填写关联计划、验证结果、文档更新与风险遗留。
 - 提交前检查 `git diff`，按文件暂存，不使用 `git add .` 混入无关改动。
 - 提交信息使用 Conventional Commits，例如 `docs: add project documentation`、`fix: enforce bookmark ownership`。
 - 不提交 `.env.local`、密钥、凭证或构建产物。
