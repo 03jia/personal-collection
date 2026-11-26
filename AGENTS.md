@@ -14,8 +14,10 @@
 | `docs/database.md` | 表结构、约束、索引、迁移与维护 |
 | `docs/api.md` | Server Actions 的签名、鉴权、输入输出与错误 |
 | `docs/design.md` | 信息架构、布局、视觉 token、交互与可访问性 |
+| `docs/plans/` | 每个任务的计划清单；模板与命名见 `docs/plans/README.md` |
+| `docs/optimization/` | 待实施的优化规格（目标状态，不是当前实现）；总览与执行顺序见其 `README.md` |
 
-文档描述当前实现，不描述愿望。改变行为时同步更新对应文档；发现文档与代码不一致时，以代码为准并修正文档。
+`README.md` 与 `docs/*.md` 正式文档描述当前实现，不描述愿望；愿望写进 `docs/optimization/` 或 `docs/PRD.md` §4.2。改变行为时同步更新对应文档；发现文档与代码不一致时，以代码为准并修正文档。
 
 ## 2. 技术栈与运行约束
 
@@ -39,7 +41,7 @@
 
 任何新增功能、行为修改、重构或跨文件修复开始前，必须先写计划清单，再按清单一步步实现：
 
-1. 在 `docs/plans/` 新建 `plan-YYYY-MM-DD-HHmm.md`；同一任务的后续修改沿用原文件，不重复新建。
+1. 在 `docs/plans/` 新建 `plan-YYYY-MM-DD-HHmm.md`（模板见 `docs/plans/README.md`）；同一任务的后续修改沿用原文件，不重复新建。
 2. 计划至少包含：目标、范围与非目标、验收标准、任务清单（Markdown 复选框）、验证方式、风险或待确认项。
 3. 清单按可独立验证的步骤拆分，每项以动词开头，避免“优化一下”这类无法验收的描述。
 4. 实现过程中每完成一项，立即把 `- [ ]` 改为 `- [x]`；未运行验证的项不得勾选。
@@ -50,17 +52,20 @@
 ## 4. 代码地图与依赖方向
 
 ```text
-src/app/                    路由、根布局、登录页、/sites 与 /skills
+src/app/                    路由、根布局、全局样式；/login、/forgot、/reset、/verify、/save、/sites、/skills
+src/app/api/export/         数据导出下载路由（JSON / 浏览器书签 HTML）
 src/features/auth/          注册、登录、退出、页面鉴权
-src/features/sites/         网站收藏/文件夹 Server Actions、抓取、交互组件
+src/features/collection/    两个分类共用的列表查询 Actions（分页、计数、全选 ID）
+src/features/sites/         网站收藏/文件夹 Server Actions、抓取、书签导入；components/ 内含两个分类共用的侧栏、外壳、文件夹与标签组件
 src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
 src/features/settings/      个人资料、AI 设置与生成备注的 Server Actions 与组件
+src/features/export/        导出数据的序列化
 src/server/ai/              DeepSeek 调用、Prompt 构建、API Key 加解密
-src/server/auth/            scrypt 密码哈希、Session、一次性 token
-src/server/mail/            发信入口（目前只有开发模式日志实现）
+src/server/auth/            scrypt 密码哈希、Session、一次性 token、限流
+src/server/mail/            发信入口：生产用 Resend HTTP API，开发环境打印日志
 src/server/db/              Drizzle schema、连接池、数据访问
 src/lib/                    分类定义、URL 归一化、私有地址判断、格式化与通用工具
-src/components/             跨功能共享图标
+src/components/             跨功能共享的基础组件（Modal、Confirm、Topbar、密码框、骨架屏）与图标
 scripts/                    迁移与用户维护脚本
 drizzle/                    SQL 迁移与 Drizzle 元数据
 ```
@@ -122,6 +127,10 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 图标按钮必须有 `aria-label`；键盘可操作，焦点可见；弹窗支持 Escape 关闭。
 - 删除操作必须二次确认，并明确说明影响。
 - 移动端至少检查 `390px`；桌面检查 `1024px` 与 `1440px`。
+- 涉及界面的改动在 390 / 1024 / 1440 宽度、浅色与深色下各自查一遍，并在汇报或 PR 中附截图。
+- 新增样式前先在 `src/app/globals.css` 中搜索已有类名与 token，能复用就不新建；不写一次性的魔法数值（位移、圆角、阴影优先用已有 token）。
+- 新增弹窗复用 `src/components/modal.tsx` 与 `Confirm`，不自建遮罩层。
+- 用户可见文案遵循 `docs/design.md` §7：说明原因与下一步，不显示上游原始报错或英文异常。
 - 不为了视觉效果牺牲列表可读性、筛选效率或触屏操作面积。
 - Skills 的搜索、列表与详情抽屉沿用同一套 token 与侧栏，不单独引入第二套视觉体系。
 
@@ -147,12 +156,15 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 | TypeScript、React、Server Action、数据访问 | `npm run check` + `npm test` |
 | 路由、数据库 schema、Next 配置、部署相关 | `npm run check` + `npm run build` |
 | 认证、Session、数据隔离 | 上述检查 + 手工验证注册、登录、退出、跨账号不可见 |
+| 页面布局、交互、可访问性 | `npm run check` + `npm test` + 390 / 1024 / 1440、浅色 / 深色手工检查 + 键盘走查改动区域 |
 | 邮箱验证、找回密码、改密码 | `npm run check` + `npm test` + 手工验证注册后待验证、未验证登录被拒、验证链接、重置后旧会话失效、设置内改密码 |
 | URL 归一化、抓取、SSRF | 上述检查 + 手工验证合法 URL、非法协议、私有地址、重定向 |
 | AI 生成、API Key 加密、DeepSeek 调用 | `npm run check` + `npm test` + 手工验证设置保存、测试连接、抓取失败与内容不足不写备注 |
 | 迁移 | 在非生产库执行并检查表、约束与索引 |
 
 手工验证步骤写入最终汇报；无法执行的验证要说明原因和未覆盖部分。
+
+GitHub Actions（`.github/workflows/ci.yml`）会在每个 PR 和推送到 `master` 时运行 `npm ci`、`npm run check`、`npm test`、`npm run build`。CI 是兜底，不代替本地检查：提交前仍按上表在本地运行，汇报里只写本地实际跑过的结果；CI 结果要等用户推送后在 GitHub 上查看。
 
 ## 9. 文档同步
 
@@ -170,7 +182,10 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 ## 10. Git
 
 - 开始任务前运行 `git status` 和 `git branch --show-current`。
+- 工作区有不属于本任务的未提交改动时，不要暂存、覆盖或还原它们；在计划的“风险与待确认”里记下，并在汇报中提醒用户。
 - 按任务建分支，不按对话建分支；小型文档或同一任务的后续修改沿用当前分支。
+- 分支命名 `<type>/<简短描述>`，`type` 与提交类型一致（`feat`、`fix`、`refactor`、`docs`、`chore`、`ci`）；实施优化模块时用 `<type>/opt-<编号>-<简述>`，例如 `feat/opt-02-url-state`。
+- 一个 PR 只对应一个计划文件；PR 描述按 `.github/pull_request_template.md` 填写关联计划、验证结果、文档更新与风险遗留。
 - 提交前检查 `git diff`，按文件暂存，不使用 `git add .` 混入无关改动。
 - 提交信息使用 Conventional Commits，例如 `docs: add project documentation`、`fix: enforce bookmark ownership`。
 - 不提交 `.env.local`、密钥、凭证或构建产物。
@@ -188,3 +203,16 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 没有新增密钥、调试输出或无关依赖。
 
 最终汇报简短说明：做了什么、改了哪些文件、如何验证、还有什么遗留或需要用户决定。未执行的操作不得说成已完成。
+
+## 12. 多执行者协作
+
+本仓库会把任务分配给多个 AI 执行者并行或接力完成，额外遵守：
+
+1. **领取边界**：一次只领一个优化模块或模块内的一个阶段；开工前在 `docs/optimization/README.md` 状态表中确认没有他人进行中，并把状态改为“进行中（分支名）”。
+2. **阅读顺序**：`AGENTS.md` → `docs/optimization/README.md` → 模块文档 → 模块列出的源码 → 相关正式文档。不要只看模块文档就动手：规格里的行号与现状描述基于写作当日的代码，以实际代码为准。
+3. **规格冲突**：规格与代码不一致、或规格要求会违反本文件时，停下来，在计划里写明差异与建议，问用户；不要自行“按理解补全”。
+4. **待确认项**：模块中标注“待确认”的内容，开工前问用户，得到答复后写入计划。
+5. **不跨模块顺手修改**：发现其他模块范围内的问题，记入计划“风险与待确认”或对应模块文档，不在当前分支修。
+6. **共享文件**：`src/app/globals.css`、`src/components/modal.tsx`、`src/server/db/schema.ts`、`AGENTS.md` 改动冲突概率高，同一时间只允许一个进行中的分支修改它们；需要修改时在状态表备注。
+7. **交接**：中途停止时，在计划“结果”一节写明已完成项、未完成项、当前分支状态和下一步，确保下一位执行者只读计划就能继续。
+8. **收尾**：模块完成后把结论写回正式文档（`docs/*.md`、`README.md`），并在 `docs/optimization/README.md` 状态表标记“已完成（plan-xxxx.md）”。优化规格本身不再更新，作为历史保留。

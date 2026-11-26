@@ -18,7 +18,7 @@ export function Brand({
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/brand.png"
+        src="/favicon.ico"
         alt=""
         width={38}
         height={38}

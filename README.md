@@ -50,7 +50,7 @@
 
 ## 本地运行
 
-要求 Node.js 20+。先安装依赖：
+要求 Node.js 20+。仓库根目录的 `.nvmrc` 固定为 `20`，CI 使用同一版本；Vercel 项目设置（Settings → General → Node.js Version）应与之一致，目前尚未核对。先安装依赖：
 
 ```bash
 npm install
@@ -121,6 +121,12 @@ npm run user:delete -- <email>           # 删除账号及其全部数据
 ```
 
 自动化测试覆盖文件夹创建提交锁、删除确认框 portal、文件夹选择、书签导入、登录回跳参数、分页加载、API Key 加解密、Prompt 构建、模型列表读取、charset 解码、JSON-LD 描述兜底、抓取错误映射、DeepSeek 错误映射与导出格式生成。认证、数据隔离、限流、URL 归一化和抓取逻辑的改动仍需手工验证。
+
+## 持续集成
+
+`.github/workflows/ci.yml` 在每个 Pull Request 和推送到 `master` 时运行，Node 版本取自 `.nvmrc`，依次执行 `npm ci`、`npm run check`、`npm test`、`npm run build`；同一分支的新推送会取消还在运行的旧任务，单次超时 15 分钟。CI 不连接数据库，也不使用任何密钥或 GitHub Secrets：构建期不读取环境变量，所以不需要占位值。CI 只做检查，不部署，部署仍由 Vercel 负责。
+
+CI 不能代替本地检查：提交前仍要在本地跑与改动相匹配的命令。PR 描述按 `.github/pull_request_template.md` 填写。要让检查失败的 PR 无法合并，需要在 GitHub 仓库 Settings → Branches 给 `master` 添加规则，要求 `CI / verify` 通过（尚未配置）。
 
 ## 部署到 Vercel
 
