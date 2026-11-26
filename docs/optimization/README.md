@@ -60,12 +60,14 @@
 | 5 | 04 阶段 C：PAGE_SIZE 常量 | `refactor/opt-04c-page-size` |
 | 6 | 01 弹窗基础 | `feat/opt-01-dialog` |
 | 7 | 03 错误态 | `feat/opt-03-error-states` |
-| 8 | 02 URL 状态 | `feat/opt-02-url-state` |
-| 9 | 05 打磨（5.1 → 5.5 可在同一分支按小节提交） | `feat/opt-05-polish` |
+| 8 | 05 打磨（5.1 → 5.5 可在同一分支按小节提交） | `feat/opt-05-polish` |
+| 9 | 02 URL 状态 | `feat/opt-02-url-state` |
 | 10 | 06 深色模式切换 | `feat/opt-06-theme` |
 | 11 | 08 数据库加固（迁移只在非生产库执行，生产库由用户执行） | `feat/opt-08-root-folder-index` |
 | 12 | 04 阶段 D：共享组件搬家 | `refactor/opt-04d-move-shared` |
 | 13 | 07 大文件拆分（每个文件一步） | `refactor/opt-07-split-<文件>` |
+
+2026-11-27 监督者调整：05 只依赖 01，先做可见改动；5.3「清除筛选」先调用现有 setter，02 实施时改为 `update({ folder: null, tag: null, q: "" }, "push")`。
 
 ### 2.3 已定事项（2026-11-26，用户授权按建议决定）
 
