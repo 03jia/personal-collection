@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { collectionKinds, type CollectionKind } from "@/lib/kinds";
+import { COLLECTION_PAGE_SIZE, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import { requireUser } from "@/server/auth/session";
 import { guard, type Failure } from "./action-guard";
 import {
@@ -15,7 +15,6 @@ import {
   type SortKey,
 } from "@/server/db/bookmarks";
 
-const PAGE_SIZE = 15;
 const MAX_IDS = 5000;
 
 const querySchema = z.object({
@@ -30,7 +29,7 @@ const querySchema = z.object({
 
 const pageSchema = querySchema.extend({
   page: z.number().int().min(1).max(5000),
-  pageSize: z.number().int().min(1).max(120).default(PAGE_SIZE),
+  pageSize: z.number().int().min(1).max(120).default(COLLECTION_PAGE_SIZE),
 });
 
 const run = <T,>(fn: () => Promise<T>) =>

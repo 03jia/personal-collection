@@ -1,5 +1,6 @@
 import { requirePageUser } from "@/features/auth/actions";
 import { SkillsView } from "@/features/skills/components/skills-view";
+import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
 import {
   countBookmarks,
   countPartialBookmarks,
@@ -14,8 +15,6 @@ import { getPublicSettings } from "@/server/db/user-settings";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-const PAGE_SIZE = 15;
 
 export default async function SkillsPage() {
   const user = await requirePageUser();
@@ -32,7 +31,7 @@ export default async function SkillsPage() {
     partialCount,
     settings,
   ] = await Promise.all([
-    listBookmarks({ userId: user.id, kind, sort: "updated", limit: PAGE_SIZE }),
+    listBookmarks({ userId: user.id, kind, sort: "updated", limit: COLLECTION_PAGE_SIZE }),
     countBookmarks({ userId: user.id, kind }),
     listFolders(user.id, kind),
     listTags(user.id, kind),
