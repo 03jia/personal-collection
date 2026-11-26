@@ -1153,6 +1153,14 @@ body {
     }
   }
 
+  @media (pointer: coarse) {
+    .action-bar .tip-hint::before {
+      content: "";
+      position: absolute;
+      inset: -4px;
+    }
+  }
+
   /* ---------- List ---------- */
 
   .list-panel {
