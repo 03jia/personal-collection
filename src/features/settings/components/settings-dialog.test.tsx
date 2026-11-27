@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsDialog } from "./settings-dialog";
 import type { PublicSettings } from "../types";
 
@@ -29,6 +29,11 @@ const settings: PublicSettings = {
 };
 
 describe("SettingsDialog", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
+  });
+
   it("数据 Tab 提供 JSON 与 HTML 两个下载入口", async () => {
     const user = userEvent.setup();
     render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
@@ -51,5 +56,20 @@ describe("SettingsDialog", () => {
 
     expect(screen.queryByRole("link", { name: /完整备份/ })).not.toBeInTheDocument();
     expect(within(document.body).getByText("DeepSeek 账户")).toBeInTheDocument();
+  });
+
+  it("外观选项立即应用并保存在本机", async () => {
+    const user = userEvent.setup();
+    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+
+    const group = screen.getByRole("group", { name: "外观" });
+    await user.click(within(group).getByRole("button", { name: "深色" }));
+
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("pc.theme")).toBe("dark");
+    expect(within(group).getByRole("button", { name: "深色" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });
