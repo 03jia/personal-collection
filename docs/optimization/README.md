@@ -29,7 +29,7 @@
 | 04 | [共享代码收敛](./04-shared-code.md) | P1 | 重构 | — | 中 | 已完成（PR #2–#4、#11；Action 归属待定，见 plan-2026-11-27-1052.md） |
 | 05 | [交互与视觉打磨](./05-ui-polish.md) | P2 | UI | 01 | 中 | 已完成（plan-2026-11-27-0227.md；1024 首屏、深色、手机三项待用户补测） |
 | 06 | [深色模式手动切换](./06-theme-toggle.md) | P2 | UI | — | 小 | 已完成（PR #9，c02cc4d；首帧闪烁靠代码顺序保证，未录屏验证） |
-| 07 | [大文件拆分](./07-file-split.md) | P3 | 重构 | 01–06 | 大 | 进行中（13a 已合并 PR #12；13b skills-view：refactor/opt-07-split-skills-view） |
+| 07 | [大文件拆分](./07-file-split.md) | P3 | 重构 | 01–06 | 大 | 进行中（13a、13b 已合并 PR #12、#13；13c bookmark-import：refactor/opt-07-split-bookmark-import） |
 | 08 | [数据库加固](./08-database.md) | P2 / P3 | 数据库 | 04 阶段 A | 小 | 已合并（PR #10，ef170a9；生产库迁移 0008 待用户执行） |
 | 09 | [CI 与质量门禁](./09-ci.md) | P1 | 流程 | — | 小 | 已完成（plan-2026-11-26-2348.md） |
 | 10 | [文档一致性修正](./10-docs-consistency.md) | P1 | 文档 | — | 小 | 已完成（plan-2026-11-27-0018.md） |
