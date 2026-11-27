@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
-vi.mock("../actions", () => ({
+vi.mock("@/features/sites/actions", () => ({
   createFolderAction: mocks.createFolderAction,
   renameFolderAction: mocks.renameFolderAction,
   deleteFolderAction: mocks.deleteFolderAction,

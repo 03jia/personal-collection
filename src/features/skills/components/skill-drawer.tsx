@@ -16,8 +16,8 @@ import { generateSkillIntroAction } from "@/features/settings/actions";
 import { NoteField } from "@/features/settings/components/note-field";
 import { saveSkillAction } from "../actions";
 import { createFolderAction } from "@/features/sites/actions";
-import { FolderDialog } from "@/features/sites/components/folder-dialog";
-import { FolderPicker } from "@/features/sites/components/folder-picker";
+import { FolderDialog } from "@/features/collection/components/folder-dialog";
+import { FolderPicker } from "@/features/collection/components/folder-picker";
 
 export type SkillDetailData = {
   source: string;

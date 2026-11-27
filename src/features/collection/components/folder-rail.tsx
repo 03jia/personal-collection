@@ -9,7 +9,7 @@ import { notifyFailure } from "@/lib/action-feedback";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import { groupByParent, type FolderOption } from "@/features/collection/folders";
-import { createFolderAction, deleteFolderAction, renameFolderAction } from "../actions";
+import { createFolderAction, deleteFolderAction, renameFolderAction } from "@/features/sites/actions";
 import { FolderDialog } from "./folder-dialog";
 
 const ROW =
