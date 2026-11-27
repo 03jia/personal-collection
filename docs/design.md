@@ -107,6 +107,8 @@ Skills 的文件夹导航只在侧栏完成；“我的 Skills”正文不再显
 
 ## 3. 视觉系统
 
+样式源文件在 `src/app/styles/`：token 与主题在 `tokens.css`（本节的取值以它为准），基础元素与动画在 `base.css`，页面骨架与侧栏在 `layout.css`，按钮与表单控件在 `controls.css`，收藏列表与文件夹带在 `collection.css`，弹窗与抽屉在 `overlays.css`，Skills 与登录页分别在 `skills.css`、`auth.css`。`globals.css` 只按顺序 `@import` 这些文件，顺序即层叠优先级。
+
 ### 3.1 色彩 token
 
 浅色：

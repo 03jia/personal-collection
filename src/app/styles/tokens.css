@@ -1,0 +1,72 @@
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-border: var(--border);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-display: var(--font-display);
+  --radius-card: 18px;
+  --radius-control: 12px;
+  --shadow-card: 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent),
+    0 22px 44px -36px color-mix(in srgb, var(--ink) 42%, transparent);
+  --shadow-float: 0 40px 80px -44px color-mix(in srgb, var(--ink) 55%, transparent),
+    0 2px 8px color-mix(in srgb, var(--ink) 6%, transparent);
+  --shadow-lift: 0 26px 46px -30px color-mix(in srgb, var(--ink) 50%, transparent);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+:root {
+  --bg: #f2ede5;
+  --surface: #fbf8f3;
+  --subtle: #e8e0d4;
+  --border: #dbd0c1;
+  --ink: #1b1917;
+  --muted: #746a5e;
+  --accent: #8c3b22;
+  --accent-ink: #fdf7f1;
+  --lift-sm: -1px;
+  --lift-md: -2px;
+  --lift-lg: -4px;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --font-display: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC",
+    "Iowan Old Style", Georgia, serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* 修改深色 token 时两处同步 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #16130f;
+  --surface: #1e1a15;
+  --subtle: #2a241d;
+  --border: #3a3229;
+  --ink: #f2ebe1;
+  --muted: #a1968a;
+  --accent: #e08b62;
+  --accent-ink: #1b1109;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #16130f;
+    --surface: #1e1a15;
+    --subtle: #2a241d;
+    --border: #3a3229;
+    --ink: #f2ebe1;
+    --muted: #a1968a;
+    --accent: #e08b62;
+    --accent-ink: #1b1109;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
