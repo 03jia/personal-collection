@@ -1,0 +1,195 @@
+* {
+  border-color: var(--border);
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html {
+  background: var(--bg);
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+:focus-visible:not(input):not(textarea):not(select) {
+  outline: 2px solid color-mix(in srgb, var(--accent) 52%, transparent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  top: -80px;
+  left: 12px;
+  z-index: 100;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  transition: top 160ms var(--ease-out-soft);
+}
+
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(34px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.enter {
+  animation: enter-up 600ms var(--ease-out-soft) both;
+}
+
+.enter-1 {
+  animation-delay: 80ms;
+}
+
+.enter-2 {
+  animation-delay: 160ms;
+}
+
+.enter-3 {
+  animation-delay: 240ms;
+}
+
+.fade-in {
+  animation: fade-in 260ms ease both;
+}
+
+.sheet-in {
+  animation: sheet-in 360ms var(--ease-out-soft) both;
+}
+
+.drawer-in {
+  animation: drawer-in 380ms var(--ease-out-soft) both;
+}
+
+.menu-in {
+  animation: menu-in 300ms var(--ease-out-soft) both;
+}
+
+.stagger > * {
+  animation: enter-up 520ms var(--ease-out-soft) both;
+}
+
+.stagger > *:nth-child(1) {
+  animation-delay: 40ms;
+}
+
+.stagger > *:nth-child(2) {
+  animation-delay: 70ms;
+}
+
+.stagger > *:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.stagger > *:nth-child(4) {
+  animation-delay: 130ms;
+}
+
+.stagger > *:nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.stagger > *:nth-child(6) {
+  animation-delay: 190ms;
+}
+
+.stagger > *:nth-child(n + 7) {
+  animation-delay: 220ms;
+}
+
+.rail-scroll,
+.scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.rail-scroll::-webkit-scrollbar,
+.scroll-area::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.rail-scroll::-webkit-scrollbar-thumb,
+.scroll-area::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--border);
+}
