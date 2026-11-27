@@ -7,13 +7,12 @@ import { requireUser } from "@/server/auth/session";
 import { guard, type Failure } from "./action-guard";
 import {
   countBookmarks,
-  deleteTag,
   listBookmarkIds,
   listBookmarks,
-  renameTag,
   type Bookmark,
   type SortKey,
 } from "@/server/db/bookmarks";
+import { deleteTag, renameTag } from "@/server/db/tags";
 
 const MAX_IDS = 5000;
 

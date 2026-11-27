@@ -7,10 +7,10 @@ import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit
 import {
   createBookmark,
   findBookmarkByExternalId,
-  folderBelongsTo,
   getBookmark,
   updateBookmark,
 } from "@/server/db/bookmarks";
+import { folderBelongsTo } from "@/server/db/folders";
 import { skillMetaSchema, type SkillMeta } from "@/lib/kinds";
 import { isSafeGithubRepository } from "@/lib/skill-url";
 import { guard, type Failure } from "@/features/collection/action-guard";
