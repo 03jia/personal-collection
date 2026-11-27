@@ -210,4 +210,15 @@ describe("CollectionFolderTree", () => {
       await screen.findByRole("button", { name: "展开 子项目" }),
     ).toBeInTheDocument();
   });
+
+  it("exposes larger touch target hooks on tree rows and the open button", () => {
+    renderTree();
+
+    const toggle = screen.getByRole("button", { name: "展开 项目" });
+    expect(toggle).toHaveClass("collection-tree-toggle");
+    expect(toggle.parentElement).toHaveClass("collection-tree-row");
+    expect(screen.getByRole("button", { name: "打开 项目" })).toHaveClass(
+      "collection-tree-open",
+    );
+  });
 });

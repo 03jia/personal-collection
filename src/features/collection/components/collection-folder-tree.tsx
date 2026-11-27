@@ -245,7 +245,7 @@ export function CollectionFolderTree({
 
       return (
         <div key={item.id}>
-          <div className="flex h-10 items-center gap-1 border-b border-border/70 pr-2 transition-colors hover:bg-subtle/35 focus-within:bg-subtle/35">
+          <div className="collection-tree-row flex min-h-10 items-center gap-1 border-b border-border/70 pr-2 transition-colors hover:bg-subtle/35 focus-within:bg-subtle/35">
             <button
               type="button"
               aria-label={open ? `收起 ${item.name}` : `展开 ${item.name}`}
@@ -253,7 +253,7 @@ export function CollectionFolderTree({
               aria-controls={regionId}
               onClick={() => toggle(item.id)}
               style={{ paddingLeft: 8 + level * 18 }}
-              className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
+              className="collection-tree-toggle flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
             >
               <ChevronIcon
                 size={10}
@@ -272,7 +272,7 @@ export function CollectionFolderTree({
               type="button"
               aria-label={`打开 ${item.name}`}
               onClick={() => onOpen(item.id)}
-              className="btn btn-ghost btn-sm shrink-0"
+              className="collection-tree-open btn btn-ghost btn-sm shrink-0"
             >
               打开
             </button>
