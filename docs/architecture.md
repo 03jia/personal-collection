@@ -92,11 +92,17 @@ src/features/collection
 src/features/sites
   actions.ts              # 收藏与文件夹的 Server Actions
   preview.ts              # 元信息抓取与 SSRF 防护
+  bookmark-import.ts      # 书签文件解析与导入上限
+  bookmark-import-parse.ts # 导入：文件读取、解析调用与已存在检查 Hook
+  bookmark-import-meta.ts # 导入：页面信息批量抓取
   components/
     collection-view.tsx   # 网站收藏页容器与筛选状态
     bookmark-card.tsx
     bookmark-dialog.tsx
     bookmark-import-dialog.tsx
+    bookmark-import-select-step.tsx # 导入：文件选择与预览筛选
+    bookmark-import-progress-step.tsx # 导入：抓取结果、写入进度与完成页
+    bookmark-import-shell.tsx # 导入弹窗外壳与标题
     import-filter.tsx
     bookmarklet-dialog.tsx # 一键保存书签代码
     quick-save.tsx        # /save 容器，复用新增收藏弹窗
