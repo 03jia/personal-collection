@@ -1,6 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bookmark } from "@/server/db/bookmarks";
+import {
+  clearCollectionCache,
+  getCollectionCache,
+  setCollectionCache,
+} from "./collection-cache";
 
 const { listBookmarksAction, listBookmarkIdsAction, toastError } = vi.hoisted(() => ({
   listBookmarksAction: vi.fn(),
@@ -50,6 +55,7 @@ const initialQuery: CollectionQuery = {
 
 describe("usePagedBookmarks", () => {
   beforeEach(() => {
+    clearCollectionCache();
     listBookmarksAction.mockReset();
     listBookmarkIdsAction.mockReset();
     toastError.mockReset();
@@ -68,6 +74,10 @@ describe("usePagedBookmarks", () => {
     expect(result.current.items.map((item) => item.id)).toEqual(["initial"]);
     expect(result.current.total).toBe(1);
     expect(listBookmarksAction).not.toHaveBeenCalled();
+    expect(getCollectionCache(JSON.stringify(initialQuery))).toMatchObject({
+      total: 1,
+      pages: 1,
+    });
   });
 
   it("loads the first page again when filters change", async () => {
@@ -141,9 +151,15 @@ describe("usePagedBookmarks", () => {
 
     expect(result.current.total).toBe(0);
     expect(result.current.items).toEqual([]);
+    expect(getCollectionCache(JSON.stringify({ ...initialQuery, tag: "old" }))).toBeUndefined();
+    expect(getCollectionCache(JSON.stringify({ ...initialQuery, unfiled: true }))).toMatchObject({
+      total: 0,
+      pages: 1,
+    });
   });
 
   it("appends the next page on load more", async () => {
+    const nextQuery = { ...initialQuery, sort: "oldest" as const };
     listBookmarksAction
       .mockResolvedValueOnce({
         ok: true,
@@ -154,7 +170,7 @@ describe("usePagedBookmarks", () => {
       })
       .mockResolvedValueOnce({
         ok: true,
-        items: [bookmark("second")],
+        items: [bookmark("first"), bookmark("second")],
         total: 2,
         page: 2,
         pageSize: 15,
@@ -171,7 +187,7 @@ describe("usePagedBookmarks", () => {
       { initialProps: { query: initialQuery } },
     );
 
-    rerender({ query: { ...initialQuery, sort: "oldest" } });
+    rerender({ query: nextQuery });
     await waitFor(() => expect(result.current.items).toHaveLength(1));
     expect(result.current.hasMore).toBe(true);
 
@@ -181,6 +197,10 @@ describe("usePagedBookmarks", () => {
 
     expect(result.current.items.map((item) => item.id)).toEqual(["first", "second"]);
     expect(result.current.hasMore).toBe(false);
+    expect(getCollectionCache(JSON.stringify(nextQuery))).toMatchObject({
+      total: 2,
+      pages: 2,
+    });
   });
 
   it("shows a first-page load failure in place without a toast", async () => {
@@ -271,5 +291,105 @@ describe("usePagedBookmarks", () => {
     expect(result.current.items.map((item) => item.id)).toEqual(["existing"]);
     expect(result.current.loadMoreError).toBe(true);
     expect(toastError).toHaveBeenCalledWith("加载更多失败");
+  });
+
+  it("hydrates from cache and silently revalidates every cached page", async () => {
+    const key = JSON.stringify(initialQuery);
+    setCollectionCache(key, {
+      items: [bookmark("cached-1"), bookmark("cached-2")],
+      total: 30,
+      pages: 2,
+    });
+    listBookmarksAction.mockImplementation(async (input: { page: number }) => ({
+      ok: true,
+      items: [bookmark(`page-${input.page}`)],
+      total: 30,
+      page: input.page,
+      pageSize: 15,
+    }));
+
+    const { result } = renderHook(() =>
+      usePagedBookmarks({
+        initialItems: [bookmark("ssr")],
+        initialTotal: 30,
+        initialKey: key,
+        query: initialQuery,
+      }),
+    );
+
+    expect(result.current.items.map((item) => item.id)).toEqual(["cached-1", "cached-2"]);
+    expect(result.current.loading).toBe(false);
+
+    await waitFor(() => expect(listBookmarksAction).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(result.current.items.map((item) => item.id)).toEqual(["page-1", "page-2"]),
+    );
+    expect(result.current.loading).toBe(false);
+    expect(getCollectionCache(key)).toMatchObject({ total: 30, pages: 2 });
+  });
+
+  it("keeps cached items when silent revalidation fails", async () => {
+    const key = JSON.stringify(initialQuery);
+    setCollectionCache(key, {
+      items: [bookmark("cached")],
+      total: 1,
+      pages: 1,
+    });
+    listBookmarksAction.mockResolvedValue({
+      ok: false,
+      message: "后台刷新失败",
+      code: "UNKNOWN",
+    });
+
+    const { result } = renderHook(() =>
+      usePagedBookmarks({
+        initialItems: [],
+        initialTotal: 0,
+        initialKey: key,
+        query: initialQuery,
+      }),
+    );
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("后台刷新失败"));
+    expect(result.current.items.map((item) => item.id)).toEqual(["cached"]);
+    expect(result.current.loading).toBe(false);
+    expect(getCollectionCache(key)).toMatchObject({ total: 1, pages: 1 });
+  });
+
+  it("shows a cached key immediately when filters change", async () => {
+    const cachedQuery = { ...initialQuery, q: "cached" };
+    const key = JSON.stringify(cachedQuery);
+    setCollectionCache(key, {
+      items: [bookmark("cached")],
+      total: 1,
+      pages: 1,
+    });
+    listBookmarksAction.mockResolvedValue({
+      ok: true,
+      items: [bookmark("fresh")],
+      total: 1,
+      page: 1,
+      pageSize: 15,
+    });
+
+    const { result, rerender } = renderHook(
+      ({ query }) =>
+        usePagedBookmarks({
+          initialItems: [bookmark("initial")],
+          initialTotal: 1,
+          initialKey: JSON.stringify(initialQuery),
+          query,
+        }),
+      { initialProps: { query: initialQuery } },
+    );
+
+    rerender({ query: cachedQuery });
+
+    expect(result.current.items.map((item) => item.id)).toEqual(["cached"]);
+    expect(result.current.loading).toBe(false);
+
+    await waitFor(() =>
+      expect(result.current.items.map((item) => item.id)).toEqual(["fresh"]),
+    );
   });
 });

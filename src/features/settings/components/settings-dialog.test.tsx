@@ -1,8 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsDialog } from "./settings-dialog";
 import type { PublicSettings } from "../types";
+import * as settingsActions from "../actions";
+import {
+  clearCollectionCache,
+  getCollectionCache,
+  setCollectionCache,
+} from "@/features/collection/components/collection-cache";
 
 vi.mock("../actions", () => ({
   addAiAccountAction: vi.fn(),
@@ -30,6 +36,7 @@ const settings: PublicSettings = {
 
 describe("SettingsDialog", () => {
   beforeEach(() => {
+    clearCollectionCache();
     window.localStorage.clear();
     delete document.documentElement.dataset.theme;
   });
@@ -71,5 +78,20 @@ describe("SettingsDialog", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  it("保存资料不会清空收藏缓存", async () => {
+    vi.mocked(settingsActions.updateProfileAction).mockResolvedValue({ ok: true });
+    setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
+    const user = userEvent.setup();
+    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("显示名称"), "新的名字");
+    await user.click(screen.getByRole("button", { name: "保存资料" }));
+
+    await waitFor(() =>
+      expect(settingsActions.updateProfileAction).toHaveBeenCalledTimes(1),
+    );
+    expect(getCollectionCache("cache-key")).toBeDefined();
   });
 });

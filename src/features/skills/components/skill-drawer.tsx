@@ -16,6 +16,7 @@ import { generateSkillIntroAction } from "@/features/settings/actions";
 import { NoteField } from "@/features/settings/components/note-field";
 import { saveSkillAction } from "../actions";
 import { createFolderAction } from "@/features/sites/actions";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { FolderDialog } from "@/features/collection/components/folder-dialog";
 import { FolderPicker } from "@/features/collection/components/folder-picker";
 
@@ -94,6 +95,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
     setFolderId(result.id);
     setCreatingFolder(false);
     toast.success("文件夹已创建并选中");
+    clearCollectionCache();
     router.refresh();
     return result;
   }
@@ -130,6 +132,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
     if (!result.ok) return notifyFailure(result);
 
     toast.success(existing ? "快照已更新" : "已保存到我的 Skills");
+    clearCollectionCache();
     onClose();
     onSaved?.();
     router.refresh();

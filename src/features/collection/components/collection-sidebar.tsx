@@ -6,7 +6,6 @@ import {
   BookmarkIcon,
   FolderIcon,
   InboxIcon,
-  LogoutIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
@@ -15,7 +14,6 @@ import {
   UploadIcon,
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
-import { logoutAction } from "@/features/auth/actions";
 import { UNFILED } from "@/features/collection/folders";
 import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
@@ -24,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
 import { FolderRail } from "./folder-rail";
+import { LogoutButton } from "./logout-button";
 import { SidebarTagsDialog } from "./sidebar-tags-dialog";
 
 export type SidebarProps = {
@@ -299,16 +298,7 @@ export function CollectionSidebar(props: SidebarProps) {
           >
             <SettingsIcon size={15} />
           </button>
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              aria-label="退出登录"
-              title={collapsed ? "退出登录" : undefined}
-              className="icon-button"
-            >
-              <LogoutIcon size={15} />
-            </button>
-          </form>
+          <LogoutButton collapsed={collapsed} />
         </div>
       </div>
 

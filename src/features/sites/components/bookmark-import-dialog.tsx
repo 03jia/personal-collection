@@ -17,6 +17,7 @@ import {
 } from "../bookmark-import-meta";
 import { useBookmarkImportFile, type Source } from "../bookmark-import-parse";
 import { importBookmarksAction, listLocalBookmarkSourcesAction } from "../actions";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { BookmarkImportProgressStep } from "./bookmark-import-progress-step";
 import type { Summary } from "./bookmark-import-progress-step";
 import { BookmarkImportSelectStep } from "./bookmark-import-select-step";
@@ -256,6 +257,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
           } else {
             toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
           }
+          clearCollectionCache();
           router.refresh();
           return;
         }
@@ -270,6 +272,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
       total.stopped = cancelledRef.current && written < entries.length;
       setSummary(total);
       setPhase("done");
+      clearCollectionCache();
       router.refresh();
     } catch (error) {
       console.error("[bookmark import]", error);
@@ -277,6 +280,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
       setSummary(total);
       setPhase("done");
       toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
+      clearCollectionCache();
       router.refresh();
     } finally {
       writingRef.current = false;

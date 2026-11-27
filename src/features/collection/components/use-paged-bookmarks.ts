@@ -6,6 +6,13 @@ import { notifyFailure } from "@/lib/action-feedback";
 import { listBookmarkIdsAction, listBookmarksAction } from "@/features/collection/actions";
 import type { CollectionQuery } from "@/features/collection/url-state";
 import type { Bookmark } from "@/server/db/bookmarks";
+import {
+  getCollectionCache,
+  isCollectionCacheEpochCurrent,
+  requestCollectionPage,
+  setCollectionCache,
+  type CollectionCacheEntry,
+} from "./collection-cache";
 
 export type { CollectionQuery };
 
@@ -20,8 +27,11 @@ export function usePagedBookmarks({
   initialKey: string;
   query: CollectionQuery;
 }) {
-  const [items, setItems] = useState(initialItems);
-  const [total, setTotal] = useState(initialTotal);
+  const [mountedEntry] = useState<CollectionCacheEntry | null>(
+    () => getCollectionCache(initialKey) ?? null,
+  );
+  const [items, setItems] = useState<Bookmark[]>(() => mountedEntry?.items ?? initialItems);
+  const [total, setTotal] = useState(() => mountedEntry?.total ?? initialTotal);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
@@ -32,66 +42,189 @@ export function usePagedBookmarks({
   const queryRef = useRef(query);
   queryRef.current = query;
 
-  const pageRef = useRef(1);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  const pageRef = useRef(mountedEntry?.pages ?? 1);
   const requestRef = useRef(0);
   const keyRef = useRef(initialKey);
+  const revalidatingRef = useRef(false);
+  const didInitRef = useRef(false);
   const key = JSON.stringify(query);
 
   const loadFirstPage = useCallback(async () => {
     const token = ++requestRef.current;
+    const cacheKey = keyRef.current;
+    revalidatingRef.current = false;
     pageRef.current = 1;
+    itemsRef.current = [];
     setItems([]);
     setTotal(0);
     setLoading(true);
+    setLoadingMore(false);
     setError(null);
     setErrorCode(null);
     setLoadMoreError(false);
 
-    const result = await listBookmarksAction({
-      ...queryRef.current,
-      page: 1,
-      pageSize: COLLECTION_PAGE_SIZE,
-    });
+    const response = await requestCollectionPage(cacheKey, 1, () =>
+      listBookmarksAction({
+        ...queryRef.current,
+        page: 1,
+        pageSize: COLLECTION_PAGE_SIZE,
+      }),
+    );
     if (token !== requestRef.current) return;
     setLoading(false);
+    if (!isCollectionCacheEpochCurrent(response.epoch)) return;
+
+    const result = response.result;
     if (!result.ok) {
       setError(result.message);
       setErrorCode(result.code ?? null);
       return;
     }
+
+    const entry = { items: result.items, total: result.total, pages: 1 };
+    if (!setCollectionCache(cacheKey, entry, response.epoch)) return;
+    itemsRef.current = result.items;
     setItems(result.items);
     setTotal(result.total);
   }, []);
 
+  const refreshPages = useCallback(async (pages: number, silent: boolean) => {
+    const token = ++requestRef.current;
+    const cacheKey = keyRef.current;
+    revalidatingRef.current = silent;
+    if (!silent) {
+      setLoading(true);
+      setLoadingMore(false);
+    }
+
+    const responses = await Promise.all(
+      Array.from({ length: pages }, (_, index) =>
+        requestCollectionPage(cacheKey, index + 1, () =>
+          listBookmarksAction({
+            ...queryRef.current,
+            page: index + 1,
+            pageSize: COLLECTION_PAGE_SIZE,
+          }),
+        ),
+      ),
+    );
+    if (token !== requestRef.current) return;
+    revalidatingRef.current = false;
+    if (!silent) setLoading(false);
+
+    for (const response of responses) {
+      if (!response.result.ok) {
+        notifyFailure(response.result);
+        return;
+      }
+    }
+
+    const first = responses[0];
+    if (!first || !first.result.ok) return;
+    const requestEpoch = first.epoch;
+    if (
+      !responses.every((response) => response.epoch === requestEpoch) ||
+      !isCollectionCacheEpochCurrent(requestEpoch)
+    ) {
+      return;
+    }
+
+    const seen = new Set<string>();
+    const nextItems: Bookmark[] = [];
+    for (const response of responses) {
+      if (!response.result.ok) continue;
+      for (const item of response.result.items) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        nextItems.push(item);
+      }
+    }
+
+    const entry = { items: nextItems, total: first.result.total, pages };
+    if (!setCollectionCache(cacheKey, entry, requestEpoch)) return;
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    setTotal(first.result.total);
+    pageRef.current = pages;
+  }, []);
+
+  useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
+    if (mountedEntry) {
+      void refreshPages(mountedEntry.pages, true);
+      return;
+    }
+    setCollectionCache(initialKey, {
+      items: initialItems,
+      total: initialTotal,
+      pages: 1,
+    });
+  }, [initialItems, initialTotal, initialKey, mountedEntry, refreshPages]);
+
   useEffect(() => {
     if (key === keyRef.current) return;
     keyRef.current = key;
+
+    const cached = getCollectionCache(key);
+    if (cached) {
+      pageRef.current = cached.pages;
+      itemsRef.current = cached.items;
+      setItems(cached.items);
+      setTotal(cached.total);
+      setLoading(false);
+      setLoadingMore(false);
+      setLoadMoreError(false);
+      setError(null);
+      setErrorCode(null);
+      void refreshPages(cached.pages, true);
+      return;
+    }
     void loadFirstPage();
-  }, [key, loadFirstPage]);
+  }, [key, loadFirstPage, refreshPages]);
 
   const loadMore = useCallback(async () => {
-    if (loading || loadingMore) return;
+    if (loading || loadingMore || revalidatingRef.current) return;
     const token = requestRef.current;
+    const cacheKey = keyRef.current;
     const next = pageRef.current + 1;
     setLoadingMore(true);
     setLoadMoreError(false);
-    const result = await listBookmarksAction({
-      ...queryRef.current,
-      page: next,
-      pageSize: COLLECTION_PAGE_SIZE,
-    });
-    if (token !== requestRef.current) return;
+    const response = await requestCollectionPage(cacheKey, next, () =>
+      listBookmarksAction({
+        ...queryRef.current,
+        page: next,
+        pageSize: COLLECTION_PAGE_SIZE,
+      }),
+    );
+    if (token !== requestRef.current) {
+      setLoadingMore(false);
+      return;
+    }
     setLoadingMore(false);
+    if (!isCollectionCacheEpochCurrent(response.epoch)) return;
+
+    const result = response.result;
     if (!result.ok) {
       notifyFailure(result);
       setLoadMoreError(true);
       return;
     }
+
+    const seen = new Set(itemsRef.current.map((item) => item.id));
+    const merged = [
+      ...itemsRef.current,
+      ...result.items.filter((item) => !seen.has(item.id)),
+    ];
+    const entry = { items: merged, total: result.total, pages: next };
+    if (!setCollectionCache(cacheKey, entry, response.epoch)) return;
+
+    itemsRef.current = merged;
     pageRef.current = next;
-    setItems((prev) => {
-      const seen = new Set(prev.map((item) => item.id));
-      return [...prev, ...result.items.filter((item) => !seen.has(item.id))];
-    });
+    setItems(merged);
     setTotal(result.total);
   }, [loading, loadingMore]);
 
@@ -107,29 +240,8 @@ export function usePagedBookmarks({
   }, []);
 
   const reload = useCallback(async () => {
-    const token = ++requestRef.current;
-    const pages = pageRef.current;
-    setLoading(true);
-    const results = await Promise.all(
-      Array.from({ length: pages }, (_, index) =>
-        listBookmarksAction({
-          ...queryRef.current,
-          page: index + 1,
-          pageSize: COLLECTION_PAGE_SIZE,
-        }),
-      ),
-    );
-    if (token !== requestRef.current) return;
-    setLoading(false);
-    const failed = results.find((result) => !result.ok);
-    if (failed && !failed.ok) {
-      notifyFailure(failed);
-      return;
-    }
-    const first = results[0];
-    setItems(results.flatMap((result) => (result.ok ? result.items : [])));
-    if (first.ok) setTotal(first.total);
-  }, []);
+    await refreshPages(Math.max(1, pageRef.current), false);
+  }, [refreshPages]);
 
   return {
     items,

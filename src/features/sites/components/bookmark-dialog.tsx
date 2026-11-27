@@ -18,6 +18,7 @@ import {
   previewSiteAction,
   updateBookmarkAction,
 } from "../actions";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { FolderPicker } from "@/features/collection/components/folder-picker";
 
 const FIELD = "field";
@@ -104,6 +105,7 @@ export function BookmarkDialog({
       setFolderId(result.id);
       setFolderDraft("");
       setCreatingFolder(false);
+      clearCollectionCache();
       router.refresh();
     } finally {
       creatingFolderRef.current = false;
@@ -161,6 +163,7 @@ export function BookmarkDialog({
 
     if (!result.ok) return notifyFailure(result);
     toast.success(editing ? "已保存" : "已收藏");
+    clearCollectionCache();
     if (redirectOnSave) {
       router.push(redirectOnSave);
       return;

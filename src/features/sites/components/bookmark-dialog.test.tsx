@@ -2,6 +2,11 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Folder } from "@/server/db/bookmarks";
+import {
+  clearCollectionCache,
+  getCollectionCache,
+  setCollectionCache,
+} from "@/features/collection/components/collection-cache";
 
 const mocks = vi.hoisted(() => ({
   createFolderAction: vi.fn(),
@@ -48,11 +53,13 @@ function renderDialog() {
 
 describe("BookmarkDialog folder creation", () => {
   beforeEach(() => {
+    clearCollectionCache();
     vi.clearAllMocks();
     mocks.createFolderAction.mockResolvedValue({ ok: true, id: "f3" });
   });
 
   it("creates a folder at the root when no parent is selected", async () => {
+    setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
     const user = userEvent.setup();
     renderDialog();
 
@@ -63,6 +70,7 @@ describe("BookmarkDialog folder creation", () => {
     await waitFor(() => {
       expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "灵感", null);
     });
+    expect(getCollectionCache("cache-key")).toBeUndefined();
   });
 
   it("creates a subfolder under the selected parent", async () => {
@@ -78,6 +86,28 @@ describe("BookmarkDialog folder creation", () => {
     await waitFor(() => {
       expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "排版", "f1");
     });
+  });
+
+  it("clears the collection cache after saving a bookmark", async () => {
+    mocks.createBookmarkAction.mockResolvedValue({ ok: true, id: "b1" });
+    setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
+    const user = userEvent.setup();
+
+    render(
+      <BookmarkDialog
+        kind="site"
+        folders={folders}
+        tagSuggestions={[]}
+        editing={null}
+        initial={{ url: "https://example.com", title: "示例" }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "收藏" }));
+
+    await waitFor(() => expect(mocks.createBookmarkAction).toHaveBeenCalledTimes(1));
+    expect(getCollectionCache("cache-key")).toBeUndefined();
   });
 });
 

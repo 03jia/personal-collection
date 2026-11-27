@@ -1,0 +1,44 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LogoutButton } from "./logout-button";
+
+const mocks = vi.hoisted(() => {
+  const order: string[] = [];
+  return {
+    order,
+    logoutAction: vi.fn(async (_data?: FormData) => {
+      order.push("logout");
+    }),
+    clearCollectionCache: vi.fn(() => {
+      order.push("clear");
+    }),
+  };
+});
+
+vi.mock("@/features/auth/actions", () => ({
+  logoutAction: mocks.logoutAction,
+}));
+
+vi.mock("./collection-cache", () => ({
+  clearCollectionCache: mocks.clearCollectionCache,
+}));
+
+describe("LogoutButton", () => {
+  beforeEach(() => {
+    mocks.order.length = 0;
+    mocks.logoutAction.mockClear();
+    mocks.clearCollectionCache.mockClear();
+  });
+
+  it("clears the collection cache before calling the logout action", async () => {
+    const user = userEvent.setup();
+    render(<LogoutButton collapsed={false} />);
+
+    await user.click(screen.getByRole("button", { name: "退出登录" }));
+
+    await waitFor(() => expect(mocks.order).toEqual(["clear", "logout"]));
+    expect(mocks.logoutAction).toHaveBeenCalledTimes(1);
+    expect(mocks.logoutAction.mock.calls[0][0]).toBeInstanceOf(FormData);
+  });
+});
