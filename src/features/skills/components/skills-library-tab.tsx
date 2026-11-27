@@ -11,6 +11,7 @@ import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import type { CollectionUrlState } from "@/features/collection/url-state";
 import { CommandSearch } from "@/features/collection/components/command-search";
 import { FolderBand, SelectionBar } from "@/features/collection/components/collection-parts";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { useHotkey } from "@/components/use-hotkey";
 import { refreshSkillAction, refreshSkillsAction } from "../actions";
 import type { SkillDetailData, SkillDrawerState } from "./skill-drawer";
@@ -184,6 +185,7 @@ export function SkillsLibraryTab({
       return;
     }
     toast.success("元数据已刷新");
+    clearCollectionCache();
     void reload();
   }
 
@@ -212,6 +214,7 @@ export function SkillsLibraryTab({
           ? `已刷新前 ${ids.length} 个 Skills`
           : `已刷新 ${result.updated} 个 Skills`,
     );
+    clearCollectionCache();
     void reload();
   }
 

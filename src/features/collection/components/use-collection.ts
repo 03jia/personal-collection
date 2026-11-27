@@ -8,6 +8,7 @@ import { UNFILED, collectSubtreeIds, folderPathOf } from "@/features/collection/
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, moveBookmarksAction } from "@/features/sites/actions";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 
 export function useFolderNavigation(folders: Folder[], folder: string | null) {
   const folderIds = useMemo(
@@ -39,6 +40,10 @@ export function useBookmarkSelection({
 }) {
   const router = useRouter();
   const refresh = onChanged ?? (() => router.refresh());
+  const refreshAfterWrite = () => {
+    clearCollectionCache();
+    refresh();
+  };
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; title: string } | null>(null);
@@ -84,13 +89,13 @@ export function useBookmarkSelection({
               : result.message,
           );
         }
-        refresh();
+        refreshAfterWrite();
         return;
       }
       deleted += chunk.length;
     }
     toast.success(deleted > 1 ? `已删除 ${deleted} 条` : "已删除");
-    refresh();
+    refreshAfterWrite();
   }
 
   async function handleMove(folderId: string | null) {
@@ -110,7 +115,7 @@ export function useBookmarkSelection({
           );
         }
         setSelected(new Set());
-        refresh();
+        refreshAfterWrite();
         return;
       }
       moved += result.moved;
@@ -122,7 +127,7 @@ export function useBookmarkSelection({
         : `已移动 ${moved} 条到未分类`,
     );
     setSelected(new Set());
-    refresh();
+    refreshAfterWrite();
   }
 
   return {

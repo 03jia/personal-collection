@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import { groupByParent, type FolderOption } from "@/features/collection/folders";
 import { createFolderAction, deleteFolderAction, renameFolderAction } from "@/features/sites/actions";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { FolderDialog } from "./folder-dialog";
 
 const ROW =
@@ -43,6 +44,7 @@ export function FolderRail({
     setCreating(null);
     if (parentId) setExpanded((prev) => new Set(prev).add(parentId));
     onSelect(result.id);
+    clearCollectionCache();
     router.refresh();
     return result;
   }
@@ -51,6 +53,7 @@ export function FolderRail({
     const result = await renameFolderAction(folder.id, name);
     if (!result.ok) return result;
     setRenaming(null);
+    clearCollectionCache();
     router.refresh();
     return result;
   }
@@ -61,6 +64,7 @@ export function FolderRail({
     if (!result.ok) return notifyFailure(result);
     if (selected === folder.id) onSelect(null);
     toast.success(`已删除「${folder.name}」，其中收藏移到未分类`);
+    clearCollectionCache();
     router.refresh();
   }
 

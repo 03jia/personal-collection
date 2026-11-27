@@ -2,6 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FolderRail } from "./folder-rail";
+import {
+  clearCollectionCache,
+  getCollectionCache,
+  setCollectionCache,
+} from "./collection-cache";
 
 const mocks = vi.hoisted(() => ({
   createFolderAction: vi.fn(),
@@ -26,6 +31,7 @@ vi.mock("sonner", () => ({
 
 describe("FolderRail", () => {
   beforeEach(() => {
+    clearCollectionCache();
     vi.clearAllMocks();
   });
 
@@ -78,5 +84,19 @@ describe("FolderRail", () => {
     await user.keyboard("{Enter}");
 
     expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "灵感", "folder-1");
+  });
+
+  it("clears the collection cache after creating a folder", async () => {
+    mocks.createFolderAction.mockResolvedValue({ ok: true, id: "folder-2" });
+    setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
+    const user = userEvent.setup();
+
+    render(<FolderRail kind="site" folders={[]} selected={null} onSelect={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "新建文件夹" }));
+    await user.type(screen.getByRole("textbox", { name: "文件夹名称" }), "设计");
+    await user.keyboard("{Enter}");
+
+    expect(getCollectionCache("cache-key")).toBeUndefined();
   });
 });

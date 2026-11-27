@@ -8,6 +8,7 @@ import { Modal } from "@/components/modal";
 import { Confirm } from "@/components/confirm";
 import type { CollectionKind } from "@/lib/kinds";
 import { deleteTagAction, renameTagAction } from "@/features/collection/actions";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 
 type Props = {
   kind: CollectionKind;
@@ -30,6 +31,7 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
     setEditing(null);
     setDeleting(null);
     setError(null);
+    clearCollectionCache();
     onChanged();
     router.refresh();
   }

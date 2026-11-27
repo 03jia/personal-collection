@@ -1,6 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearCollectionCache,
+  getCollectionCache,
+  setCollectionCache,
+} from "@/features/collection/components/collection-cache";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 
 const mocks = vi.hoisted(() => ({
@@ -96,6 +101,7 @@ function metaResult(urls: string[], failed: string[] = []) {
 
 describe("BookmarkImportDialog", () => {
   beforeEach(() => {
+    clearCollectionCache();
     vi.clearAllMocks();
     mocks.checkExistingUrlsAction.mockResolvedValue({ ok: true, existing: [] });
     mocks.importBookmarksAction.mockResolvedValue({
@@ -107,6 +113,7 @@ describe("BookmarkImportDialog", () => {
   });
 
   it("shows failed metadata on a confirmation step and does not write until confirmed", async () => {
+    setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
     mocks.fetchImportMetaAction.mockResolvedValue(
       metaResult(["https://example.com/a", "https://example.com/b"], [
         "https://example.com/b",
@@ -124,6 +131,7 @@ describe("BookmarkImportDialog", () => {
     await user.click(screen.getByRole("button", { name: /确认导入 2 条/ }));
     await waitFor(() => expect(mocks.importBookmarksAction).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/导入完成/)).toBeInTheDocument();
+    await waitFor(() => expect(getCollectionCache("cache-key")).toBeUndefined());
   });
 
   it("retries only failed metadata and then imports after confirmation", async () => {
