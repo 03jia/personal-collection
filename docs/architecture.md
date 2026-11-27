@@ -70,18 +70,34 @@ src/features/auth
   actions.ts              # 注册、登录、退出、页面鉴权
   components/auth-form.tsx
 
+src/features/collection
+  actions.ts              # 两个分类共用的列表查询 Actions
+  folders.ts              # 文件夹树纯函数
+  action-guard.ts         # Action 异常统一转换
+  url-state.ts            # 筛选状态解析与序列化
+  use-url-state.ts        # 客户端 URL 状态同步
+  components/
+    collection-shell.tsx  # 侧栏、移动端菜单与顶栏
+    collection-parts.tsx  # 页头、文件夹卡片、选择栏与空状态
+    collection-sidebar.tsx
+    folder-rail.tsx
+    folder-picker.tsx
+    folder-dialog.tsx
+    command-search.tsx
+    tag-manager-dialog.tsx
+    sidebar-tags-dialog.tsx
+    use-collection.ts     # 文件夹导航、选择与批量操作 Hook
+    use-paged-bookmarks.ts # 列表分页 Hook
+
 src/features/sites
   actions.ts              # 收藏与文件夹的 Server Actions
   preview.ts              # 元信息抓取与 SSRF 防护
   components/
     collection-view.tsx   # 网站收藏页容器与筛选状态
-    collection-shell.tsx  # 侧栏、移动端菜单与顶栏
-    collection-parts.tsx  # 页头、文件夹卡片、选择栏与空状态
-    use-collection.ts     # 文件夹导航、选择与批量操作 Hook
-    collection-sidebar.tsx
-    folder-rail.tsx
     bookmark-card.tsx
     bookmark-dialog.tsx
+    bookmark-import-dialog.tsx
+    import-filter.tsx
     bookmarklet-dialog.tsx # 一键保存书签代码
     quick-save.tsx        # /save 容器，复用新增收藏弹窗
 
