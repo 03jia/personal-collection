@@ -405,7 +405,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 `deleteFolder` 先读取该账号全部文件夹，在内存中构建子树，再一次性删除这些 id。由于 `bookmarks.folder_id` 是 `ON DELETE SET NULL`，树内收藏不会被删除，而是变为未分类。
 
-删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与移动端抽屉的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，覆盖数据库唯一索引无法约束的根级文件夹。
+删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与移动端抽屉的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，用于提前返回可读提示，并发窗口由数据库唯一索引兜住（根级为 `folders_user_root_name_unique`，生产库已于 2026-11-27 执行迁移 `0008`）。
 
 `/sites` 与 `/skills` 各自提供 `loading.tsx` 骨架屏；分类导航使用 `useLinkStatus` 显示 pending 指示，切换时先给出即时反馈，再等待服务端数据。
 
