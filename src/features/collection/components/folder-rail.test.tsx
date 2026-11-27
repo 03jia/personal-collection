@@ -99,4 +99,59 @@ describe("FolderRail", () => {
 
     expect(getCollectionCache("cache-key")).toBeUndefined();
   });
+
+  it("adds a created folder before selecting it", async () => {
+    mocks.createFolderAction.mockResolvedValue({ ok: true, id: "folder-2" });
+    const order: string[] = [];
+    const onFolderCreated = vi.fn(() => order.push("created"));
+    const onSelect = vi.fn(() => order.push("select"));
+    const user = userEvent.setup();
+
+    render(
+      <FolderRail
+        kind="site"
+        folders={[]}
+        selected={null}
+        onSelect={onSelect}
+        onFolderCreated={onFolderCreated}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建文件夹" }));
+    await user.type(screen.getByRole("textbox", { name: "文件夹名称" }), "设计");
+    await user.keyboard("{Enter}");
+
+    expect(onFolderCreated).toHaveBeenCalledWith({
+      id: "folder-2",
+      name: "设计",
+      parentId: null,
+    });
+    expect(onSelect).toHaveBeenCalledWith("folder-2");
+    expect(order).toEqual(["created", "select"]);
+  });
+
+  it("removes a deleted folder before refreshing", async () => {
+    mocks.deleteFolderAction.mockResolvedValue({ ok: true });
+    const order: string[] = [];
+    const onFolderDeleted = vi.fn(() => order.push("deleted"));
+    const onSelect = vi.fn(() => order.push("select"));
+    mocks.refresh.mockImplementation(() => order.push("refresh"));
+    const user = userEvent.setup();
+
+    render(
+      <FolderRail
+        kind="site"
+        folders={[{ id: "folder-1", name: "设计", parentId: null, count: 0 }]}
+        selected="folder-1"
+        onSelect={onSelect}
+        onFolderDeleted={onFolderDeleted}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "删除文件夹" }));
+    await user.click(screen.getByRole("button", { name: "删除" }));
+
+    expect(onFolderDeleted).toHaveBeenCalledWith("folder-1");
+    expect(order).toEqual(["deleted", "select", "refresh"]);
+  });
 });

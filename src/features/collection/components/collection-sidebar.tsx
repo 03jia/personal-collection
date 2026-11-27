@@ -40,6 +40,8 @@ export type SidebarProps = {
   onBookmarklet?: () => void;
   onManageTags?: () => void;
   onFolder: (id: string | null) => void;
+  onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
+  onFolderDeleted?: (id: string) => void;
   onTag: (name: string | null) => void;
   actionLabel?: string;
   onNavigate?: () => void;
@@ -208,6 +210,8 @@ export function CollectionSidebar(props: SidebarProps) {
               kind={kind}
               folders={folders}
               selected={folder}
+              onFolderCreated={props.onFolderCreated}
+              onFolderDeleted={props.onFolderDeleted}
               onSelect={(id) => {
                 selectFolder(id);
               }}

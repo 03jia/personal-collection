@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -12,19 +12,41 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/components/use-hotkey", () => ({ useHotkey: vi.fn() }));
 
+type MockSidebar = {
+  folders: Folder[];
+  folder: string | null;
+  onFolder: (id: string | null) => void;
+  onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
+  onFolderDeleted?: (id: string) => void;
+};
+
+const shellState = vi.hoisted(() => ({
+  sidebar: null as MockSidebar | null,
+}));
+
 vi.mock("@/features/collection/components/collection-shell", () => ({
   CollectionShell: ({
+    sidebar,
     children,
     overlay,
   }: {
+    sidebar: MockSidebar;
     children: ReactNode;
     overlay?: ReactNode;
-  }) => (
-    <div>
-      {children}
-      {overlay}
-    </div>
-  ),
+  }) => {
+    shellState.sidebar = sidebar;
+    return (
+      <div>
+        <aside data-testid="sidebar">
+          {sidebar.folders.map((item) => (
+            <span key={item.id} data-testid={`sidebar-folder-${item.id}`} />
+          ))}
+        </aside>
+        <main data-testid="main">{children}</main>
+        {overlay}
+      </div>
+    );
+  },
 }));
 
 vi.mock("@/features/collection/components/use-paged-bookmarks", () => ({
@@ -129,6 +151,7 @@ const baseProps = {
 describe("CollectionView folder view mode", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    shellState.sidebar = null;
   });
 
   it("switches non-root child folders from cards to rows in list view", async () => {
@@ -162,5 +185,66 @@ describe("CollectionView folder view mode", () => {
       "true",
     );
     expect(document.querySelectorAll(".folder-tile")).toHaveLength(11);
+  });
+
+  it("shows a created folder in the sidebar and main tree before refresh", async () => {
+    render(
+      <CollectionView
+        {...baseProps}
+        initialUrlState={
+          { folder: null, tag: null, q: "", sort: "recent" } satisfies CollectionUrlState
+        }
+      />,
+    );
+
+    await act(async () => {
+      shellState.sidebar?.onFolderCreated?.({
+        id: "fresh",
+        name: "新文件夹",
+        parentId: null,
+      });
+    });
+
+    expect(screen.getByTestId("sidebar-folder-fresh")).toBeInTheDocument();
+    expect(within(screen.getByTestId("main")).getByText("新文件夹")).toBeInTheDocument();
+
+    await act(async () => {
+      shellState.sidebar?.onFolder("fresh");
+    });
+
+    expect(shellState.sidebar?.folder).toBe("fresh");
+  });
+
+  it("removes a deleted folder and its subtree before server props arrive", async () => {
+    const treeFolders: Folder[] = [
+      { id: "parent", name: "项目", parentId: null, position: 0, count: 2 },
+      { id: "child", name: "子项目", parentId: "parent", position: 0, count: 1 },
+      { id: "other", name: "其他", parentId: null, position: 1, count: 0 },
+    ];
+    const props = {
+      ...baseProps,
+      folders: treeFolders,
+      initialUrlState: {
+        folder: null,
+        tag: null,
+        q: "",
+        sort: "recent",
+      } satisfies CollectionUrlState,
+    };
+    const { rerender } = render(<CollectionView {...props} />);
+
+    await act(async () => {
+      shellState.sidebar?.onFolderDeleted?.("parent");
+    });
+
+    expect(screen.queryByTestId("sidebar-folder-parent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-folder-child")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("main")).queryByText("项目")).not.toBeInTheDocument();
+
+    rerender(<CollectionView {...props} folders={[treeFolders[2]]} />);
+
+    expect(screen.queryByTestId("sidebar-folder-parent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-folder-child")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("main")).queryByText("项目")).not.toBeInTheDocument();
   });
 });

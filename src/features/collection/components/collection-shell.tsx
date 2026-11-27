@@ -27,6 +27,8 @@ type SidebarConfig = {
   onBookmarklet?: () => void;
   onManageTags?: () => void;
   onFolder: (id: string | null) => void;
+  onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
+  onFolderDeleted?: (id: string) => void;
   onTag: (name: string | null) => void;
 };
 
