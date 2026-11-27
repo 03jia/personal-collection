@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import type { Folder } from "@/server/db/bookmarks";
+import { UNFILED } from "./folders";
+import {
+  parseCollectionUrlState,
+  serializeCollectionUrlState,
+  toCollectionQuery,
+} from "./url-state";
+
+const folders: Folder[] = [
+  { id: "root", name: "项目", parentId: null, position: 0, count: 2 },
+  { id: "child", name: "设计", parentId: "root", position: 0, count: 1 },
+  { id: "other", name: "资料", parentId: null, position: 1, count: 0 },
+];
+
+describe("parseCollectionUrlState", () => {
+  it("returns kind-specific defaults for empty params", () => {
+    expect(parseCollectionUrlState({}, "site")).toEqual({
+      folder: null,
+      tag: null,
+      q: "",
+      sort: "recent",
+    });
+    expect(parseCollectionUrlState({}, "skill")).toEqual({
+      folder: null,
+      tag: null,
+      q: "",
+      sort: "updated",
+    });
+  });
+
+  it("maps the unfiled URL value to UNFILED", () => {
+    expect(parseCollectionUrlState({ folder: "unfiled" }, "site").folder).toBe(UNFILED);
+  });
+
+  it("accepts only sorts valid for the kind", () => {
+    expect(parseCollectionUrlState({ sort: "installs" }, "site").sort).toBe("recent");
+    expect(parseCollectionUrlState({ sort: "installs" }, "skill").sort).toBe("installs");
+  });
+
+  it("trims tags, drops overlong tags and truncates overlong keywords", () => {
+    expect(parseCollectionUrlState({ tag: " 设计 " }, "site").tag).toBe("设计");
+    expect(parseCollectionUrlState({ tag: "x".repeat(21) }, "site").tag).toBeNull();
+    expect(parseCollectionUrlState({ q: "x".repeat(130) }, "site").q).toHaveLength(120);
+  });
+
+  it("takes the first value from array params", () => {
+    const parsed = parseCollectionUrlState(
+      { folder: ["root", "other"], tag: ["设计", "资料"], sort: ["oldest", "title"] },
+      "site",
+    );
+    expect(parsed).toMatchObject({ folder: "root", tag: "设计", sort: "oldest" });
+  });
+});
+
+describe("serializeCollectionUrlState", () => {
+  it("omits all default values", () => {
+    expect(
+      serializeCollectionUrlState(
+        { folder: null, tag: null, q: "", sort: "recent" },
+        "site",
+      ),
+    ).toBe("");
+    expect(
+      serializeCollectionUrlState(
+        { folder: null, tag: null, q: "", sort: "updated", partialOnly: false },
+        "skill",
+      ),
+    ).toBe("");
+  });
+
+  it("uses a fixed parameter order and encodes values", () => {
+    expect(
+      serializeCollectionUrlState(
+        { folder: "root", tag: "设计", q: "a b", sort: "oldest" },
+        "site",
+      ),
+    ).toBe("?folder=root&tag=%E8%AE%BE%E8%AE%A1&q=a+b&sort=oldest");
+
+    expect(
+      serializeCollectionUrlState(
+        {
+          folder: UNFILED,
+          tag: null,
+          q: "",
+          sort: "updated",
+          tab: "discover",
+          partialOnly: true,
+        },
+        "skill",
+      ),
+    ).toBe("?tab=discover&folder=unfiled&partial=1");
+  });
+
+  it("round-trips legal input", () => {
+    const serialized = serializeCollectionUrlState(
+      { folder: "root", tag: "设计", q: "a b", sort: "title" },
+      "site",
+    );
+    expect(
+      serializeCollectionUrlState(parseCollectionUrlState(new URLSearchParams(serialized), "site"), "site"),
+    ).toBe(serialized);
+  });
+});
+
+describe("toCollectionQuery", () => {
+  it("matches the previous site query shape and key order", () => {
+    expect(
+      JSON.stringify(
+        toCollectionQuery({ folder: null, tag: null, q: "", sort: "recent" }, folders, "site"),
+      ),
+    ).toBe(
+      JSON.stringify({
+        kind: "site",
+        folderIds: null,
+        unfiled: false,
+        tag: null,
+        q: "",
+        sort: "recent",
+      }),
+    );
+  });
+
+  it("uses the direct folder id without search or tag filters", () => {
+    expect(
+      toCollectionQuery({ folder: "root", tag: null, q: "", sort: "recent" }, folders, "site")
+        .folderIds,
+    ).toEqual(["root"]);
+  });
+
+  it("expands the subtree when searching or filtering by tag", () => {
+    expect(
+      toCollectionQuery({ folder: "root", tag: null, q: "设计", sort: "recent" }, folders, "site")
+        .folderIds,
+    ).toEqual(["root", "child"]);
+    expect(
+      toCollectionQuery({ folder: "root", tag: "设计", q: "", sort: "recent" }, folders, "site")
+        .folderIds,
+    ).toEqual(["root", "child"]);
+  });
+
+  it("marks the unfiled view", () => {
+    const query = toCollectionQuery(
+      { folder: UNFILED, tag: null, q: "", sort: "recent" },
+      folders,
+      "site",
+    );
+    expect(query.folderIds).toBeNull();
+    expect(query.unfiled).toBe(true);
+  });
+
+  it("includes partialOnly only for skills", () => {
+    expect(
+      JSON.stringify(
+        toCollectionQuery(
+          { folder: null, tag: null, q: "", sort: "updated", partialOnly: true },
+          folders,
+          "skill",
+        ),
+      ),
+    ).toBe(
+      JSON.stringify({
+        kind: "skill",
+        folderIds: null,
+        unfiled: false,
+        tag: null,
+        q: "",
+        sort: "updated",
+        partialOnly: true,
+      }),
+    );
+    expect(
+      "partialOnly" in
+        toCollectionQuery({ folder: null, tag: null, q: "", sort: "recent" }, folders, "site"),
+    ).toBe(false);
+  });
+});

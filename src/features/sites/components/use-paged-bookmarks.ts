@@ -1,20 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
+import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
 import { notifyFailure } from "@/lib/action-feedback";
 import { listBookmarkIdsAction, listBookmarksAction } from "@/features/collection/actions";
-import type { Bookmark, SortKey } from "@/server/db/bookmarks";
+import type { CollectionQuery } from "@/features/collection/url-state";
+import type { Bookmark } from "@/server/db/bookmarks";
 
-export type CollectionQuery = {
-  kind: CollectionKind;
-  folderIds: string[] | null;
-  unfiled: boolean;
-  tag: string | null;
-  q: string;
-  sort: SortKey;
-  partialOnly?: boolean;
-};
+export type { CollectionQuery };
 
 export function usePagedBookmarks({
   initialItems,

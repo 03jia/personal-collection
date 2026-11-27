@@ -1,0 +1,118 @@
+import type { CollectionKind } from "@/lib/kinds";
+import type { Folder, SortKey } from "@/server/db/bookmarks";
+import { UNFILED, collectSubtreeIds } from "./folders";
+
+export type CollectionQuery = {
+  kind: CollectionKind;
+  folderIds: string[] | null;
+  unfiled: boolean;
+  tag: string | null;
+  q: string;
+  sort: SortKey;
+  partialOnly?: boolean;
+};
+
+export type CollectionUrlState = {
+  folder: string | null;
+  tag: string | null;
+  q: string;
+  sort: SortKey;
+  tab?: "library" | "discover";
+  partialOnly?: boolean;
+};
+
+type ParamsInput =
+  | { get(name: string): string | null }
+  | Record<string, string | string[] | undefined>;
+
+const SITE_SORTS: SortKey[] = ["recent", "oldest", "title"];
+const SKILL_SORTS: SortKey[] = ["updated", "recent", "installs", "title"];
+const TABS = ["library", "discover"] as const;
+
+function defaultSort(kind: CollectionKind): SortKey {
+  return kind === "site" ? "recent" : "updated";
+}
+
+function read(params: ParamsInput, key: string): string | undefined {
+  if (typeof (params as { get?: unknown }).get === "function") {
+    return (params as { get(name: string): string | null }).get(key) ?? undefined;
+  }
+  const value = (params as Record<string, string | string[] | undefined>)[key];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export function parseCollectionUrlState(
+  params: ParamsInput,
+  kind: CollectionKind,
+): CollectionUrlState {
+  const rawFolder = read(params, "folder")?.trim();
+  const folder = rawFolder ? (rawFolder === "unfiled" ? UNFILED : rawFolder) : null;
+
+  const rawTag = read(params, "tag")?.trim() ?? "";
+  const tag = rawTag && rawTag.length <= 20 ? rawTag : null;
+
+  const q = (read(params, "q") ?? "").trim().slice(0, 120);
+
+  const sorts = kind === "site" ? SITE_SORTS : SKILL_SORTS;
+  const rawSort = read(params, "sort") as SortKey | undefined;
+  const sort = rawSort && sorts.includes(rawSort) ? rawSort : defaultSort(kind);
+
+  const state: CollectionUrlState = { folder, tag, q, sort };
+
+  if (kind === "skill") {
+    const tab = read(params, "tab");
+    if (tab && (TABS as readonly string[]).includes(tab)) {
+      state.tab = tab as "library" | "discover";
+    }
+    if (read(params, "partial") === "1") state.partialOnly = true;
+  }
+
+  return state;
+}
+
+export function serializeCollectionUrlState(
+  state: CollectionUrlState,
+  kind: CollectionKind,
+): string {
+  const params = new URLSearchParams();
+
+  if (kind === "skill" && state.tab) params.set("tab", state.tab);
+  if (state.folder) {
+    params.set("folder", state.folder === UNFILED ? "unfiled" : state.folder);
+  }
+  if (state.tag) params.set("tag", state.tag);
+  if (state.q) params.set("q", state.q);
+  if (state.sort !== defaultSort(kind)) params.set("sort", state.sort);
+  if (kind === "skill" && state.partialOnly) params.set("partial", "1");
+
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export function toCollectionQuery(
+  state: CollectionUrlState,
+  folders: Folder[],
+  kind: CollectionKind,
+): CollectionQuery {
+  const q = state.q.trim();
+  let folderIds: string[] | null = null;
+  if (state.folder && state.folder !== UNFILED) {
+    folderIds =
+      q || state.tag
+        ? [...collectSubtreeIds(folders, state.folder)]
+        : [state.folder];
+  }
+
+  const base: CollectionQuery = {
+    kind,
+    folderIds,
+    unfiled: state.folder === UNFILED,
+    tag: state.tag,
+    q,
+    sort: state.sort,
+  };
+
+  return kind === "skill"
+    ? { ...base, partialOnly: state.partialOnly ?? false }
+    : base;
+}

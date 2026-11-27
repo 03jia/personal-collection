@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { notifyFailure } from "@/lib/action-feedback";
@@ -9,9 +9,7 @@ import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, moveBookmarksAction } from "../actions";
 
-export function useFolderNavigation(folders: Folder[]) {
-  const [folder, setFolder] = useState<string | null>(null);
-
+export function useFolderNavigation(folders: Folder[], folder: string | null) {
   const folderIds = useMemo(
     () => (folder && folder !== UNFILED ? collectSubtreeIds(folders, folder) : null),
     [folder, folders],
@@ -25,11 +23,7 @@ export function useFolderNavigation(folders: Folder[]) {
     [folder, folders],
   );
 
-  useEffect(() => {
-    if (folder && folder !== UNFILED && !folders.some((item) => item.id === folder)) setFolder(null);
-  }, [folder, folders]);
-
-  return { folder, setFolder, folderIds, path, childFolders };
+  return { folder, folderIds, path, childFolders };
 }
 
 export function useBookmarkSelection({

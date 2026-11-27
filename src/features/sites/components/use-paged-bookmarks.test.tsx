@@ -98,6 +98,51 @@ describe("usePagedBookmarks", () => {
     );
   });
 
+  it("ignores a stale first-page response that resolves after a newer query", async () => {
+    type PageResult = { ok: true; items: Bookmark[]; total: number; page: number; pageSize: number };
+    let resolveOld!: (value: PageResult) => void;
+    let resolveNew!: (value: PageResult) => void;
+    listBookmarksAction
+      .mockImplementationOnce(
+        () => new Promise<PageResult>((resolve) => { resolveOld = resolve; }),
+      )
+      .mockImplementationOnce(
+        () => new Promise<PageResult>((resolve) => { resolveNew = resolve; }),
+      );
+
+    const { result, rerender } = renderHook(
+      ({ query }) =>
+        usePagedBookmarks({
+          initialItems: [bookmark("initial")],
+          initialTotal: 419,
+          initialKey: JSON.stringify(initialQuery),
+          query,
+        }),
+      { initialProps: { query: initialQuery } },
+    );
+
+    rerender({ query: { ...initialQuery, tag: "old" } });
+    rerender({ query: { ...initialQuery, unfiled: true } });
+
+    await act(async () => {
+      resolveNew({ ok: true, items: [], total: 0, page: 1, pageSize: 15 });
+    });
+    await waitFor(() => expect(result.current.total).toBe(0));
+
+    await act(async () => {
+      resolveOld({
+        ok: true,
+        items: [bookmark("all")],
+        total: 419,
+        page: 1,
+        pageSize: 15,
+      });
+    });
+
+    expect(result.current.total).toBe(0);
+    expect(result.current.items).toEqual([]);
+  });
+
   it("appends the next page on load more", async () => {
     listBookmarksAction
       .mockResolvedValueOnce({
