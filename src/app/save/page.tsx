@@ -1,6 +1,7 @@
 import { requirePageUser } from "@/features/auth/actions";
 import { QuickSave } from "@/features/sites/components/quick-save";
-import { listFolders, listTags } from "@/server/db/bookmarks";
+import { listFolders } from "@/server/db/folders";
+import { listTags } from "@/server/db/tags";
 
 export const metadata = { title: "保存收藏" };
 export const dynamic = "force-dynamic";

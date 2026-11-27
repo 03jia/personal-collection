@@ -151,7 +151,11 @@ src/server/mail
 src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
-  bookmarks.ts            # 收藏与文件夹数据访问
+  bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks、getStats
+  bookmark-import.ts      # 书签批量导入（含文件夹路径解析与冲突重试）
+  folders.ts              # 文件夹 CRUD、子树查询、重名检查
+  tags.ts                 # 标签列表、重命名、删除
+  stats.ts                # 本周新增等收藏统计
   users.ts                # 账号读取、创建与验证/密码更新
   auth-tokens.ts          # 验证与重置 token 的签发与消费
   ai-accounts.ts          # DeepSeek 账户、当前账户与模型读写
