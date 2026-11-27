@@ -64,7 +64,7 @@ src/features/export/        导出数据的序列化
 src/server/ai/              DeepSeek 调用、Prompt 构建、API Key 加解密
 src/server/auth/            scrypt 密码哈希、Session、一次性 token、限流
 src/server/mail/            发信入口：生产用 Resend HTTP API，开发环境打印日志
-src/server/db/              Drizzle schema、连接池、数据访问
+src/server/db/              Drizzle schema、连接池与数据访问：bookmarks.ts（收藏）、bookmark-import.ts（批量导入）、folders.ts（文件夹）、tags.ts（标签）、stats.ts（统计）
 src/lib/                    分类定义、URL 归一化、私有地址判断、格式化与通用工具
 src/components/             跨功能共享的基础组件（Modal、Confirm、Topbar、密码框、骨架屏）与图标
 scripts/                    迁移与用户维护脚本

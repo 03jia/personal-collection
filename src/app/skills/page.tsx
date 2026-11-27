@@ -14,9 +14,9 @@ import {
   getStats,
   listBookmarks,
   listExternalIds,
-  listFolders,
-  listTags,
 } from "@/server/db/bookmarks";
+import { listFolders } from "@/server/db/folders";
+import { listTags } from "@/server/db/tags";
 import { getPublicSettings } from "@/server/db/user-settings";
 
 export const dynamic = "force-dynamic";

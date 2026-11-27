@@ -6,17 +6,19 @@ import { requireUser } from "@/server/auth/session";
 import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
 import {
   createBookmark,
-  createFolder,
   deleteBookmarks,
-  deleteFolder,
   findBookmarkByUrl,
   findExistingUrls,
-  folderBelongsTo,
   importBookmarks,
   moveBookmarks,
-  renameFolder,
   updateBookmark,
 } from "@/server/db/bookmarks";
+import {
+  createFolder,
+  deleteFolder,
+  folderBelongsTo,
+  renameFolder,
+} from "@/server/db/folders";
 import { isHttpUrl, normalizeUrl } from "@/lib/validation";
 import type { CollectionKind } from "@/lib/kinds";
 import { guard, isFolderNameTaken, type Failure } from "@/features/collection/action-guard";
