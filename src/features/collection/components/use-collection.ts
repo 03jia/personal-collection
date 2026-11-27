@@ -7,7 +7,7 @@ import { notifyFailure } from "@/lib/action-feedback";
 import { UNFILED, collectSubtreeIds, folderPathOf } from "@/features/collection/folders";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
-import { deleteBookmarksAction, moveBookmarksAction } from "../actions";
+import { deleteBookmarksAction, moveBookmarksAction } from "@/features/sites/actions";
 
 export function useFolderNavigation(folders: Folder[], folder: string | null) {
   const folderIds = useMemo(

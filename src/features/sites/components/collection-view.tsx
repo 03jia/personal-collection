@@ -27,18 +27,18 @@ import { BookmarkCard, BookmarkRow } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { BookmarkletDialog } from "./bookmarklet-dialog";
-import { CommandSearch } from "./command-search";
-import { TagManagerDialog } from "./tag-manager-dialog";
+import { CommandSearch } from "@/features/collection/components/command-search";
+import { TagManagerDialog } from "@/features/collection/components/tag-manager-dialog";
 import {
   CollectionLoadError,
   CollectionMasthead,
   EmptyState,
   FolderBand,
   SelectionBar,
-} from "./collection-parts";
-import { CollectionShell } from "./collection-shell";
-import { useBookmarkSelection, useFolderNavigation } from "./use-collection";
-import { usePagedBookmarks } from "./use-paged-bookmarks";
+} from "@/features/collection/components/collection-parts";
+import { CollectionShell } from "@/features/collection/components/collection-shell";
+import { useBookmarkSelection, useFolderNavigation } from "@/features/collection/components/use-collection";
+import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
 
 type Props = {
   kind: CollectionKind;

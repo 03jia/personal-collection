@@ -32,15 +32,15 @@ import {
   EmptyState,
   FolderBand,
   SelectionBar,
-} from "@/features/sites/components/collection-parts";
-import { CollectionShell } from "@/features/sites/components/collection-shell";
-import { CommandSearch } from "@/features/sites/components/command-search";
-import { TagManagerDialog } from "@/features/sites/components/tag-manager-dialog";
+} from "@/features/collection/components/collection-parts";
+import { CollectionShell } from "@/features/collection/components/collection-shell";
+import { CommandSearch } from "@/features/collection/components/command-search";
+import { TagManagerDialog } from "@/features/collection/components/tag-manager-dialog";
 import {
   useBookmarkSelection,
   useFolderNavigation,
-} from "@/features/sites/components/use-collection";
-import { usePagedBookmarks } from "@/features/sites/components/use-paged-bookmarks";
+} from "@/features/collection/components/use-collection";
+import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
 import {
   getSkillSaveStateAction,
   loadSkillDetailAction,

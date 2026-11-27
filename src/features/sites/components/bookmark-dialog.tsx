@@ -18,7 +18,7 @@ import {
   previewSiteAction,
   updateBookmarkAction,
 } from "../actions";
-import { FolderPicker } from "./folder-picker";
+import { FolderPicker } from "@/features/collection/components/folder-picker";
 
 const FIELD = "field";
 const TEXTAREA = "field h-auto resize-none py-3 leading-relaxed";
