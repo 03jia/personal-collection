@@ -76,7 +76,7 @@ export function FolderRail({
 
       return (
         <div key={folder.id}>
-          <div className={cn(ROW, active ? "bg-subtle" : "hover:bg-subtle/55")}>
+          <div className={cn(ROW, active ? "is-active" : "hover:bg-subtle/55")}>
             <button
               type="button"
               aria-label={open ? "收起" : "展开"}
@@ -101,6 +101,7 @@ export function FolderRail({
             <button
               type="button"
               onClick={() => onSelect(folder.id)}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-[12.5px]",
                 active ? "font-medium text-ink" : "text-muted hover:text-ink",

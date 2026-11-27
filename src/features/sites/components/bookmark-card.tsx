@@ -266,3 +266,153 @@ export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) 
     </div>
   );
 }
+
+export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & Actions) {
+  const domain = siteDomain(item.url);
+  const href = safeHttpUrl(item.url) ?? undefined;
+
+  return (
+    <article className="folder-tile group" data-compact-bookmark>
+      {actions.selecting ? (
+        <button
+          type="button"
+          aria-label={actions.selected ? "取消选择" : "选择"}
+          onClick={() => actions.onToggleSelect(item.id)}
+          className={cn(
+            "folder-plate border transition-colors",
+            actions.selected
+              ? "border-ink bg-ink text-bg"
+              : "border-ink/25 bg-surface text-transparent",
+          )}
+        >
+          <CheckIcon size={14} />
+        </button>
+      ) : (
+        <span className="folder-plate">
+          <Favicon item={item} />
+        </span>
+      )}
+
+      <span className="min-w-0">
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="folder-name transition-colors"
+        >
+          {item.title}
+        </a>
+        <span className="folder-meta mt-1">
+          <span className="folder-count truncate">{domain}</span>
+        </span>
+      </span>
+
+      {actions.selecting ? (
+        <span aria-hidden />
+      ) : (
+        <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="打开原站"
+            className={ICON_BUTTON}
+          >
+            <ArrowUpRightIcon size={13} />
+          </a>
+          <button
+            type="button"
+            aria-label="编辑"
+            onClick={actions.onEdit}
+            className={ICON_BUTTON}
+          >
+            <PenIcon size={13} />
+          </button>
+          <button
+            type="button"
+            aria-label="删除"
+            onClick={actions.onDelete}
+            className={ICON_BUTTON}
+          >
+            <TrashIcon size={13} />
+          </button>
+        </span>
+      )}
+    </article>
+  );
+}
+
+export function BookmarkCompactRow({ item, ...actions }: { item: Bookmark } & Actions) {
+  const domain = siteDomain(item.url);
+  const href = safeHttpUrl(item.url) ?? undefined;
+
+  return (
+    <div
+      className="folder-tree-row group/row border-b border-border/70 pr-3 last:border-b-0"
+      data-compact-bookmark-row
+    >
+      {actions.selecting ? (
+        <button
+          type="button"
+          aria-label={actions.selected ? "取消选择" : "选择"}
+          onClick={() => actions.onToggleSelect(item.id)}
+          className={cn(
+            "ml-3 grid size-5 shrink-0 place-items-center rounded-[6px] border transition-colors",
+            actions.selected
+              ? "border-ink bg-ink text-bg"
+              : "border-ink/25 text-transparent",
+          )}
+        >
+          <CheckIcon size={12} />
+        </button>
+      ) : (
+        <span className="ml-3 shrink-0">
+          <Favicon item={item} />
+        </span>
+      )}
+
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="min-w-0 flex-1 truncate py-2.5 text-[12.5px] font-medium"
+      >
+        {item.title}
+      </a>
+
+      <span className="hidden shrink-0 font-mono text-[10.5px] text-muted/70 sm:block">
+        {domain}
+      </span>
+
+      {!actions.selecting && (
+        <div className="row-actions">
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="打开原站"
+            className={ICON_BUTTON}
+          >
+            <ArrowUpRightIcon size={12} />
+          </a>
+          <button
+            type="button"
+            aria-label="编辑"
+            onClick={actions.onEdit}
+            className={ICON_BUTTON}
+          >
+            <PenIcon size={12} />
+          </button>
+          <button
+            type="button"
+            aria-label="删除"
+            onClick={actions.onDelete}
+            className={ICON_BUTTON}
+          >
+            <TrashIcon size={12} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

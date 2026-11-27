@@ -28,7 +28,6 @@ type Props = {
   selected: Set<string>;
   toggleSelect: (id: string) => void;
   refreshingId: string | null;
-  showFolders: boolean;
   folderNameOf: (item: Bookmark) => string;
   detailFromItem: (item: Bookmark) => SkillDetailData | null;
   handleOpenItem: (item: Bookmark) => void;
@@ -54,7 +53,6 @@ export function SkillsLibraryList({
   selected,
   toggleSelect,
   refreshingId,
-  showFolders,
   folderNameOf,
   detailFromItem,
   handleOpenItem,
@@ -77,7 +75,7 @@ export function SkillsLibraryList({
           code={errorCode}
           onRetry={() => void retry()}
         />
-      ) : items.length === 0 && !showFolders ? (
+      ) : items.length === 0 ? (
         <EmptyState
           className="mt-8"
           icon={<SparklesIcon size={22} />}

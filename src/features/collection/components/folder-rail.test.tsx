@@ -99,4 +99,24 @@ describe("FolderRail", () => {
 
     expect(getCollectionCache("cache-key")).toBeUndefined();
   });
+
+  it("shows folder counts and marks the current folder", () => {
+    render(
+      <FolderRail
+        kind="site"
+        folders={[
+          { id: "folder-1", name: "设计", parentId: null, count: 15 },
+          { id: "folder-2", name: "灵感", parentId: null, count: 3 },
+        ]}
+        selected="folder-1"
+        onSelect={vi.fn()}
+      />,
+    );
+
+    const current = screen.getByRole("button", { name: "设计" });
+    expect(current).toHaveAttribute("aria-current", "page");
+    expect(current.closest(".folder-tree-row")).toHaveClass("is-active");
+    expect(screen.getByText("15")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "灵感" })).not.toHaveAttribute("aria-current");
+  });
 });

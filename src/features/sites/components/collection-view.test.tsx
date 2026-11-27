@@ -3,8 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { CollectionUrlState } from "@/features/collection/url-state";
-import type { Folder } from "@/server/db/bookmarks";
+import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { CollectionView } from "./collection-view";
+
+const paged = vi.hoisted(() => ({
+  items: [] as Bookmark[],
+  total: 0,
+}));
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
@@ -29,8 +34,8 @@ vi.mock("@/features/collection/components/collection-shell", () => ({
 
 vi.mock("@/features/collection/components/use-paged-bookmarks", () => ({
   usePagedBookmarks: () => ({
-    items: [],
-    total: 0,
+    items: paged.items,
+    total: paged.total,
     loading: false,
     loadingMore: false,
     loadMoreError: null,
@@ -126,9 +131,31 @@ const baseProps = {
   stats: { total: 0, thisWeek: 0 },
 };
 
+function bookmark(id: string, title: string): Bookmark {
+  return {
+    id,
+    kind: "site",
+    externalId: null,
+    folderId: "ai-tools",
+    url: `https://example.com/${id}`,
+    title,
+    summary: null,
+    note: null,
+    tags: [],
+    siteName: null,
+    faviconUrl: null,
+    coverUrl: null,
+    meta: {},
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
 describe("CollectionView folder view mode", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    paged.items = [];
+    paged.total = 0;
   });
 
   it("switches non-root child folders from cards to rows in list view", async () => {
@@ -162,5 +189,66 @@ describe("CollectionView folder view mode", () => {
       "true",
     );
     expect(document.querySelectorAll(".folder-tile")).toHaveLength(11);
+  });
+
+  it("uses compact cards for direct bookmarks in a mixed grid level", () => {
+    paged.items = [bookmark("bookmark-1", "条目一"), bookmark("bookmark-2", "条目二")];
+    paged.total = 2;
+
+    render(<CollectionView {...baseProps} />);
+
+    expect(document.querySelectorAll(".bookmark-card")).toHaveLength(0);
+    expect(document.querySelectorAll("[data-compact-bookmark]")).toHaveLength(2);
+    expect(screen.getByText("收藏")).toBeInTheDocument();
+    expect(screen.getByText("条目一")).toBeInTheDocument();
+  });
+
+  it("uses compact rows for direct bookmarks in a mixed list level", async () => {
+    paged.items = [bookmark("bookmark-1", "条目一"), bookmark("bookmark-2", "条目二")];
+    paged.total = 2;
+    const user = userEvent.setup();
+
+    render(<CollectionView {...baseProps} />);
+    await user.click(screen.getByRole("button", { name: "列表视图" }));
+
+    expect(document.querySelectorAll("[data-compact-bookmark-row]")).toHaveLength(2);
+    expect(document.querySelectorAll(".list-row")).toHaveLength(0);
+    expect(screen.getByText("收藏")).toBeInTheDocument();
+  });
+
+  it("does not show an empty state when a mixed level has no direct bookmarks", () => {
+    render(<CollectionView {...baseProps} />);
+
+    expect(screen.getByText("子文件夹 1")).toBeInTheDocument();
+    expect(screen.queryByText("没有匹配的收藏")).not.toBeInTheDocument();
+  });
+
+  it("keeps the regular card style in a leaf folder", () => {
+    paged.items = [bookmark("bookmark-1", "叶子条目")];
+    paged.total = 1;
+
+    render(
+      <CollectionView
+        {...baseProps}
+        folders={[{ id: "leaf", name: "叶子", parentId: null, position: 0, count: 1 }]}
+        initialUrlState={{ folder: "leaf", tag: null, q: "", sort: "recent" }}
+      />,
+    );
+
+    expect(document.querySelectorAll(".bookmark-card")).toHaveLength(1);
+    expect(document.querySelector("[data-compact-bookmark]")).not.toBeInTheDocument();
+  });
+
+  it("keeps the empty state for a truly empty leaf folder", () => {
+    render(
+      <CollectionView
+        {...baseProps}
+        folders={[{ id: "leaf", name: "叶子", parentId: null, position: 0, count: 0 }]}
+        initialUrlState={{ folder: "leaf", tag: null, q: "", sort: "recent" }}
+      />,
+    );
+
+    expect(screen.getByText("没有匹配的收藏")).toBeInTheDocument();
+    expect(screen.queryByText("子文件夹")).not.toBeInTheDocument();
   });
 });
