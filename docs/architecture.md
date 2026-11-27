@@ -567,6 +567,8 @@ new Pool({
 | Preview | 其他分支或 PR | 同上，需单独配置并重新部署后生效 |
 | Local | `npm run dev` | `.env.local` |
 
+函数区域固定为东京 `hnd1`，由仓库根目录的 `vercel.json` 的 `regions` 字段控制；与 Supabase 东京同区域，目的是减少每次请求 2–3 次数据库往返的跨太平洋延迟。Vercel Hobby 计划只支持单区域，当前即单区域；控制台的 Function Region 设置会被 `vercel.json` 覆盖。
+
 `next.config.ts` 为所有路由下发基础安全响应头：CSP（默认 `'self'`，允许 `https:`/`http:` 图片与内联样式，开发模式额外放行 HMR）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`、`Permissions-Policy`；生产环境追加 HSTS。`/api/export` 额外返回私有缓存与沙箱 CSP。
 
 迁移不随部署自动执行。新增迁移后，在本地执行：
