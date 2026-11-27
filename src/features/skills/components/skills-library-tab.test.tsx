@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bookmark } from "@/server/db/bookmarks";
+import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { SkillsLibraryTab } from "./skills-library-tab";
 import {
   clearCollectionCache,
@@ -49,7 +49,7 @@ const item: Bookmark = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
-function renderTab() {
+function renderTab(overrides: Partial<Parameters<typeof SkillsLibraryTab>[0]> = {}) {
   return render(
     <SkillsLibraryTab
       query=""
@@ -94,9 +94,18 @@ function renderTab() {
       update={vi.fn()}
       openDiscover={vi.fn()}
       onOpenDetail={vi.fn()}
+      {...overrides}
     />,
   );
 }
+
+const rootFolder: Folder = {
+  id: "folder-1",
+  name: "根文件夹",
+  parentId: null,
+  position: 0,
+  count: 1,
+};
 
 describe("SkillsLibraryTab cache invalidation", () => {
   beforeEach(() => {
@@ -132,5 +141,30 @@ describe("SkillsLibraryTab cache invalidation", () => {
     );
     expect(mocks.reload).toHaveBeenCalledTimes(1);
     expect(getCollectionCache("cache-key")).toBeUndefined();
+  });
+});
+
+describe("SkillsLibraryTab root folder tree", () => {
+  beforeEach(() => {
+    clearCollectionCache();
+    vi.clearAllMocks();
+  });
+
+  it("shows the root folder tree when there is no q or tag", () => {
+    renderTab({ folders: [rootFolder] });
+
+    expect(screen.getByRole("button", { name: "展开 根文件夹" })).toBeInTheDocument();
+  });
+
+  it("hides the root folder tree when a keyword is applied", () => {
+    renderTab({ folders: [rootFolder], appliedQuery: "tdd" });
+
+    expect(screen.queryByRole("button", { name: "展开 根文件夹" })).not.toBeInTheDocument();
+  });
+
+  it("hides the root folder tree when a tag is applied", () => {
+    renderTab({ folders: [rootFolder], tag: "testing" });
+
+    expect(screen.queryByRole("button", { name: "展开 根文件夹" })).not.toBeInTheDocument();
   });
 });

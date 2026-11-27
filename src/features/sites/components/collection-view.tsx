@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  ChevronIcon,
-  FolderIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
@@ -28,6 +26,7 @@ import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { BookmarkletDialog } from "./bookmarklet-dialog";
 import { CommandSearch } from "@/features/collection/components/command-search";
+import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
 import { TagManagerDialog } from "@/features/collection/components/tag-manager-dialog";
 import {
   CollectionLoadError,
@@ -85,7 +84,6 @@ export function CollectionView(props: Props) {
   const [importOpen, setImportOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const searchRef = useRef<HTMLInputElement>(null);
 
   useHotkey("/", () => {
@@ -180,15 +178,6 @@ export function CollectionView(props: Props) {
   const showFolders =
     !appliedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
   const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
-  const foldersByParent = useMemo(() => {
-    const map = new Map<string | null, Folder[]>();
-    for (const item of folders) {
-      const list = map.get(item.parentId) ?? [];
-      list.push(item);
-      map.set(item.parentId, list);
-    }
-    return map;
-  }, [folders]);
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
   const heading = folder === UNFILED
     ? "未分类"
@@ -199,15 +188,6 @@ export function CollectionView(props: Props) {
     ? folders.length + (unfiledCount > 0 ? 1 : 0)
     : total;
   const headingUnit = rootMode ? "个文件夹" : "条";
-
-  function toggleExpanded(id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
 
   async function selectAllResults() {
     const result = await loadAllIds();
@@ -221,46 +201,6 @@ export function CollectionView(props: Props) {
     setQuery("");
     setSelected(new Set());
     setSelecting(false);
-  }
-
-  function renderTreeRows(parentId: string | null, depth: number): React.ReactNode {
-    return (foldersByParent.get(parentId) ?? []).map((item) => {
-      const kids = foldersByParent.get(item.id) ?? [];
-      const open = expanded.has(item.id);
-      const canExpand = kids.length > 0;
-
-      return (
-        <div key={item.id}>
-          <div className="flex h-10 items-center gap-1 border-b border-border/70 pr-3 transition-colors hover:bg-subtle/35">
-            <button
-              type="button"
-              aria-label={open ? `收起 ${item.name}` : `展开 ${item.name}`}
-              disabled={!canExpand}
-              onClick={() => toggleExpanded(item.id)}
-              style={{ marginLeft: 8 + depth * 18 }}
-              className={cn(
-                "grid size-5 shrink-0 place-items-center rounded-[4px] text-muted transition-transform",
-                !canExpand && "invisible",
-                open && "rotate-90",
-              )}
-            >
-              <ChevronIcon size={10} />
-            </button>
-            <button
-              type="button"
-              onClick={() => update({ folder: item.id }, "push")}
-              className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
-            >
-              <FolderIcon size={14} className="shrink-0 text-muted" />
-              <span className="truncate text-[12.5px] font-medium">{item.name}</span>
-            </button>
-            <span className="shrink-0 font-mono text-[10.5px] text-muted/70">{item.count} 条</span>
-          </div>
-
-          {open && renderTreeRows(item.id, depth + 1)}
-        </div>
-      );
-    });
   }
 
   function renderPager() {
@@ -519,7 +459,17 @@ export function CollectionView(props: Props) {
           </>
         ) : (
           <div className="list-panel enter enter-2 mt-9">
-            {renderTreeRows(null, 0)}
+            <CollectionFolderTree
+              kind={kind}
+              folders={folders}
+              parentId={null}
+              state={state}
+              onOpen={(id) => update({ folder: id }, "push")}
+              onEditBookmark={(item) => setDialog({ mode: "edit", item })}
+              onDeleteBookmark={(item) =>
+                setConfirmDelete({ ids: [item.id], title: item.title })
+              }
+            />
             <div className="folder-tree-row border-t border-border pr-3">
               <span className="ml-2 size-5 shrink-0" aria-hidden />
               <button
@@ -553,7 +503,17 @@ export function CollectionView(props: Props) {
 
           {showFolders && foldersHere.length > 0 && view === "list" && (
             <div className="list-panel enter enter-2 mt-8">
-              {renderTreeRows(folder, 0)}
+              <CollectionFolderTree
+                kind={kind}
+                folders={folders}
+                parentId={folder}
+                state={state}
+                onOpen={(id) => update({ folder: id }, "push")}
+                onEditBookmark={(item) => setDialog({ mode: "edit", item })}
+                onDeleteBookmark={(item) =>
+                  setConfirmDelete({ ids: [item.id], title: item.title })
+                }
+              />
             </div>
           )}
 

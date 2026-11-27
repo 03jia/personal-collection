@@ -143,6 +143,9 @@ describe("CollectionView folder view mode", () => {
     expect(window.localStorage.getItem("pc.view.site")).toBe("list");
     expect(document.querySelector(".folder-tile")).not.toBeInTheDocument();
     expect(screen.getByText("子文件夹 1")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "打开 子文件夹 1" }),
+    ).toBeInTheDocument();
   });
 
   it("keeps child folder cards in grid view", async () => {
