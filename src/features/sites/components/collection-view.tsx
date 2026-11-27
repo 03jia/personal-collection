@@ -543,12 +543,18 @@ export function CollectionView(props: Props) {
         )
       ) : (
         <>
-          {showFolders && foldersHere.length > 0 && (
+          {showFolders && foldersHere.length > 0 && view === "grid" && (
             <FolderBand
               title="子文件夹"
               folders={foldersHere}
               onSelect={(id) => update({ folder: id }, "push")}
             />
+          )}
+
+          {showFolders && foldersHere.length > 0 && view === "list" && (
+            <div className="list-panel enter enter-2 mt-8">
+              {renderTreeRows(folder, 0)}
+            </div>
           )}
 
           {items.length === 0 ? (
