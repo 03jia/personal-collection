@@ -23,7 +23,7 @@
 
 - Next.js `15.5.29` App Router、React `19.1.0`、TypeScript strict。
 - Tailwind CSS v4；样式 token 以 `src/app/styles/tokens.css` 和 `docs/design.md` 为准。
-- Drizzle ORM `0.44.7` + `pg`；数据库为 Supabase Postgres。
+- Drizzle ORM `0.45.4` + `pg`；数据库为 Supabase Postgres。
 - 输入校验使用 zod；抓取使用原生 `fetch` + cheerio。
 - 页面、Server Actions 与数据库访问均运行在 Node runtime，不使用 Edge runtime。
 - 不使用 Supabase Auth、Supabase JS 客户端或 RLS 作为隔离手段；隔离由应用层 `userId` 条件保证。
