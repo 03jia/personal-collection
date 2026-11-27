@@ -131,9 +131,10 @@ CI 不能代替本地检查：提交前仍要在本地跑与改动相匹配的�
 ## 部署到 Vercel
 
 1. GitHub 仓库已连接 Vercel 项目，推送到 `master` 会触发 Production 构建。
-2. 在 Vercel 的 Project Settings → Environment Variables 中配置 `DATABASE_URL`、`SIGNUP_INVITE_CODE` 与 `AI_KEY_SECRET`；Preview 环境也建议单独配置。
-3. 数据库迁移不会随部署自动执行。新增迁移后，在本地对同一个数据库执行 `npm run db:migrate -- <迁移文件>`。
-4. 部署完成后检查 `/login` 是否可访问，并用一个测试账号验证注册、登录、收藏和退出。
+2. 函数区域由仓库根目录的 `vercel.json` 固定为东京 `hnd1`；控制台里的 Function Region 设置会被它覆盖，不需要手动修改。
+3. 在 Vercel 的 Project Settings → Environment Variables 中配置 `DATABASE_URL`、`SIGNUP_INVITE_CODE` 与 `AI_KEY_SECRET`；Preview 环境也建议单独配置。
+4. 数据库迁移不会随部署自动执行。新增迁移后，在本地对同一个数据库执行 `npm run db:migrate -- <迁移文件>`。
+5. 部署完成后检查 `/login` 是否可访问，并用一个测试账号验证注册、登录、收藏和退出。
 
 ## 项目结构
 
