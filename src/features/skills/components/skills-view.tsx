@@ -93,7 +93,7 @@ export function SkillsView(props: Props) {
       ? null
       : rawFolder;
 
-  const { path, childFolders } = useFolderNavigation(visibleFolders, folder);
+  const { path } = useFolderNavigation(visibleFolders, folder);
 
   useEffect(() => {
     setQuery(state.q);
@@ -329,7 +329,6 @@ export function SkillsView(props: Props) {
           sort={sort}
           onlyPartial={onlyPartial}
           folders={visibleFolders}
-          childFolders={childFolders}
           tags={tags}
           stats={stats}
           partialCount={partialCount}

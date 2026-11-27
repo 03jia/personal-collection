@@ -61,7 +61,6 @@ function renderTab(overrides: Partial<Parameters<typeof SkillsLibraryTab>[0]> = 
       sort="updated"
       onlyPartial={false}
       folders={[]}
-      childFolders={[]}
       tags={[]}
       stats={{ total: 1, thisWeek: 0 }}
       partialCount={0}
@@ -144,27 +143,35 @@ describe("SkillsLibraryTab cache invalidation", () => {
   });
 });
 
-describe("SkillsLibraryTab root folder tree", () => {
+describe("SkillsLibraryTab folder navigation", () => {
   beforeEach(() => {
     clearCollectionCache();
     vi.clearAllMocks();
   });
 
-  it("shows the root folder tree when there is no q or tag", () => {
+  it("does not render a folder tree at the root level", () => {
     renderTab({ folders: [rootFolder] });
 
-    expect(screen.getByRole("button", { name: "展开 根文件夹" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "展开 根文件夹" })).not.toBeInTheDocument();
+    expect(document.querySelector(".folder-tile")).not.toBeInTheDocument();
   });
 
-  it("hides the root folder tree when a keyword is applied", () => {
-    renderTab({ folders: [rootFolder], appliedQuery: "tdd" });
+  it("does not render child folder rows inside a folder", () => {
+    renderTab({
+      folders: [
+        rootFolder,
+        {
+          id: "child-folder",
+          name: "子文件夹",
+          parentId: "folder-1",
+          position: 0,
+          count: 2,
+        },
+      ],
+      folder: "folder-1",
+    });
 
-    expect(screen.queryByRole("button", { name: "展开 根文件夹" })).not.toBeInTheDocument();
-  });
-
-  it("hides the root folder tree when a tag is applied", () => {
-    renderTab({ folders: [rootFolder], tag: "testing" });
-
-    expect(screen.queryByRole("button", { name: "展开 根文件夹" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "展开 子文件夹" })).not.toBeInTheDocument();
+    expect(document.querySelector(".folder-tile")).not.toBeInTheDocument();
   });
 });

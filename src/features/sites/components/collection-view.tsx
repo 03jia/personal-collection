@@ -21,7 +21,12 @@ import {
 import { useCollectionUrlState } from "@/features/collection/use-url-state";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
-import { BookmarkCard, BookmarkRow } from "./bookmark-card";
+import {
+  BookmarkCard,
+  BookmarkCompactCard,
+  BookmarkCompactRow,
+  BookmarkRow,
+} from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { BookmarkletDialog } from "./bookmarklet-dialog";
@@ -185,6 +190,7 @@ export function CollectionView(props: Props) {
   const showFolders =
     !appliedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
   const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
+  const mixedLevel = !rootMode && showFolders && foldersHere.length > 0;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
   const heading = folder === UNFILED
     ? "未分类"
@@ -531,8 +537,14 @@ export function CollectionView(props: Props) {
             />
           )}
 
-          {showFolders && foldersHere.length > 0 && view === "list" && (
+          {mixedLevel && view === "list" && (
             <div className="list-panel enter enter-2 mt-8">
+              <div className="border-b border-border px-3">
+                <div className="folder-band-head">
+                  <h2 className="section-label">子文件夹</h2>
+                  <span className="folder-band-count">{foldersHere.length}</span>
+                </div>
+              </div>
               <CollectionFolderTree
                 kind={kind}
                 folders={visibleFolders}
@@ -544,45 +556,90 @@ export function CollectionView(props: Props) {
                   setConfirmDelete({ ids: [item.id], title: item.title })
                 }
               />
+              {items.length > 0 && (
+                <>
+                  <div className="border-b border-border px-3">
+                    <div className="folder-band-head">
+                      <h2 className="section-label">收藏</h2>
+                      <span className="folder-band-count">{total}</span>
+                    </div>
+                  </div>
+                  {items.map((item) => (
+                    <BookmarkCompactRow
+                      key={item.id}
+                      item={item}
+                      selecting={selecting}
+                      selected={selected.has(item.id)}
+                      onToggleSelect={toggleSelect}
+                      onEdit={() => setDialog({ mode: "edit", item })}
+                      onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                    />
+                  ))}
+                </>
+              )}
             </div>
           )}
 
           {items.length === 0 ? (
-            <EmptyState
-              icon={<InboxIcon size={22} />}
-              title={
-                query || tag || folder ? "没有匹配的收藏" : "还没有收藏"
-              }
-              description={
-                query || tag || folder
-                  ? "换个关键词，或清除文件夹与标签筛选。"
-                  : "粘贴一个网址，自动读取标题、摘要与封面。"
-              }
-              actions={
-                <button
-                  type="button"
-                  onClick={goToRoot}
-                  className="text-[12.5px] text-muted underline decoration-border underline-offset-4 hover:text-ink"
-                >
-                  清除筛选
-                </button>
-              }
-            />
+            mixedLevel ? null : (
+              <EmptyState
+                icon={<InboxIcon size={22} />}
+                title={
+                  query || tag || folder ? "没有匹配的收藏" : "还没有收藏"
+                }
+                description={
+                  query || tag || folder
+                    ? "换个关键词，或清除文件夹与标签筛选。"
+                    : "粘贴一个网址，自动读取标题、摘要与封面。"
+                }
+                actions={
+                  <button
+                    type="button"
+                    onClick={goToRoot}
+                    className="text-[12.5px] text-muted underline decoration-border underline-offset-4 hover:text-ink"
+                  >
+                    清除筛选
+                  </button>
+                }
+              />
+            )
           ) : view === "grid" ? (
-            <div className="card-grid stagger mt-8">
-              {items.map((item) => (
-                <BookmarkCard
-                  key={item.id}
-                  item={item}
-                  selecting={selecting}
-                  selected={selected.has(item.id)}
-                  onToggleSelect={toggleSelect}
-                  onEdit={() => setDialog({ mode: "edit", item })}
-                  onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
-                />
-              ))}
-            </div>
-          ) : (
+            mixedLevel ? (
+              <div className="folder-band">
+                <div className="folder-band-head">
+                  <h2 className="section-label">收藏</h2>
+                  <span className="folder-band-count">{total}</span>
+                </div>
+                <div className="folder-grid stagger">
+                  {items.map((item) => (
+                    <BookmarkCompactCard
+                      key={item.id}
+                      item={item}
+                      selecting={selecting}
+                      selected={selected.has(item.id)}
+                      onToggleSelect={toggleSelect}
+                      onEdit={() => setDialog({ mode: "edit", item })}
+                      onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="card-grid stagger mt-8">
+                {items.map((item) => (
+                  <BookmarkCard
+                    key={item.id}
+                    item={item}
+                    selecting={selecting}
+                    selected={selected.has(item.id)}
+                    onToggleSelect={toggleSelect}
+                    onEdit={() => setDialog({ mode: "edit", item })}
+                    onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                  />
+                ))}
+              </div>
+            )
+          ) : mixedLevel ? null : (
             <div className="list-panel enter enter-2 mt-8">
               {items.map((item) => (
                 <BookmarkRow

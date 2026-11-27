@@ -68,7 +68,7 @@ vi.mock("@/features/collection/components/use-paged-bookmarks", () => ({
 }));
 
 vi.mock("@/features/collection/components/use-collection", () => ({
-  useFolderNavigation: () => ({ path: [], childFolders: [] }),
+  useFolderNavigation: () => ({ path: [] }),
   useBookmarkSelection: () => ({
     selecting: false,
     setSelecting: vi.fn(),

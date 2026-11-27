@@ -10,7 +10,7 @@ import {
   type CollectionUrlState,
 } from "@/features/collection/url-state";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
-import { BookmarkRow } from "@/features/sites/components/bookmark-card";
+import { BookmarkCompactRow } from "@/features/sites/components/bookmark-card";
 import {
   getCollectionCache,
   isCollectionCacheEpochCurrent,
@@ -303,7 +303,7 @@ export function CollectionFolderTree({
                   <p className="px-4 py-5 text-[12px] text-muted">暂无收藏</p>
                 ) : (
                   preview.items.map((entry) => (
-                    <BookmarkRow
+                    <BookmarkCompactRow
                       key={entry.id}
                       item={entry}
                       selecting={false}
