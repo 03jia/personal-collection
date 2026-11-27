@@ -34,6 +34,11 @@ export type SkillDetailData = {
   partial: boolean;
 };
 
+export type SkillDrawerState = {
+  detail: SkillDetailData;
+  existing: { id: string; folderId: string | null; tags: string[]; note: string | null } | null;
+};
+
 type Props = {
   detail: SkillDetailData;
   folders: Folder[];
