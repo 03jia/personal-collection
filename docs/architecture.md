@@ -116,7 +116,12 @@ src/features/settings
   actions.ts              # 个人资料、AI Key、Prompt、测试连接与生成备注 Actions
   types.ts                # 客户端可见的设置快照类型
   components/
-    settings-dialog.tsx   # 个人资料 / AI 设置 / 数据模态框
+    settings-dialog.tsx   # 设置弹窗容器、Tab 切换与账户删除确认
+    settings-profile-tab.tsx  # 个人资料与外观
+    settings-ai-tab.tsx   # DeepSeek 账户与 Prompt
+    settings-security-tab.tsx # 修改密码
+    settings-data-tab.tsx # 导出数据
+    settings-fields.ts    # 表单共享类名
     user-avatar.tsx       # 头像链接与失败回退
 
 src/server/ai
