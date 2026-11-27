@@ -105,8 +105,10 @@ src/features/skills
   actions.ts              # Skills 搜索、详情、保存、刷新 Actions
   skills.ts               # skills.sh 搜索、详情解析、SKILL.md 抓取与缓存
   components/
-    skills-view.tsx       # 页面容器、两个 Tab、筛选与批量操作
-    skill-discovery.tsx   # skills.sh 搜索与结果列表
+    skills-view.tsx       # 页面容器、两个 Tab、抽屉开关与 shell 组装
+    skills-library-tab.tsx # 我的 Skills：筛选、批量刷新与选择
+    skills-library-list.tsx # 列表、空状态与分页
+    skill-discovery.tsx   # skills.sh 搜索、结果列表与详情桥接
     skill-drawer.tsx      # 详情抽屉、保存表单与 AI 生成备注
 
 src/features/export

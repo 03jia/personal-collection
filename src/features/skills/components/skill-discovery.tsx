@@ -1,10 +1,16 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { SearchIcon, SparklesIcon } from "@/components/icons";
 import { formatCount } from "@/lib/format";
-import { searchSkillsAction } from "../actions";
+import { notifyFailure } from "@/lib/action-feedback";
+import {
+  getSkillSaveStateAction,
+  loadSkillDetailAction,
+  searchSkillsAction,
+} from "../actions";
 import type { SkillSearchResult } from "../skills";
+import type { SkillDetailData, SkillDrawerState } from "./skill-drawer";
 
 const HISTORY_KEY = "collection.skill-search-history";
 const HISTORY_LIMIT = 6;
@@ -31,18 +37,19 @@ function writeHistory(keywords: string[]): void {
 }
 
 type Props = {
-  savedIds: Set<string>;
-  loadingKey: string | null;
-  onOpen: (result: SkillSearchResult) => void;
+  savedExternalIds: string[];
+  onOpenDetail: (drawer: SkillDrawerState) => void;
 };
 
-export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
+export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SkillSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searchedKeyword, setSearchedKeyword] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const savedIds = useMemo(() => new Set(savedExternalIds), [savedExternalIds]);
 
   useEffect(() => {
     setHistory(readHistory());
@@ -77,6 +84,40 @@ export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void runSearch(query);
+  }
+
+  async function handleOpenSearch(result: SkillSearchResult) {
+    const key = `${result.source}/${result.skillId}`;
+    setLoadingKey(key);
+    const [response, state] = await Promise.all([
+      loadSkillDetailAction(result.source, result.skillId),
+      getSkillSaveStateAction(result.source, result.skillId),
+    ]);
+    setLoadingKey(null);
+    const existing = state.ok ? state.existing : null;
+
+    if (!response.ok) {
+      notifyFailure(response);
+      if (response.code === "UNAUTHENTICATED") return;
+      const detail: SkillDetailData = {
+        source: result.source,
+        skillId: result.skillId,
+        name: result.name,
+        summary: null,
+        installCommand: null,
+        installs: result.installs,
+        stars: null,
+        firstSeen: null,
+        repository: null,
+        skillMd: null,
+        detailUrl: `https://www.skills.sh/${key}`,
+        partial: true,
+      };
+      onOpenDetail({ detail, existing });
+      return;
+    }
+
+    onOpenDetail({ detail: response.detail, existing });
   }
 
   return (
@@ -214,7 +255,7 @@ export function SkillDiscovery({ savedIds, loadingKey, onOpen }: Props) {
                 <button
                   type="button"
                   disabled={loadingKey === key}
-                  onClick={() => onOpen(result)}
+                  onClick={() => void handleOpenSearch(result)}
                   className="btn btn-secondary btn-sm shrink-0 disabled:opacity-50"
                 >
                   {loadingKey === key ? "读取中…" : "查看详情"}
