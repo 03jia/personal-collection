@@ -114,7 +114,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 发信只经由 `src/server/mail/mailer.ts` 的 `sendMail`，生产实现是 Resend HTTP API；`mailEnabled()` 在缺少 `RESEND_API_KEY` / `MAIL_FROM` 的生产环境返回 `false` 时，注册与找回密码直接返回“邮件服务未配置”，不得绕过该检查发信。上游状态与响应体只写服务端日志，不返回客户端。
 - 修改密码需要当前密码（设置 → 安全）；重置密码成功后必须删除该账号所有 Session。改密码不重新发邮件验证。
 - 同一用户、同一分类下 URL 唯一；Skills 另以 `(userId, kind, externalId)` 去重。URL 创建后不可修改。
-- 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹由 `createFolder` / `renameFolder` 的应用层检查保证同名不重复。数据库唯一索引仍不覆盖 `parent_id IS NULL`，不要把应用层检查说成数据库约束。
+- 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹在迁移 `0008` 执行后由部分唯一索引保证同分类不重名。`createFolder` / `renameFolder` 的应用层检查用于提前提示，不能替代数据库索引。
 - 删除文件夹会删除整棵子树，树内收藏 `folder_id` 置空，不删除收藏。
 - 修改 schema 后运行 `npm run db:generate` 生成迁移；迁移需人工审阅，不自动对生产库执行。
 - `user_settings` 以 `user_id` 为主键，所有读写只针对当前用户；`ai_accounts` 每个账户一行，按 `user_id` 隔离。公开快照不包含 `key_encrypted`。`AI_KEY_SECRET` 缺失或更换后旧密文不可解密，需要用户重新添加账户。

@@ -19,7 +19,7 @@ import {
 } from "@/server/db/bookmarks";
 import { isHttpUrl, normalizeUrl } from "@/lib/validation";
 import type { CollectionKind } from "@/lib/kinds";
-import { guard, type Failure } from "@/features/collection/action-guard";
+import { guard, isFolderNameTaken, type Failure } from "@/features/collection/action-guard";
 import { listLocalBookmarkSources, readLocalBookmarks } from "./local-bookmarks";
 import { fetchSitePreview, PreviewError } from "./preview";
 
@@ -283,7 +283,14 @@ export async function importBookmarksAction(
     }
     if (entries.length === 0) return { ok: false as const, message: "没有有效的链接" };
 
-    const result = await importBookmarks({ userId: user.id, kind: "site", entries });
+    let result;
+    try {
+      result = await importBookmarks({ userId: user.id, kind: "site", entries });
+    } catch (error) {
+      if (!isFolderNameTaken(error)) throw error;
+      // 并发导入时另一个事务可能先建好根级同名文件夹；整个事务已回滚，重跑会复用已有文件夹。
+      result = await importBookmarks({ userId: user.id, kind: "site", entries });
+    }
     if (result.created > 0 || result.foldersCreated > 0) revalidateCollection();
     return { ok: true as const, ...result };
   });

@@ -74,6 +74,9 @@ export const folders = pgTable(
       table.parentId,
       table.name,
     ),
+    uniqueIndex("folders_user_root_name_unique")
+      .on(table.userId, table.kind, table.name)
+      .where(sql`${table.parentId} is null`),
   ],
 );
 

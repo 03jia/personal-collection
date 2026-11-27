@@ -90,13 +90,16 @@ create index sessions_user_idx on sessions (user_id);
 create index folders_user_kind_parent_idx on folders (user_id, kind, parent_id);
 create unique index folders_user_kind_parent_name_unique
   on folders (user_id, kind, parent_id, name);
+create unique index folders_user_root_name_unique
+  on folders (user_id, kind, name)
+  where parent_id is null;
 ```
 
 行为与已知限制：
 
 - 非根级文件夹由 `folders_user_kind_parent_name_unique` 保证同一用户、同一分类、同一父级下不重名。
-- **根级文件夹同名不会被该索引阻止。** 在 Postgres 的唯一索引中，`NULL` 彼此不相等，因此 `(user_id, kind, NULL, name)` 可以重复。`createFolder` 与 `renameFolder` 在写入前按 `(user_id, kind, parent_id, name)` 做应用层检查，命中时返回“已存在同名文件夹”。
-- 应用层检查存在并发窗口：两个请求同时通过检查时仍可能写入同名根级文件夹。要彻底消除，需要按 §6 增加根级部分唯一索引并先清理重复数据。
+- 根级文件夹在迁移 `0008` 执行后由 `folders_user_root_name_unique` 保证同一用户、同一分类下不重名；该索引只覆盖 `parent_id is null` 的部分。
+- `createFolder` 与 `renameFolder` 仍先做应用层检查，用于提前返回“已存在同名文件夹”；迁移 `0008` 的索引负责兜住并发窗口。生产库需手动执行该迁移。
 - 删除父文件夹会级联删除整棵子文件夹树。
 - 不同分类可以有同名文件夹；网站收藏的文件夹不会出现在 Skills 页面。
 - `position` 只用于同级排序；当前没有拖拽排序接口。
@@ -363,7 +366,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 
 迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
 
-当前有七个迁移，必须按顺序执行：
+当前有八个迁移，必须按顺序执行：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -375,8 +378,9 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0005_sudden_storm.sql` | 删除 `user_settings.ai_key_encrypted` 与 `ai_key_hint`，Key 改由 `ai_accounts` 保存 |
 | `drizzle/0006_overconfident_ronan.sql` | 删除 `bookmarks.archived`，索引改为 `bookmarks_user_kind_created_idx` |
 | `drizzle/0007_same_masked_marvel.sql` | 创建 `auth_tokens` 表与索引，为 `users` 增加 `email_verified_at`，并把存量账号标记为已验证 |
+| `drizzle/0008_fixed_kate_bishop.sql` | 新增根级文件夹部分唯一索引 `folders_user_root_name_unique` |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。生产库需手动执行 `0008`。执行前先确认目标数据库，再按文件名顺序运行。
 
 `0007` 里的 `UPDATE "users" SET "email_verified_at" = now()` 是刻意的：存量账号都是邮箱主人自己注册的，不补这一句会让所有人在上线后都无法登录。之后再注册的账号必须完成邮件验证。
 
@@ -394,9 +398,9 @@ npm run user:delete -- user@example.com
 
 删除账号不可恢复。执行前应确认目标邮箱，并对生产数据库做好备份。
 
-### 加固根级同名文件夹（可选）
+### 根级同名文件夹唯一索引（迁移 0008）
 
-当前应用层已阻止常规的根级重名。若要在数据库层彻底消除并发窗口，可新增迁移：
+迁移 `drizzle/0008_fixed_kate_bishop.sql` 新增根级部分唯一索引：
 
 ```sql
 create unique index folders_user_root_name_unique
@@ -404,7 +408,7 @@ create unique index folders_user_root_name_unique
   where parent_id is null;
 ```
 
-执行前必须先清理已有的重复数据，否则索引创建会失败。清理时应把重复文件夹中的收藏合并到保留项，再删除多余文件夹，不能直接删除收藏。
+执行前必须先确认没有重复的根级文件夹（检查查询见 `docs/plans/plan-2026-11-27-1028.md`），否则索引创建会失败并回滚。若存在重复，需要人工清理：把重复文件夹中的收藏与子文件夹合并到保留项后再删除多余文件夹，不能直接删除收藏。生产库需由用户手动执行 `0008`。
 
 ## 7. 安全与备份
 
