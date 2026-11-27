@@ -79,6 +79,8 @@ src/features/collection
   components/
     collection-shell.tsx  # 侧栏、移动端菜单与顶栏
     collection-parts.tsx  # 页头、文件夹卡片、选择栏与空状态
+    collection-folder-tree.tsx # 可展开文件夹树、预览与加载更多
+    collection-cache.ts   # 客户端列表内存缓存、LRU 与请求去重
     collection-sidebar.tsx
     folder-rail.tsx
     folder-picker.tsx
@@ -537,7 +539,11 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL；挂载后应用，接受首帧的一次切换。
 - 主题偏好存 `localStorage` 的 `pc.theme`（`light` / `dark`，缺失即跟随系统）；根布局 `<head>` 的内联脚本在首屏绘制前读取并设置 `<html data-theme>`，避免闪烁；`ThemedToaster` 监听 `data-theme` 同步 sonner 的明暗主题。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
-- 写操作通过 Server Action 完成，成功后调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态。
+- 客户端列表缓存在 `collection-cache.ts`：模块级 `Map` 只存在于当前标签页，键为 `JSON.stringify(CollectionQuery)`（`kind`、`folderIds`、`unfiled`、`tag`、`q`、`sort`、`partialOnly`），值为 `items` / `total` / `pages`；最多 50 条，访问时移到 `Map` 末尾，超出淘汰最旧条目；同一键同一页的请求用 `inFlight` 去重，`clearCollectionCache()` 同时递增 epoch，让旧请求结果失效。
+- `usePagedBookmarks` 在挂载时把 SSR 的 `initialItems` 写入缓存；筛选变化时命中缓存就直接显示 `items` / `total` / `pages`，不显示骨架屏，并在后台按已缓存的 `pages` 静默重校验；未命中时清空列表并重新取第 1 页。`loadFirstPage`、`loadMore`、`reload` 成功后写回缓存，`loadMore` 追加去重后把 `pages` 加 1；后台重校验失败保留旧数据并调用 `notifyFailure()`。
+- Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后按 2 × `COLLECTION_PAGE_SIZE`（30 条）预取直属收藏，写入与“打开”后列表相同的缓存键，底部提供“加载更多”和“进入文件夹”。根层级与有子文件夹的非根层级都使用该组件；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，导航只在侧栏。
+- `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树再刷新，`router.refresh()` 只用于服务端最终对账。
+- 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
 - 路由级异常由 `src/app/error.tsx`、`src/app/not-found.tsx` 与 `src/app/global-error.tsx` 承载；`error.tsx` 只显示可读文案与可选 `digest`，不把异常 message 暴露给用户。
 - 列表首次加载失败由 `usePagedBookmarks` 的 `error` / `errorCode` 原位呈现，`retry()` 与筛选变化共用同一个加载函数；`loadMore` 失败保留现有条目并单独标记 `loadMoreError`。
 - 客户端处理 Action 失败统一调用 `src/lib/action-feedback.ts` 的 `notifyFailure()`：`UNAUTHENTICATED` 使用固定 id 的持续提示与登录回跳，其他错误显示原可读文案。登录地址由同文件的 `loginHref()` 统一生成，保留当前路径与查询参数。
