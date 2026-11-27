@@ -91,6 +91,10 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+html {
+  background: var(--bg);
+}
+
 ::selection {
   background: var(--ink);
   color: var(--bg);
@@ -331,6 +335,12 @@ body {
   .topbar[data-scrolled="true"] {
     background: color-mix(in srgb, var(--bg) 95%, transparent);
     box-shadow: 0 18px 36px -34px color-mix(in srgb, var(--ink) 70%, transparent);
+  }
+
+  @media (max-width: 767px) {
+    .topbar {
+      background: var(--bg);
+    }
   }
 
   .topbar-inner {
@@ -1475,6 +1485,18 @@ body {
   .folder-tree-row.is-active {
     background: color-mix(in srgb, var(--accent) 13%, transparent);
     box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  @media (pointer: coarse) {
+    .collection-tree-row {
+      min-height: 44px;
+    }
+
+    .collection-tree-toggle,
+    .collection-tree-open {
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
 
   .row-actions {
