@@ -57,6 +57,13 @@
       "when": 1794538021531,
       "tag": "0007_same_masked_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795746523665,
+      "tag": "0008_fixed_kate_bishop",
+      "breakpoints": true
     }
   ]
 }

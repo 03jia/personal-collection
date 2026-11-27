@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "folders_user_root_name_unique" ON "folders" USING btree ("user_id","kind","name") WHERE "folders"."parent_id" is null;

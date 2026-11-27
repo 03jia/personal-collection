@@ -12,6 +12,7 @@ export function isFolderNameTaken(error: unknown): boolean {
   return (
     error instanceof Error &&
     (error.message.includes("folders_user_kind_parent_name_unique") ||
+      error.message.includes("folders_user_root_name_unique") ||
       error.message === "FOLDER_NAME_TAKEN")
   );
 }

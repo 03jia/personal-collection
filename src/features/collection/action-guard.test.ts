@@ -101,6 +101,7 @@ describe("guard", () => {
 describe("isFolderNameTaken", () => {
   it("recognizes the folder index name and the sentinel message", () => {
     expect(isFolderNameTaken(new Error("folders_user_kind_parent_name_unique"))).toBe(true);
+    expect(isFolderNameTaken(new Error("folders_user_root_name_unique"))).toBe(true);
     expect(isFolderNameTaken(new Error("FOLDER_NAME_TAKEN"))).toBe(true);
     expect(isFolderNameTaken(new Error("something else"))).toBe(false);
     expect(isFolderNameTaken("FOLDER_NAME_TAKEN")).toBe(false);
