@@ -40,7 +40,8 @@ vi.mock("./preview", () => ({
   PreviewError: class PreviewError extends Error {},
 }));
 
-import { importBookmarksAction } from "./actions";
+import { z } from "zod";
+import { checkExistingUrlsAction, importBookmarksAction } from "./actions";
 
 describe("importBookmarksAction", () => {
   beforeEach(() => {
@@ -60,5 +61,18 @@ describe("importBookmarksAction", () => {
 
     expect(result).toEqual({ ok: true, created: 1, skipped: 0, foldersCreated: 1 });
     expect(importBookmarksMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects an oversized url array without accumulating one issue per element", async () => {
+    const oversized = new Array(450_000).fill(12345) as unknown as string[];
+
+    const result = await checkExistingUrlsAction(oversized);
+
+    expect(result).toEqual({ ok: false, message: "链接列表不正确" });
+
+    const schema = z.array(z.string()).max(5000);
+    const parsed = schema.safeParse(oversized);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.length).toBeLessThanOrEqual(5);
   });
 });
