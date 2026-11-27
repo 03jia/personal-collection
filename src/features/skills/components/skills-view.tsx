@@ -5,7 +5,7 @@ import { InboxIcon, SparklesIcon } from "@/components/icons";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
-import { UNFILED } from "@/features/collection/folders";
+import { UNFILED, collectSubtreeIds } from "@/features/collection/folders";
 import {
   toCollectionQuery,
   type CollectionUrlState,
@@ -74,6 +74,11 @@ export function SkillsView(props: Props) {
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
+  const [visibleFolders, setVisibleFolders] = useState(folders);
+
+  useEffect(() => {
+    setVisibleFolders(folders);
+  }, [folders]);
 
   const tab: TabKey = state.tab ?? "library";
   const appliedQuery = state.q;
@@ -82,11 +87,13 @@ export function SkillsView(props: Props) {
   const onlyPartial = state.partialOnly ?? false;
   const rawFolder = state.folder;
   const folder =
-    rawFolder && rawFolder !== UNFILED && !folders.some((item) => item.id === rawFolder)
+    rawFolder &&
+    rawFolder !== UNFILED &&
+    !visibleFolders.some((item) => item.id === rawFolder)
       ? null
       : rawFolder;
 
-  const { path } = useFolderNavigation(folders, folder);
+  const { path } = useFolderNavigation(visibleFolders, folder);
 
   useEffect(() => {
     setQuery(state.q);
@@ -103,8 +110,8 @@ export function SkillsView(props: Props) {
     [state, folder],
   );
   const pagedQuery = useMemo(
-    () => toCollectionQuery(pageState, folders, "skill"),
-    [pageState, folders],
+    () => toCollectionQuery(pageState, visibleFolders, "skill"),
+    [pageState, visibleFolders],
   );
 
   const {
@@ -143,7 +150,7 @@ export function SkillsView(props: Props) {
     handleMove,
   } = useBookmarkSelection({
     kind: "skill",
-    folders,
+    folders: visibleFolders,
     clearSelectingOnDelete: true,
     onChanged: reload,
   });
@@ -170,13 +177,34 @@ export function SkillsView(props: Props) {
     update({ tab: "discover" }, "push");
   }
 
+  function addVisibleFolder(folder: {
+    id: string;
+    name: string;
+    parentId: string | null;
+  }) {
+    setVisibleFolders((prev) => {
+      const position =
+        prev
+          .filter((item) => item.parentId === folder.parentId)
+          .reduce((max, item) => Math.max(max, item.position), -1) + 1;
+      return [...prev, { ...folder, position, count: 0 }];
+    });
+  }
+
+  function removeVisibleFolder(id: string) {
+    setVisibleFolders((prev) => {
+      const ids = collectSubtreeIds(prev, id);
+      return prev.filter((item) => !ids.has(item.id));
+    });
+  }
+
   return (
     <CollectionShell
       sidebar={{
         kind: "skill",
         email,
         settings,
-        folders,
+        folders: visibleFolders,
         tags,
         folder,
         tag,
@@ -186,6 +214,8 @@ export function SkillsView(props: Props) {
         onManageTags: () => setTagManagerOpen(true),
         onCreate: openDiscover,
         onFolder: (id) => update({ folder: id, tab: "library" }, "push"),
+        onFolderCreated: addVisibleFolder,
+        onFolderDeleted: removeVisibleFolder,
         onTag: (name) => update({ tag: name }, "push"),
       }}
       path={path}
@@ -206,7 +236,7 @@ export function SkillsView(props: Props) {
           {drawer && (
             <SkillDrawer
               detail={drawer.detail}
-              folders={folders}
+              folders={visibleFolders}
               suggestions={tags.map((item) => item.name)}
               existing={drawer.existing}
               onClose={() => setDrawer(null)}
@@ -279,7 +309,7 @@ export function SkillsView(props: Props) {
           </button>
         </div>
         <p className="skill-switcher-meta">
-          {tab === "discover" ? "skills.sh" : `${folders.length} folders`}
+          {tab === "discover" ? "skills.sh" : `${visibleFolders.length} folders`}
         </p>
       </div>
 
@@ -298,7 +328,7 @@ export function SkillsView(props: Props) {
           tag={tag}
           sort={sort}
           onlyPartial={onlyPartial}
-          folders={folders}
+          folders={visibleFolders}
           tags={tags}
           stats={stats}
           partialCount={partialCount}

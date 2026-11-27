@@ -23,11 +23,15 @@ export function FolderRail({
   folders,
   selected,
   onSelect,
+  onFolderCreated,
+  onFolderDeleted,
 }: {
   kind: CollectionKind;
   folders: FolderOption[];
   selected: string | null;
   onSelect: (id: string | null) => void;
+  onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
+  onFolderDeleted?: (id: string) => void;
 }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -43,6 +47,7 @@ export function FolderRail({
     if (!result.ok) return result;
     setCreating(null);
     if (parentId) setExpanded((prev) => new Set(prev).add(parentId));
+    onFolderCreated?.({ id: result.id, name, parentId });
     onSelect(result.id);
     clearCollectionCache();
     router.refresh();
@@ -62,6 +67,7 @@ export function FolderRail({
     const result = await deleteFolderAction(folder.id);
     setConfirming(null);
     if (!result.ok) return notifyFailure(result);
+    onFolderDeleted?.(folder.id);
     if (selected === folder.id) onSelect(null);
     toast.success(`已删除「${folder.name}」，其中收藏移到未分类`);
     clearCollectionCache();

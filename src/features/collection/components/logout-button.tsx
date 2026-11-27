@@ -5,13 +5,13 @@ import { logoutAction } from "@/features/auth/actions";
 import { clearCollectionCache } from "./collection-cache";
 
 export function LogoutButton({ collapsed }: { collapsed: boolean }) {
-  async function handleLogout() {
-    clearCollectionCache();
-    await logoutAction();
-  }
-
   return (
-    <form action={handleLogout}>
+    <form
+      action={logoutAction}
+      onSubmit={() => {
+        clearCollectionCache();
+      }}
+    >
       <button
         type="submit"
         aria-label="退出登录"

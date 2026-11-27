@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => {
   const order: string[] = [];
   return {
     order,
-    logoutAction: vi.fn(async () => {
+    logoutAction: vi.fn(async (_data?: FormData) => {
       order.push("logout");
     }),
     clearCollectionCache: vi.fn(() => {
@@ -38,5 +38,7 @@ describe("LogoutButton", () => {
     await user.click(screen.getByRole("button", { name: "退出登录" }));
 
     await waitFor(() => expect(mocks.order).toEqual(["clear", "logout"]));
+    expect(mocks.logoutAction).toHaveBeenCalledTimes(1);
+    expect(mocks.logoutAction.mock.calls[0][0]).toBeInstanceOf(FormData);
   });
 });

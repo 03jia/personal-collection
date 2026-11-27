@@ -13,7 +13,7 @@ import { readPreference, writePreference } from "@/lib/preferences";
 import { Confirm } from "@/components/confirm";
 import { useHotkey } from "@/components/use-hotkey";
 import type { CollectionKind } from "@/lib/kinds";
-import { UNFILED } from "@/features/collection/folders";
+import { UNFILED, collectSubtreeIds } from "@/features/collection/folders";
 import {
   toCollectionQuery,
   type CollectionUrlState,
@@ -90,6 +90,11 @@ export function CollectionView(props: Props) {
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [visibleFolders, setVisibleFolders] = useState(folders);
+
+  useEffect(() => {
+    setVisibleFolders(folders);
+  }, [folders]);
 
   useHotkey("/", () => {
     const input = searchRef.current;
@@ -104,11 +109,13 @@ export function CollectionView(props: Props) {
   const sort = state.sort;
   const rawFolder = state.folder;
   const folder =
-    rawFolder && rawFolder !== UNFILED && !folders.some((item) => item.id === rawFolder)
+    rawFolder &&
+    rawFolder !== UNFILED &&
+    !visibleFolders.some((item) => item.id === rawFolder)
       ? null
       : rawFolder;
 
-  const { path, childFolders } = useFolderNavigation(folders, folder);
+  const { path, childFolders } = useFolderNavigation(visibleFolders, folder);
 
   useEffect(() => {
     setQuery(state.q);
@@ -129,8 +136,8 @@ export function CollectionView(props: Props) {
     [state, folder],
   );
   const pagedQuery = useMemo(
-    () => toCollectionQuery(pageState, folders, kind),
-    [pageState, folders, kind],
+    () => toCollectionQuery(pageState, visibleFolders, kind),
+    [pageState, visibleFolders, kind],
   );
 
   const {
@@ -167,11 +174,11 @@ export function CollectionView(props: Props) {
     toggleSelecting,
     handleDelete,
     handleMove,
-  } = useBookmarkSelection({ kind, folders, onChanged: reload });
+  } = useBookmarkSelection({ kind, folders: visibleFolders, onChanged: reload });
 
   const rootFolders = useMemo(
-    () => folders.filter((item) => item.parentId === null),
-    [folders],
+    () => visibleFolders.filter((item) => item.parentId === null),
+    [visibleFolders],
   );
 
   useEffect(() => {
@@ -191,7 +198,7 @@ export function CollectionView(props: Props) {
       ? path[path.length - 1]?.name ?? "收藏"
       : "全部收藏";
   const headingCount = rootMode
-    ? folders.length + (unfiledCount > 0 ? 1 : 0)
+    ? visibleFolders.length + (unfiledCount > 0 ? 1 : 0)
     : total;
   const headingUnit = rootMode ? "个文件夹" : "条";
 
@@ -207,6 +214,27 @@ export function CollectionView(props: Props) {
     setQuery("");
     setSelected(new Set());
     setSelecting(false);
+  }
+
+  function addVisibleFolder(folder: {
+    id: string;
+    name: string;
+    parentId: string | null;
+  }) {
+    setVisibleFolders((prev) => {
+      const position =
+        prev
+          .filter((item) => item.parentId === folder.parentId)
+          .reduce((max, item) => Math.max(max, item.position), -1) + 1;
+      return [...prev, { ...folder, position, count: 0 }];
+    });
+  }
+
+  function removeVisibleFolder(id: string) {
+    setVisibleFolders((prev) => {
+      const ids = collectSubtreeIds(prev, id);
+      return prev.filter((item) => !ids.has(item.id));
+    });
   }
 
   function renderPager() {
@@ -236,7 +264,7 @@ export function CollectionView(props: Props) {
         kind,
         email,
         settings,
-        folders,
+        folders: visibleFolders,
         tags,
         folder,
         tag,
@@ -247,6 +275,8 @@ export function CollectionView(props: Props) {
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
         onManageTags: () => setTagManagerOpen(true),
         onFolder: (id) => update({ folder: id }, "push"),
+        onFolderCreated: addVisibleFolder,
+        onFolderDeleted: removeVisibleFolder,
         onTag: (name) => update({ tag: name }, "push"),
       }}
       path={path}
@@ -277,7 +307,7 @@ export function CollectionView(props: Props) {
           {dialog && (
             <BookmarkDialog
               kind={kind}
-              folders={folders}
+              folders={visibleFolders}
               tagSuggestions={tags.map((item) => item.name)}
               editing={dialog.mode === "edit" ? dialog.item : null}
               onClose={() => setDialog(null)}
@@ -398,7 +428,7 @@ export function CollectionView(props: Props) {
           selected={selected}
           allSelected={allSelected}
           onToggleAll={() => toggleAll(items)}
-          folders={folders}
+          folders={visibleFolders}
           moving={moving}
           onMove={(id) => void handleMove(id)}
           onDelete={() =>
@@ -467,7 +497,7 @@ export function CollectionView(props: Props) {
           <div className="list-panel enter enter-2 mt-9">
             <CollectionFolderTree
               kind={kind}
-              folders={folders}
+              folders={visibleFolders}
               parentId={null}
               state={state}
               onOpen={(id) => update({ folder: id }, "push")}
@@ -517,7 +547,7 @@ export function CollectionView(props: Props) {
               </div>
               <CollectionFolderTree
                 kind={kind}
-                folders={folders}
+                folders={visibleFolders}
                 parentId={folder}
                 state={state}
                 onOpen={(id) => update({ folder: id }, "push")}
