@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import type { CollectionUrlState } from "@/features/collection/url-state";
 import { CommandSearch } from "@/features/collection/components/command-search";
-import { FolderBand, SelectionBar } from "@/features/collection/components/collection-parts";
+import { SelectionBar } from "@/features/collection/components/collection-parts";
+import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { useHotkey } from "@/components/use-hotkey";
 import { refreshSkillAction, refreshSkillsAction } from "../actions";
@@ -142,6 +143,9 @@ export function SkillsLibraryTab({
   // 只要库里还有 Skill 就保留这个入口，条数为 0 时也能看出当前没有信息不完整的条目
   const showPartialFilter = stats.total > 0;
   const showFolders = !appliedQuery.trim() && !tag && childFolders.length > 0;
+  const rootFolders = folders.filter((item) => item.parentId === null);
+  const showRootTree =
+    folder === null && !appliedQuery.trim() && !tag && rootFolders.length > 0;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
 
   function resetFilters() {
@@ -346,12 +350,36 @@ export function SkillsLibraryTab({
         />
       )}
 
-      {showFolders && (
-        <FolderBand
-          title="子文件夹"
-          folders={childFolders}
-          onSelect={(id) => update({ folder: id }, "push")}
-        />
+      {showRootTree && (
+        <div className="list-panel enter enter-2 mt-7">
+          <CollectionFolderTree
+            kind="skill"
+            folders={folders}
+            parentId={null}
+            state={{ folder, tag, q: appliedQuery, sort, partialOnly: onlyPartial }}
+            onOpen={(id) => update({ folder: id, tab: "library" }, "push")}
+            onEditBookmark={handleOpenItem}
+            onDeleteBookmark={(item) =>
+              setConfirmDelete({ ids: [item.id], title: item.title })
+            }
+          />
+        </div>
+      )}
+
+      {showFolders && folder !== null && (
+        <div className="list-panel enter enter-2 mt-7">
+          <CollectionFolderTree
+            kind="skill"
+            folders={folders}
+            parentId={folder}
+            state={{ folder, tag, q: appliedQuery, sort, partialOnly: onlyPartial }}
+            onOpen={(id) => update({ folder: id, tab: "library" }, "push")}
+            onEditBookmark={handleOpenItem}
+            onDeleteBookmark={(item) =>
+              setConfirmDelete({ ids: [item.id], title: item.title })
+            }
+          />
+        </div>
       )}
 
       <SkillsLibraryList
@@ -369,7 +397,7 @@ export function SkillsLibraryTab({
         selected={selected}
         toggleSelect={toggleSelect}
         refreshingId={refreshingId}
-        showFolders={showFolders}
+        showFolders={showFolders || showRootTree}
         folderNameOf={folderNameOf}
         detailFromItem={detailFromItem}
         handleOpenItem={handleOpenItem}

@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  ChevronIcon,
-  FolderIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
@@ -15,7 +13,7 @@ import { readPreference, writePreference } from "@/lib/preferences";
 import { Confirm } from "@/components/confirm";
 import { useHotkey } from "@/components/use-hotkey";
 import type { CollectionKind } from "@/lib/kinds";
-import { UNFILED } from "@/features/collection/folders";
+import { UNFILED, collectSubtreeIds } from "@/features/collection/folders";
 import {
   toCollectionQuery,
   type CollectionUrlState,
@@ -28,6 +26,7 @@ import { BookmarkDialog } from "./bookmark-dialog";
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 import { BookmarkletDialog } from "./bookmarklet-dialog";
 import { CommandSearch } from "@/features/collection/components/command-search";
+import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
 import { TagManagerDialog } from "@/features/collection/components/tag-manager-dialog";
 import {
   CollectionLoadError,
@@ -85,8 +84,12 @@ export function CollectionView(props: Props) {
   const [importOpen, setImportOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const searchRef = useRef<HTMLInputElement>(null);
+  const [visibleFolders, setVisibleFolders] = useState(folders);
+
+  useEffect(() => {
+    setVisibleFolders(folders);
+  }, [folders]);
 
   useHotkey("/", () => {
     const input = searchRef.current;
@@ -101,11 +104,13 @@ export function CollectionView(props: Props) {
   const sort = state.sort;
   const rawFolder = state.folder;
   const folder =
-    rawFolder && rawFolder !== UNFILED && !folders.some((item) => item.id === rawFolder)
+    rawFolder &&
+    rawFolder !== UNFILED &&
+    !visibleFolders.some((item) => item.id === rawFolder)
       ? null
       : rawFolder;
 
-  const { path, childFolders } = useFolderNavigation(folders, folder);
+  const { path, childFolders } = useFolderNavigation(visibleFolders, folder);
 
   useEffect(() => {
     setQuery(state.q);
@@ -126,8 +131,8 @@ export function CollectionView(props: Props) {
     [state, folder],
   );
   const pagedQuery = useMemo(
-    () => toCollectionQuery(pageState, folders, kind),
-    [pageState, folders, kind],
+    () => toCollectionQuery(pageState, visibleFolders, kind),
+    [pageState, visibleFolders, kind],
   );
 
   const {
@@ -164,11 +169,11 @@ export function CollectionView(props: Props) {
     toggleSelecting,
     handleDelete,
     handleMove,
-  } = useBookmarkSelection({ kind, folders, onChanged: reload });
+  } = useBookmarkSelection({ kind, folders: visibleFolders, onChanged: reload });
 
   const rootFolders = useMemo(
-    () => folders.filter((item) => item.parentId === null),
-    [folders],
+    () => visibleFolders.filter((item) => item.parentId === null),
+    [visibleFolders],
   );
 
   useEffect(() => {
@@ -180,15 +185,6 @@ export function CollectionView(props: Props) {
   const showFolders =
     !appliedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
   const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
-  const foldersByParent = useMemo(() => {
-    const map = new Map<string | null, Folder[]>();
-    for (const item of folders) {
-      const list = map.get(item.parentId) ?? [];
-      list.push(item);
-      map.set(item.parentId, list);
-    }
-    return map;
-  }, [folders]);
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
   const heading = folder === UNFILED
     ? "未分类"
@@ -196,18 +192,9 @@ export function CollectionView(props: Props) {
       ? path[path.length - 1]?.name ?? "收藏"
       : "全部收藏";
   const headingCount = rootMode
-    ? folders.length + (unfiledCount > 0 ? 1 : 0)
+    ? visibleFolders.length + (unfiledCount > 0 ? 1 : 0)
     : total;
   const headingUnit = rootMode ? "个文件夹" : "条";
-
-  function toggleExpanded(id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
 
   async function selectAllResults() {
     const result = await loadAllIds();
@@ -223,43 +210,24 @@ export function CollectionView(props: Props) {
     setSelecting(false);
   }
 
-  function renderTreeRows(parentId: string | null, depth: number): React.ReactNode {
-    return (foldersByParent.get(parentId) ?? []).map((item) => {
-      const kids = foldersByParent.get(item.id) ?? [];
-      const open = expanded.has(item.id);
-      const canExpand = kids.length > 0;
+  function addVisibleFolder(folder: {
+    id: string;
+    name: string;
+    parentId: string | null;
+  }) {
+    setVisibleFolders((prev) => {
+      const position =
+        prev
+          .filter((item) => item.parentId === folder.parentId)
+          .reduce((max, item) => Math.max(max, item.position), -1) + 1;
+      return [...prev, { ...folder, position, count: 0 }];
+    });
+  }
 
-      return (
-        <div key={item.id}>
-          <div className="flex h-10 items-center gap-1 border-b border-border/70 pr-3 transition-colors hover:bg-subtle/35">
-            <button
-              type="button"
-              aria-label={open ? `收起 ${item.name}` : `展开 ${item.name}`}
-              disabled={!canExpand}
-              onClick={() => toggleExpanded(item.id)}
-              style={{ marginLeft: 8 + depth * 18 }}
-              className={cn(
-                "grid size-5 shrink-0 place-items-center rounded-[4px] text-muted transition-transform",
-                !canExpand && "invisible",
-                open && "rotate-90",
-              )}
-            >
-              <ChevronIcon size={10} />
-            </button>
-            <button
-              type="button"
-              onClick={() => update({ folder: item.id }, "push")}
-              className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
-            >
-              <FolderIcon size={14} className="shrink-0 text-muted" />
-              <span className="truncate text-[12.5px] font-medium">{item.name}</span>
-            </button>
-            <span className="shrink-0 font-mono text-[10.5px] text-muted/70">{item.count} 条</span>
-          </div>
-
-          {open && renderTreeRows(item.id, depth + 1)}
-        </div>
-      );
+  function removeVisibleFolder(id: string) {
+    setVisibleFolders((prev) => {
+      const ids = collectSubtreeIds(prev, id);
+      return prev.filter((item) => !ids.has(item.id));
     });
   }
 
@@ -290,7 +258,7 @@ export function CollectionView(props: Props) {
         kind,
         email,
         settings,
-        folders,
+        folders: visibleFolders,
         tags,
         folder,
         tag,
@@ -301,6 +269,8 @@ export function CollectionView(props: Props) {
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
         onManageTags: () => setTagManagerOpen(true),
         onFolder: (id) => update({ folder: id }, "push"),
+        onFolderCreated: addVisibleFolder,
+        onFolderDeleted: removeVisibleFolder,
         onTag: (name) => update({ tag: name }, "push"),
       }}
       path={path}
@@ -331,7 +301,7 @@ export function CollectionView(props: Props) {
           {dialog && (
             <BookmarkDialog
               kind={kind}
-              folders={folders}
+              folders={visibleFolders}
               tagSuggestions={tags.map((item) => item.name)}
               editing={dialog.mode === "edit" ? dialog.item : null}
               onClose={() => setDialog(null)}
@@ -452,7 +422,7 @@ export function CollectionView(props: Props) {
           selected={selected}
           allSelected={allSelected}
           onToggleAll={() => toggleAll(items)}
-          folders={folders}
+          folders={visibleFolders}
           moving={moving}
           onMove={(id) => void handleMove(id)}
           onDelete={() =>
@@ -519,7 +489,17 @@ export function CollectionView(props: Props) {
           </>
         ) : (
           <div className="list-panel enter enter-2 mt-9">
-            {renderTreeRows(null, 0)}
+            <CollectionFolderTree
+              kind={kind}
+              folders={visibleFolders}
+              parentId={null}
+              state={state}
+              onOpen={(id) => update({ folder: id }, "push")}
+              onEditBookmark={(item) => setDialog({ mode: "edit", item })}
+              onDeleteBookmark={(item) =>
+                setConfirmDelete({ ids: [item.id], title: item.title })
+              }
+            />
             <div className="folder-tree-row border-t border-border pr-3">
               <span className="ml-2 size-5 shrink-0" aria-hidden />
               <button
@@ -553,7 +533,17 @@ export function CollectionView(props: Props) {
 
           {showFolders && foldersHere.length > 0 && view === "list" && (
             <div className="list-panel enter enter-2 mt-8">
-              {renderTreeRows(folder, 0)}
+              <CollectionFolderTree
+                kind={kind}
+                folders={visibleFolders}
+                parentId={folder}
+                state={state}
+                onOpen={(id) => update({ folder: id }, "push")}
+                onEditBookmark={(item) => setDialog({ mode: "edit", item })}
+                onDeleteBookmark={(item) =>
+                  setConfirmDelete({ ids: [item.id], title: item.title })
+                }
+              />
             </div>
           )}
 

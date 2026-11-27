@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { CollectionUrlState } from "@/features/collection/url-state";
+import type { Folder } from "@/server/db/bookmarks";
 import { SkillsView } from "./skills-view";
 
 vi.mock("sonner", () => ({
@@ -11,19 +12,41 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/components/use-hotkey", () => ({ useHotkey: vi.fn() }));
 
+type MockSidebar = {
+  folders: Folder[];
+  folder: string | null;
+  onFolder: (id: string | null) => void;
+  onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
+  onFolderDeleted?: (id: string) => void;
+};
+
+const shellState = vi.hoisted(() => ({
+  sidebar: null as MockSidebar | null,
+}));
+
 vi.mock("@/features/collection/components/collection-shell", () => ({
   CollectionShell: ({
+    sidebar,
     children,
     overlay,
   }: {
+    sidebar: MockSidebar;
     children: ReactNode;
     overlay?: ReactNode;
-  }) => (
-    <div>
-      {children}
-      {overlay}
-    </div>
-  ),
+  }) => {
+    shellState.sidebar = sidebar;
+    return (
+      <div>
+        <aside data-testid="sidebar">
+          {sidebar.folders.map((item) => (
+            <span key={item.id} data-testid={`sidebar-folder-${item.id}`} />
+          ))}
+        </aside>
+        <main data-testid="main">{children}</main>
+        {overlay}
+      </div>
+    );
+  },
 }));
 
 vi.mock("@/features/collection/components/use-paged-bookmarks", () => ({
@@ -161,5 +184,42 @@ describe("SkillsView", () => {
     await user.click(screen.getByRole("tab", { name: /我的 Skills/ }));
 
     expect(screen.getByLabelText("搜索我的 Skills")).toHaveValue("note");
+  });
+
+  it("shows a created folder in the sidebar before refresh", async () => {
+    render(<SkillsView {...baseProps} />);
+
+    await act(async () => {
+      shellState.sidebar?.onFolderCreated?.({
+        id: "fresh",
+        name: "新技能文件夹",
+        parentId: null,
+      });
+      shellState.sidebar?.onFolder("fresh");
+    });
+
+    expect(screen.getByTestId("sidebar-folder-fresh")).toBeInTheDocument();
+    expect(screen.getByText("1 folders")).toBeInTheDocument();
+    expect(shellState.sidebar?.folder).toBe("fresh");
+  });
+
+  it("removes a deleted folder and its subtree before server props arrive", async () => {
+    const treeFolders: Folder[] = [
+      { id: "parent", name: "项目", parentId: null, position: 0, count: 2 },
+      { id: "child", name: "子项目", parentId: "parent", position: 0, count: 1 },
+    ];
+    const { rerender } = render(<SkillsView {...baseProps} folders={treeFolders} />);
+
+    await act(async () => {
+      shellState.sidebar?.onFolderDeleted?.("parent");
+    });
+
+    expect(screen.queryByTestId("sidebar-folder-parent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-folder-child")).not.toBeInTheDocument();
+
+    rerender(<SkillsView {...baseProps} folders={[]} />);
+
+    expect(screen.queryByTestId("sidebar-folder-parent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-folder-child")).not.toBeInTheDocument();
   });
 });
