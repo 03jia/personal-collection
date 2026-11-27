@@ -58,7 +58,8 @@ Supabase Postgres                    api.deepseek.com
 ```text
 src/app
   layout.tsx              # 根布局、Toaster
-  globals.css             # 设计 token、动画、工具类
+  globals.css             # 只含 Tailwind 与本地样式 @import
+  styles/                 # 按段落拆分的全局样式，见下
   page.tsx                # 重定向到 /sites
   sites/page.tsx          # 网站收藏页，服务端取数
   skills/page.tsx         # Skills 收藏页，服务端取数
@@ -171,6 +172,21 @@ src/components
   icons.tsx               # 共享 SVG 图标
   confirm.tsx             # 通用删除确认框
 ```
+
+`src/app/styles/` 按原 `globals.css` 的段落顺序拆分，`@import` 顺序即层叠优先级：
+
+| 文件 | 内容 |
+| --- | --- |
+| `tokens.css` | `@theme`、浅色 / 深色 token 与主题选择 |
+| `base.css` | 基础元素、焦点环、`skip-link`、reduced-motion、动画 keyframes 与工具类、滚动条 |
+| `layout.css` | 页面背景、外壳、顶栏、Masthead、侧栏 |
+| `controls.css` | 命令栏、按钮、表单控件、Tooltips |
+| `collection.css` | 文件夹带、收藏卡片、列表行、选择栏、空状态 |
+| `overlays.css` | 弹窗与抽屉 |
+| `skills.css` | Skills 搜索、列表与切换器 |
+| `auth.css` | 登录页 |
+
+`globals.css` 只保留 `@import "tailwindcss";`、上述本地 `@import`，以及必须排在最末的 reduced-motion 覆盖块。
 
 依赖方向：
 

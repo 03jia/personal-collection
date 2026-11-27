@@ -22,7 +22,7 @@
 ## 2. 技术栈与运行约束
 
 - Next.js `15.5.29` App Router、React `19.1.0`、TypeScript strict。
-- Tailwind CSS v4；样式 token 以 `src/app/globals.css` 和 `docs/design.md` 为准。
+- Tailwind CSS v4；样式 token 以 `src/app/styles/tokens.css` 和 `docs/design.md` 为准。
 - Drizzle ORM `0.45.4` + `pg`；数据库为 Supabase Postgres。
 - 输入校验使用 zod；抓取使用原生 `fetch` + cheerio。
 - 页面、Server Actions 与数据库访问均运行在 Node runtime，不使用 Edge runtime。
@@ -52,7 +52,8 @@
 ## 4. 代码地图与依赖方向
 
 ```text
-src/app/                    路由、根布局、全局样式；/login、/forgot、/reset、/verify、/save、/sites、/skills
+src/app/                    路由、根布局；/login、/forgot、/reset、/verify、/save、/sites、/skills
+src/app/styles/             按段落拆分的全局样式：tokens（token 与主题）、base（基础元素、动画）、layout（外壳、顶栏、侧栏）、controls（按钮、表单控件、提示）、collection（文件夹带、卡片、列表）、overlays（弹窗、抽屉）、skills、auth
 src/app/api/export/         数据导出下载路由（JSON / 浏览器书签 HTML）
 src/features/auth/          注册、登录、退出、页面鉴权
 src/features/collection/    两个分类共用的列表查询 Actions（分页、计数、全选 ID）、文件夹树纯函数与共享组件；components/ 含侧栏、外壳、文件夹、标签、搜索组件与列表 hooks
@@ -129,7 +130,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 删除操作必须二次确认，并明确说明影响。
 - 移动端至少检查 `390px`；桌面检查 `1024px` 与 `1440px`。
 - 涉及界面的改动在 390 / 1024 / 1440 宽度、浅色与深色下各自查一遍，并在汇报或 PR 中附截图。
-- 新增样式前先在 `src/app/globals.css` 中搜索已有类名与 token，能复用就不新建；不写一次性的魔法数值（位移、圆角、阴影优先用已有 token）。
+- 新增样式前先在 `src/app/styles/` 中搜索已有类名与 token，能复用就不新建；不写一次性的魔法数值（位移、圆角、阴影优先用已有 token）。
 - 新增弹窗复用 `src/components/modal.tsx` 与 `Confirm`，不自建遮罩层。
 - 客户端处理 Server Action 失败统一用 `src/lib/action-feedback.ts` 的 `notifyFailure()`；登录、注册等表单在原位显示的错误保持原位，不改成 toast。
 - 用户可见文案遵循 `docs/design.md` §7：说明原因与下一步，不显示上游原始报错或英文异常。
@@ -215,6 +216,6 @@ GitHub Actions（`.github/workflows/ci.yml`）会在每个 PR 和推送到 `mast
 3. **规格冲突**：规格与代码不一致、或规格要求会违反本文件时，停下来，在计划里写明差异与建议，问用户；不要自行“按理解补全”。
 4. **待确认项**：模块中标注“待确认”的内容，开工前问用户，得到答复后写入计划。
 5. **不跨模块顺手修改**：发现其他模块范围内的问题，记入计划“风险与待确认”或对应模块文档，不在当前分支修。
-6. **共享文件**：`src/app/globals.css`、`src/components/modal.tsx`、`src/server/db/schema.ts`、`AGENTS.md` 改动冲突概率高，同一时间只允许一个进行中的分支修改它们；需要修改时在状态表备注。
+6. **共享文件**：`src/app/styles/`（含 `globals.css`）、`src/components/modal.tsx`、`src/server/db/schema.ts`、`AGENTS.md` 改动冲突概率高，同一时间只允许一个进行中的分支修改它们；需要修改时在状态表备注。
 7. **交接**：中途停止时，在计划“结果”一节写明已完成项、未完成项、当前分支状态和下一步，确保下一位执行者只读计划就能继续。
 8. **收尾**：模块完成后把结论写回正式文档（`docs/*.md`、`README.md`），并在 `docs/optimization/README.md` 状态表标记“已完成（plan-xxxx.md）”。优化规格本身不再更新，作为历史保留。
