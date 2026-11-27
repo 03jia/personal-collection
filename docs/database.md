@@ -98,8 +98,8 @@ create unique index folders_user_root_name_unique
 行为与已知限制：
 
 - 非根级文件夹由 `folders_user_kind_parent_name_unique` 保证同一用户、同一分类、同一父级下不重名。
-- 根级文件夹在迁移 `0008` 执行后由 `folders_user_root_name_unique` 保证同一用户、同一分类下不重名；该索引只覆盖 `parent_id is null` 的部分。
-- `createFolder` 与 `renameFolder` 仍先做应用层检查，用于提前返回“已存在同名文件夹”；迁移 `0008` 的索引负责兜住并发窗口。生产库需手动执行该迁移。
+- 根级文件夹由 `folders_user_root_name_unique` 保证同一用户、同一分类下不重名；该索引只覆盖 `parent_id is null` 的部分，生产库已于 2026-11-27 执行迁移 `0008`。
+- `createFolder` 与 `renameFolder` 仍先做应用层检查，用于提前返回“已存在同名文件夹”；迁移 `0008` 的索引负责兜住并发窗口。
 - 删除父文件夹会级联删除整棵子文件夹树。
 - 不同分类可以有同名文件夹；网站收藏的文件夹不会出现在 Skills 页面。
 - `position` 只用于同级排序；当前没有拖拽排序接口。
@@ -380,7 +380,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0007_same_masked_marvel.sql` | 创建 `auth_tokens` 表与索引，为 `users` 增加 `email_verified_at`，并把存量账号标记为已验证 |
 | `drizzle/0008_fixed_kate_bishop.sql` | 新增根级文件夹部分唯一索引 `folders_user_root_name_unique` |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。生产库需手动执行 `0008`。执行前先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。`0000`–`0008` 已在生产库执行完毕；新库部署时先确认目标数据库，再按文件名顺序运行。
 
 `0007` 里的 `UPDATE "users" SET "email_verified_at" = now()` 是刻意的：存量账号都是邮箱主人自己注册的，不补这一句会让所有人在上线后都无法登录。之后再注册的账号必须完成邮件验证。
 
@@ -408,7 +408,9 @@ create unique index folders_user_root_name_unique
   where parent_id is null;
 ```
 
-执行前必须先确认没有重复的根级文件夹（检查查询见 `docs/plans/plan-2026-11-27-1028.md`），否则索引创建会失败并回滚。若存在重复，需要人工清理：把重复文件夹中的收藏与子文件夹合并到保留项后再删除多余文件夹，不能直接删除收藏。生产库需由用户手动执行 `0008`。
+执行前必须先确认没有重复的根级文件夹（检查查询见 `docs/plans/plan-2026-11-27-1028.md`），否则索引创建会失败并回滚。若存在重复，需要人工清理：把重复文件夹中的收藏与子文件夹合并到保留项后再删除多余文件夹，不能直接删除收藏。
+
+生产库已于 2026-11-27 16:02 CST 执行该迁移：执行前查重为 0 组；执行后 `pg_indexes` 确认 `folders_user_root_name_unique` 存在，`indexdef` 为 `CREATE UNIQUE INDEX folders_user_root_name_unique ON public.folders USING btree (user_id, kind, name) WHERE (parent_id IS NULL)`；执行前后行数一致（`folders` 65 行、根级 15 行、`users` 2 行）。回滚方式是 `drop index if exists folders_user_root_name_unique;`。
 
 ## 7. 安全与备份
 
