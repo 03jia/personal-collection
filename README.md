@@ -42,7 +42,7 @@
 | 框架 | Next.js 15 App Router、React 19、TypeScript strict |
 | 样式 | Tailwind CSS v4 |
 | 数据库 | Supabase Postgres |
-| 数据访问 | Drizzle ORM 0.44、`pg` 连接池 |
+| 数据访问 | Drizzle ORM 0.45、`pg` 连接池 |
 | 校验 | zod |
 | 抓取 | `fetch` + cheerio |
 | 认证 | 自建邮箱密码认证，scrypt 哈希，Session 存库；邮箱验证与重置用一次性 token |

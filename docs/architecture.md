@@ -43,10 +43,10 @@ Supabase Postgres                    api.deepseek.com
 | `react` / `react-dom` | 19.1.0 | UI | 与 Next 15 配套 |
 | `typescript` | 5.x | 类型 | `strict`，构建前做类型检查 |
 | `tailwindcss` | 4.x | 样式 | 与现有设计 token 配合，无需额外 UI 库 |
-| `drizzle-orm` | 0.44.7 | ORM | 类型安全、SQL 可控、迁移文件可审阅 |
+| `drizzle-orm` | 0.45.4 | ORM | 类型安全、SQL 可控、迁移文件可审阅 |
 | `drizzle-kit` | 0.31.6 | 迁移生成 | 从 schema 生成 SQL |
 | `pg` | 8.16.3 | Postgres 驱动 | 直接使用连接池，兼容 Supabase pooler |
-| `zod` | 3.25.76 | 输入校验 | Server Action 边界统一校验 |
+| `zod` | 4.6.7 | 输入校验 | Server Action 边界统一校验 |
 | `cheerio` | 1.1.2 | HTML 解析 | 抓取标题与 Open Graph 元信息 |
 | `sonner` | 2.0.7 | Toast | 轻量，无额外样式体系 |
 | `clsx` + `tailwind-merge` | - | 类名组合 | 处理条件样式与覆盖 |
