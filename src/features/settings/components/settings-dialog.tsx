@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CheckIcon, CloseIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
 import { notifyFailure } from "@/lib/action-feedback";
+import { getThemePreference, setThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import {
   addAiAccountAction,
@@ -27,6 +28,11 @@ type Tab = "profile" | "ai" | "security" | "data";
 
 const FIELD = "field";
 const LABEL = "form-label";
+const THEME_OPTIONS = [
+  ["system", "跟随系统"],
+  ["light", "浅色"],
+  ["dark", "深色"],
+] as const;
 
 export function SettingsDialog({
   email,
@@ -42,6 +48,11 @@ export function SettingsDialog({
   const router = useRouter();
   const titleId = useId();
   const [tab, setTab] = useState<Tab>(initialTab);
+  const [theme, setTheme] = useState<ThemePreference>("system");
+
+  useEffect(() => {
+    setTheme(getThemePreference());
+  }, []);
 
   const [displayName, setDisplayName] = useState(settings.displayName ?? "");
   const [avatarUrl, setAvatarUrl] = useState(settings.avatarUrl ?? "");
@@ -299,6 +310,30 @@ export function SettingsDialog({
               >
                 {savingProfile ? "保存中…" : "保存资料"}
               </button>
+            </div>
+
+            <div className="mt-6 border-t border-border pt-5">
+              <p className={LABEL}>外观</p>
+              <div className="segmented mt-2" role="group" aria-label="外观">
+                {THEME_OPTIONS.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={theme === key}
+                    data-active={theme === key}
+                    onClick={() => {
+                      setThemePreference(key);
+                      setTheme(key);
+                    }}
+                    className="px-3 text-[12.5px]"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[11.5px] text-muted">
+                跟随系统会随设备外观自动切换；选择只保存在本机。
+              </p>
             </div>
           </div>
         ) : tab === "ai" ? (

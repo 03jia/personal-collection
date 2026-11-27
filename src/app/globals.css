@@ -42,8 +42,22 @@
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
 }
 
+/* 修改深色 token 时两处同步 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #16130f;
+  --surface: #1e1a15;
+  --subtle: #2a241d;
+  --border: #3a3229;
+  --ink: #f2ebe1;
+  --muted: #a1968a;
+  --accent: #e08b62;
+  --accent-ink: #1b1109;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #16130f;
     --surface: #1e1a15;
     --subtle: #2a241d;
@@ -53,6 +67,10 @@
     --accent: #e08b62;
     --accent-ink: #1b1109;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 * {
