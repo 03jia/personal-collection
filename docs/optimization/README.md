@@ -34,6 +34,7 @@
 | 09 | [CI 与质量门禁](./09-ci.md) | P1 | 流程 | — | 小 | 已完成（plan-2026-11-26-2348.md） |
 | 10 | [文档一致性修正](./10-docs-consistency.md) | P1 | 文档 | — | 小 | 已完成（plan-2026-11-27-0018.md） |
 | 11 | [树形列表与客户端缓存](./11-tree-list-and-cache.md) | P1 | 交互 / 性能 | 02、04 阶段 D | 大 | 已完成（plan-2026-11-27-1249.md、plan-2026-11-27-1407.md） |
+| 12 | [灵感收件箱](./12-ideas-inbox.md) | P1 | 功能 | — | 中 | 进行中（feat/opt-12a-ideas-core；阶段 A 修改 `schema.ts`） |
 
 ### 2.1 建议执行顺序
 
@@ -67,6 +68,9 @@
 | 11 | 08 数据库加固（生产库迁移 0008 已于 2026-11-27 执行） | `feat/opt-08-root-folder-index` |
 | 12 | 04 阶段 D：共享组件搬家 | `refactor/opt-04d-move-shared` |
 | 13 | 07 大文件拆分（每个文件一步） | `refactor/opt-07-split-<文件>` |
+| 14 | 12 阶段 A：数据层与记录页 | `feat/opt-12a-ideas-core` |
+| 15 | 12 阶段 B：搜索、标签、侧栏入口与导出 | `feat/opt-12b-ideas-review` |
+| 16 | 12 阶段 C：添加到主屏幕（待确认） | `feat/opt-12c-ideas-pwa` |
 
 2026-11-27 监督者调整：05 只依赖 01，先做可见改动；5.3「清除筛选」先调用现有 setter，02 实施时改为 `update({ folder: null, tag: null, q: "" }, "push")`。
 

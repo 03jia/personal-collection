@@ -71,6 +71,7 @@
 | --- | --- | --- |
 | P1 | Skills 批量导入 | 从 `skills.sh` 链接或清单批量保存 |
 | P2 | 首页仪表盘 | 总数、本周新增、最近收藏、文件夹分布 |
+| P1 | 灵感收件箱 | 随手记录想法与链接，待处理 / 已处理回顾；规格见 `docs/optimization/12-ideas-inbox.md` |
 
 体验、可访问性与工程质量方面的改进不列在这里，见 `docs/optimization/README.md`。
 
