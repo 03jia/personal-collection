@@ -1,7 +1,7 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.7
-- 日期：2026-11-28
+- 版本：v1.9
+- 日期：2026-11-29
 - 状态：与当前 Server Actions 实现一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
 
@@ -1170,7 +1170,9 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }` |
 | `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"` | `{ ok: true }` |
 | `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
-| `listMemosAction(input)` | `{ status: "inbox" \| "done", q?: string, tag?: string, offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
+| `listMemosAction(input)` | `{ status?: "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
+| `getMemoSummaryAction(input)` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { inbox, done, today }, tags }`，不受当前列表搜索、标签或分页影响 |
+| `listMemoDaysAction(input)` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，每日待处理/全部数量及当前用户最早现存记录的 ISO 创建时间；无记录日期不返回行，无随记时 firstCreatedAt 为 null |
 
 `memo` 包含 id、userId、body、sourceUrl、tags、status、doneAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
 
@@ -1178,8 +1180,11 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 创建时只有未传 `sourceUrl` 才从正文提取第一个 http(s) 链接；显式 `null` / 空字符串表示不设来源。来源通过 `normalizeUrl` 规范化，非法来源视为空；不抓取网页。传入来源字符串的长度上限为 2000 字符。
 - 更新只改正文、来源和标签；状态切换写 `updatedAt`，`done` 写 `doneAt`，移回 `inbox` 清空 `doneAt`。删除为硬删除，客户端使用 `Confirm` 确认。
 - 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
-- 记录框与编辑弹窗的标签建议由服务端页面调用 `listMemoTags(userId)` 读取，不新增公共 Action。该查询只统计当前用户全部随记，按次数降序、名称升序。
+- 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；挂载和成功写入后由 `getMemoSummaryAction` 更新侧栏统计与标签。该 Action 先鉴权、校验日期区间，并行读取当前用户待处理、已处理、区间内记录数和全部标签；不接受客户端 userId。标签按次数降序、名称升序。
+- 列表省略 `status` 时查询两种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
 - `q` trim 后在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；不单独转义 `%` / `_`。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合；列表与计数使用相同条件。
+- 两种状态的列表均按创建时间倒序、id 倒序分页，页面以设备本地创建日期分组；处理时间仍照常记录。
+- 月历 Action 先鉴权，再校验起止 ISO 时间、先后关系、最大 32 天及有效时区；使用会话 userId，忽略客户端 userId、状态、标签等额外参数。并行调用 `listMemoDays` 按该时区创建日期聚合完整记录、`getFirstMemoCreatedAt(userId)` 读取当前用户最早现存记录时间，均不受列表筛选或分页影响。客户端转换本地日期，将展示和翻月限制在首条记录日至今天；重新打开或切月时更新边界和统计，旧月份迟到响应不覆盖当前月。日期筛选复用列表的半开时间区间，与状态、q、tag 同时生效。
 - 写入成功后 revalidate `/memos`；创建、状态变更和删除还会 revalidate `/sites`、`/skills`，使侧栏待处理计数更新。列表与导出为只读操作，不刷新路径。
 
 | 场景 | `message` |
@@ -1188,5 +1193,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | id 非法、记录不存在或不属于当前用户 | `这条随记不存在或已删除` |
 | 状态非法 | `随记状态不正确` |
 | 列表参数非法 | `筛选条件不正确` |
+| 侧栏摘要日期参数非法 | `日期范围不正确` |
+| 月历范围或时区非法 | `日期范围或时区不正确，请重新打开日期选择器` |
 
 鉴权失效与未知异常复用 §1.3；客户端 Action 失败使用 `notifyFailure()`，不会显示连接串或数据库原始错误。

@@ -349,6 +349,7 @@
 
 .kind-switch {
   display: flex;
+  flex-shrink: 0;
   gap: 2px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--subtle) 55%, transparent);
@@ -361,9 +362,10 @@
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   border-radius: 8px;
-  padding: 7px 8px;
+  min-height: 36px;
+  padding: 7px 6px;
   font-size: 12.5px;
   color: var(--muted);
   transition:
@@ -384,6 +386,10 @@
 
 .kind-switch.is-compact {
   flex-direction: column;
+}
+
+.kind-switch.is-compact .kind-switch-item {
+  justify-content: center;
 }
 
 .side-action-secondary {
@@ -478,6 +484,11 @@
 }
 
 @media (pointer: coarse) {
+  .kind-switch-item,
+  .nav-row {
+    min-height: 44px;
+  }
+
   .collection-tree-row {
     min-height: 44px;
   }

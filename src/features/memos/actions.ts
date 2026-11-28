@@ -7,20 +7,28 @@ import {
   countMemos,
   createMemo,
   deleteMemo,
+  getFirstMemoCreatedAt,
   listMemos,
+  listMemoTags,
+  listMemoDays,
   setMemoStatus,
   updateMemo,
   type Memo,
+  type MemoTag,
+  type MemoDayCount,
 } from "@/server/db/memos";
 import { normalizeUrl } from "@/lib/validation";
 import { extractFirstUrl } from "./parse";
 import {
   createMemoSchema,
   memoStatusSchema,
+  memoDateRangeSchema,
+  memoCalendarSchema,
   listMemosSchema,
   updateMemoSchema,
   MEMO_PAGE_SIZE,
   type MemoStatus,
+  type MemoTotals,
 } from "./schema";
 import { guard, type Failure } from "@/features/collection/action-guard";
 
@@ -148,4 +156,39 @@ export async function listMemosAction(
     },
     { scope: "memos.list" },
   );
+}
+
+export async function getMemoSummaryAction(
+  input: unknown,
+): Promise<ActionResult<{ totals: MemoTotals; tags: MemoTag[] }>> {
+  return guard(
+    async () => {
+      const user = await requireUser();
+      const parsed = memoDateRangeSchema.safeParse(input);
+      if (!parsed.success) return { ok: false as const, message: "日期范围不正确" };
+      const [inbox, done, today, tags] = await Promise.all([
+        countMemos({ userId: user.id, status: "inbox" }),
+        countMemos({ userId: user.id, status: "done" }),
+        countMemos({ userId: user.id, ...parsed.data }),
+        listMemoTags(user.id),
+      ]);
+      return { ok: true as const, totals: { inbox, done, today }, tags };
+    },
+    { scope: "memos.summary" },
+  );
+}
+
+export async function listMemoDaysAction(
+  input: unknown,
+): Promise<ActionResult<{ days: MemoDayCount[]; firstCreatedAt: string | null }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = memoCalendarSchema.safeParse(input);
+    if (!parsed.success) return { ok: false as const, message: "日期范围或时区不正确，请重新打开日期选择器" };
+    const [days, firstCreatedAt] = await Promise.all([
+      listMemoDays({ ...parsed.data, userId: user.id }),
+      getFirstMemoCreatedAt(user.id),
+    ]);
+    return { ok: true as const, days, firstCreatedAt };
+  }, { scope: "memos.calendar" });
 }

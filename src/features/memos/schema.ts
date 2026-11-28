@@ -6,6 +6,9 @@ export const MEMO_SOURCE_MAX = 2000;
 
 export const memoStatuses = ["inbox", "done"] as const;
 export type MemoStatus = (typeof memoStatuses)[number];
+export type MemoViewFilter = MemoStatus | "all" | "today";
+export type MemoDateRange = { createdFrom: string; createdBefore: string };
+export type MemoTotals = { inbox: number; done: number; today?: number };
 
 const bodySchema = z
   .string()
@@ -29,9 +32,33 @@ export const updateMemoSchema = z.object({
 
 export const memoStatusSchema = z.enum(memoStatuses);
 
+const dateTimeSchema = z.string().datetime({ offset: true });
+function validDateRange(input: Partial<MemoDateRange>) {
+  if (!input.createdFrom && !input.createdBefore) return true;
+  return Boolean(input.createdFrom && input.createdBefore &&
+    Date.parse(input.createdFrom) < Date.parse(input.createdBefore));
+}
+
+export const memoDateRangeSchema = z.object({
+  createdFrom: dateTimeSchema,
+  createdBefore: dateTimeSchema,
+}).refine(validDateRange);
+
+export const memoCalendarSchema = z.object({
+  createdFrom: dateTimeSchema,
+  createdBefore: dateTimeSchema,
+  timeZone: z.string().min(1).max(100).refine((timeZone) => {
+    try { new Intl.DateTimeFormat("en", { timeZone }); return true; } catch { return false; }
+  }),
+}).refine(validDateRange).refine((input) =>
+  Date.parse(input.createdBefore) - Date.parse(input.createdFrom) <= 32 * 86400000,
+);
+
 export const listMemosSchema = z.object({
-  status: memoStatusSchema,
+  status: memoStatusSchema.optional(),
+  createdFrom: dateTimeSchema.optional(),
+  createdBefore: dateTimeSchema.optional(),
   q: z.string().trim().optional(),
   tag: z.string().trim().min(1).max(20).optional(),
   offset: z.number().int().min(0),
-});
+}).refine(validDateRange);

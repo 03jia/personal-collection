@@ -4,8 +4,12 @@ import { useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import {
   BookmarkIcon,
+  CalendarIcon,
+  CheckIcon,
+  ChevronIcon,
   FolderIcon,
   InboxIcon,
+  ListIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PenIcon,
@@ -15,10 +19,12 @@ import {
   UploadIcon,
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { UNFILED } from "@/features/collection/folders";
 import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
 import type { PublicSettings } from "@/features/settings/types";
+import type { MemoTotals, MemoViewFilter } from "@/features/memos/schema";
 import { cn } from "@/lib/utils";
 import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
@@ -26,26 +32,37 @@ import { FolderRail } from "./folder-rail";
 import { LogoutButton } from "./logout-button";
 import { SidebarTagsDialog } from "./sidebar-tags-dialog";
 
-export type SidebarProps = {
-  kind: CollectionKind;
+type SharedSidebarConfig = {
   email: string;
   settings: PublicSettings;
-  folders: Folder[];
   tags: { name: string; count: number }[];
-  folder: string | null;
   tag: string | null;
-  stats: { total: number; thisWeek: number };
-  unfiledCount: number;
   memosInbox?: number;
   onCreate: () => void;
   onImport?: () => void;
   onBookmarklet?: () => void;
   onManageTags?: () => void;
+  onTag: (name: string | null) => void;
+  actionLabel?: string;
+};
+
+export type SidebarConfig = SharedSidebarConfig & ({
+  kind: CollectionKind;
+  folders: Folder[];
+  folder: string | null;
+  stats: { total: number; thisWeek: number };
+  unfiledCount: number;
   onFolder: (id: string | null) => void;
   onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
   onFolderDeleted?: (id: string) => void;
-  onTag: (name: string | null) => void;
-  actionLabel?: string;
+} | {
+  kind: "memos";
+  memoView: MemoViewFilter;
+  memoTotals: MemoTotals;
+  onMemoView: (view: MemoViewFilter) => void;
+});
+
+export type SidebarProps = SidebarConfig & {
   onNavigate?: () => void;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -54,21 +71,16 @@ export type SidebarProps = {
 export function CollectionSidebar(props: SidebarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
-  const {
-    kind,
-    email,
-    settings,
-    folders,
-    tags,
-    folder,
-    tag,
-    stats,
-    unfiledCount,
-  } = props;
+  const [tagsExpanded, setTagsExpanded] = useState(true);
+  const { kind, email, settings, tags, tag } = props;
   const collapsed = props.collapsed ?? false;
+  const memoTags = tags.slice(0, 8);
+  if (tag && !memoTags.some((item) => item.name === tag)) {
+    memoTags.splice(7, 1, tags.find((item) => item.name === tag) ?? { name: tag, count: 0 });
+  }
 
   function selectFolder(id: string | null) {
-    props.onFolder(id);
+    if (props.kind !== "memos") props.onFolder(id);
     props.onNavigate?.();
   }
 
@@ -100,6 +112,48 @@ export function CollectionSidebar(props: SidebarProps) {
           </button>
         )}
       </div>
+
+      <nav
+        aria-label="主要导航"
+        className={cn("kind-switch mt-3", collapsed && "is-compact")}
+      >
+        {collectionKinds.map((item) => (
+          <Link
+            key={item}
+            href={collectionKindMeta[item].route}
+            onClick={() => props.onNavigate?.()}
+            prefetch
+            aria-label={collectionKindMeta[item].label}
+            title={collapsed ? collectionKindMeta[item].label : undefined}
+            aria-current={item === kind ? "page" : undefined}
+            className={cn("kind-switch-item", item === kind && "is-active")}
+          >
+            {item === "site" ? <InboxIcon size={14} /> : <SparklesIcon size={14} />}
+            {!collapsed && <span className="min-w-0 truncate">{collectionKindMeta[item].label}</span>}
+            {!collapsed && <LinkPending />}
+          </Link>
+        ))}
+        <Link
+          href="/memos"
+          aria-label="随记"
+          title={collapsed ? "随记" : undefined}
+          onClick={() => props.onNavigate?.()}
+          aria-current={kind === "memos" ? "page" : undefined}
+          className={cn("kind-switch-item", kind === "memos" && "is-active")}
+        >
+          <PenIcon size={14} className="shrink-0" />
+          {!collapsed && (
+            <>
+              <span className="min-w-0 truncate">随记</span>
+              {(props.memosInbox ?? 0) > 0 && (
+                <span className="font-mono text-[10px] tabular-nums opacity-55">
+                  {props.memosInbox}
+                </span>
+              )}
+            </>
+          )}
+        </Link>
+      </nav>
 
       <button
         type="button"
@@ -151,144 +205,143 @@ export function CollectionSidebar(props: SidebarProps) {
         </div>
       )}
 
-      <nav
-        aria-label="收藏分类"
-        className={cn("kind-switch mt-3", collapsed && "is-compact")}
-      >
-        {collectionKinds.map((item) => (
-          <Link
-            key={item}
-            href={collectionKindMeta[item].route}
-            onClick={() => props.onNavigate?.()}
-            prefetch
-            aria-label={collectionKindMeta[item].label}
-            title={collapsed ? collectionKindMeta[item].label : undefined}
-            aria-current={item === kind ? "page" : undefined}
-            className={cn("kind-switch-item", item === kind && "is-active")}
-          >
-            {item === "site" ? <InboxIcon size={14} /> : <SparklesIcon size={14} />}
-            {!collapsed && <span className="truncate">{collectionKindMeta[item].label}</span>}
-            {!collapsed && <LinkPending />}
-          </Link>
-        ))}
-      </nav>
+      <div className="scroll-area mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border pt-2">
+        {props.kind === "memos" ? (!collapsed && <>
+          <nav aria-label="随记视图" className="space-y-1">
+            {([
+              ["all", "全部随记", props.memoTotals.inbox + props.memoTotals.done, <ListIcon key="all" size={16} />],
+              ["inbox", "待处理", props.memoTotals.inbox, <InboxIcon key="inbox" size={16} />],
+              ["done", "已处理", props.memoTotals.done, <CheckIcon key="done" size={16} />],
+              ["today", "今日记录", props.memoTotals.today, <CalendarIcon key="today" size={16} />],
+            ] as const).map(([view, label, count, icon]) => <RailButton
+              key={view} active={props.memoView === view} label={label} count={count} icon={icon}
+              onClick={() => { props.onMemoView(view); props.onNavigate?.(); }}
+            />)}
+          </nav>
+          <div className="mt-4 border-t border-border pt-3">
+            <button type="button" className="side-group min-h-9 w-full" aria-expanded={tagsExpanded}
+              aria-label={tagsExpanded ? "收起随记标签" : "展开随记标签"}
+              onClick={() => setTagsExpanded((value) => !value)}>
+              <span className="section-label">标签</span>
+              <ChevronIcon size={12} className={cn("transition-transform", tagsExpanded && "rotate-90")} />
+            </button>
+            <div role="group" aria-label="按标签筛选" className="flex flex-wrap gap-2 px-1">
+              {(tagsExpanded ? memoTags : memoTags.filter((item) => item.name === tag)).map((item) => <button
+                key={item.name} type="button" className={cn("chip h-8 max-w-full gap-1.5 px-2.5 text-[12px]", tag === item.name && "chip-active")}
+                aria-label={`筛选随记标签 ${item.name}`} aria-pressed={tag === item.name} title={item.name}
+                onClick={() => { props.onTag(tag === item.name ? null : item.name); props.onNavigate?.(); }}>
+                <span className="min-w-0 truncate text-left">{item.name}</span>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-55">{item.count}</span>
+              </button>)}
+            </div>
+            {tagsExpanded && (tags.length > 0 ? <button type="button" onClick={() => setTagsOpen(true)}
+              className="mt-2 min-h-9 px-2 text-left text-[12px] text-muted transition-colors hover:text-ink">
+              查看全部 {tags.length} 个标签
+            </button> : <p className="px-2 text-[12px] leading-relaxed text-muted">记录时添加标签，方便以后查找。</p>)}
+          </div>
+        </>) : <>
+        <div>
+          {collapsed && (
+            <div className="mb-2 flex justify-center">
+              <span className="rail-divider" aria-hidden />
+            </div>
+          )}
+          <nav className="space-y-1">
+            <RailButton
+              active={!props.folder}
+              onClick={() => selectFolder(null)}
+              icon={<InboxIcon size={16} />}
+              label="全部收藏"
+              count={props.stats.total}
+              collapsed={collapsed}
+            />
+            <RailButton
+              active={props.folder === UNFILED}
+              onClick={() => selectFolder(UNFILED)}
+              icon={<FolderIcon size={16} />}
+              label="未分类"
+              count={props.unfiledCount}
+              collapsed={collapsed}
+            />
+          </nav>
+        </div>
 
-      <Link
-        href="/memos"
-        aria-label="随记"
-        title={collapsed ? "随记" : undefined}
-        onClick={() => props.onNavigate?.()}
-        className={cn("nav-row mt-2", collapsed && "is-compact")}
-      >
-        <PenIcon size={16} className="shrink-0 opacity-70" />
         {!collapsed && (
           <>
-            <span className="flex-1 truncate">随记</span>
-            {(props.memosInbox ?? 0) > 0 && <span className="font-mono text-[11px] tabular-nums opacity-55">{props.memosInbox}</span>}
+            <div className="side-group mt-3">
+              <span className="section-label">文件夹</span>
+              <span className="font-mono text-[10px] tabular-nums text-muted/60">
+                {props.folders.length}
+              </span>
+            </div>
+            <div className="min-h-0 flex-1">
+              <FolderRail
+                kind={props.kind}
+                folders={props.folders}
+                selected={props.folder}
+                onFolderCreated={props.onFolderCreated}
+                onFolderDeleted={props.onFolderDeleted}
+                onSelect={(id) => {
+                  selectFolder(id);
+                }}
+              />
+            </div>
           </>
         )}
-      </Link>
 
-      <div className={cn("mt-3 border-t border-border", collapsed ? "pt-3" : "pt-2")}>
-        {collapsed && (
-          <div className="mb-2 flex justify-center">
-            <span className="rail-divider" aria-hidden />
-          </div>
-        )}
-        <nav className="space-y-1">
-          <RailButton
-            active={!folder}
-            onClick={() => selectFolder(null)}
-            icon={<InboxIcon size={16} />}
-            label="全部收藏"
-            count={stats.total}
-            collapsed={collapsed}
-          />
-          <RailButton
-            active={folder === UNFILED}
-            onClick={() => selectFolder(UNFILED)}
-            icon={<FolderIcon size={16} />}
-            label="未分类"
-            count={unfiledCount}
-            collapsed={collapsed}
-          />
-        </nav>
-      </div>
-
-      {!collapsed && (
-        <>
-          <div className="side-group mt-3">
-            <span className="section-label">文件夹</span>
-            <span className="font-mono text-[10px] tabular-nums text-muted/60">
-              {folders.length}
-            </span>
-          </div>
-          <div className="min-h-0 flex-1">
-            <FolderRail
-              kind={kind}
-              folders={folders}
-              selected={folder}
-              onFolderCreated={props.onFolderCreated}
-              onFolderDeleted={props.onFolderDeleted}
-              onSelect={(id) => {
-                selectFolder(id);
-              }}
-            />
-          </div>
-        </>
-      )}
-
-      {!collapsed && tags.length > 0 && (
-        <div className="mt-3 border-t border-border pt-3">
-          <div className="side-group">
-            <span className="section-label">标签</span>
-            {props.onManageTags && (
+        {!collapsed && tags.length > 0 && (
+          <div className="mt-3 border-t border-border pt-3">
+            <div className="side-group">
+              <span className="section-label">标签</span>
+              {props.onManageTags && (
+                <button
+                  type="button"
+                  onClick={props.onManageTags}
+                  className="text-[10px] text-muted transition-colors hover:text-ink"
+                >
+                  管理
+                </button>
+              )}
+            </div>
+            <div className="flex max-h-[3.9rem] flex-wrap gap-1.5 overflow-hidden px-1">
+              {tags.slice(0, 10).map((item) => (
+                <button
+                  key={item.name}
+                  type="button"
+                  onClick={() => {
+                    props.onTag(tag === item.name ? null : item.name);
+                    props.onNavigate?.();
+                  }}
+                  title={item.name}
+                  className={cn(
+                    "chip h-7 max-w-[calc(50%-0.375rem)] gap-1.5 px-2.5 text-[12px]",
+                    tag === item.name && "chip-active",
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate text-left">{item.name}</span>
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-55">
+                    {item.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {tags.length > 0 && (
               <button
                 type="button"
-                onClick={props.onManageTags}
-                className="text-[10px] text-muted transition-colors hover:text-ink"
+                onClick={() => setTagsOpen(true)}
+                className="mt-1.5 px-1 text-[10.5px] text-muted transition-colors hover:text-ink"
               >
-                管理
+                查看全部 {tags.length} 个标签
               </button>
             )}
           </div>
-          <div className="flex max-h-[3.9rem] flex-wrap gap-1.5 overflow-hidden px-1">
-            {tags.slice(0, 10).map((item) => (
-              <button
-                key={item.name}
-                type="button"
-                onClick={() => {
-                  props.onTag(tag === item.name ? null : item.name);
-                  props.onNavigate?.();
-                }}
-                title={item.name}
-                className={cn(
-                  "chip h-7 max-w-[calc(50%-0.375rem)] gap-1.5 px-2.5 text-[12px]",
-                  tag === item.name && "chip-active",
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate text-left">{item.name}</span>
-                <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-55">
-                  {item.count}
-                </span>
-              </button>
-            ))}
-          </div>
-          {tags.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setTagsOpen(true)}
-              className="mt-1.5 px-1 text-[10.5px] text-muted transition-colors hover:text-ink"
-            >
-              查看全部 {tags.length} 个标签
-            </button>
-          )}
-        </div>
-      )}
+        )}
+        </>}
+      </div>
 
       <div
         className={cn(
-          "flex items-center gap-2 border-t border-border",
+          "flex shrink-0 items-center gap-2 border-t border-border",
           collapsed
             ? "mt-auto flex-col px-0 pt-4"
             : "mt-3 justify-between px-1.5 pt-3",
@@ -311,6 +364,7 @@ export function CollectionSidebar(props: SidebarProps) {
           </div>
         )}
         <div className={cn("flex shrink-0 items-center", collapsed ? "flex-col gap-1" : "gap-0.5")}>
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
@@ -372,7 +426,7 @@ function RailButton({
   onClick: () => void;
   icon: React.ReactNode;
   label: string;
-  count: number;
+  count?: number;
   collapsed?: boolean;
 }) {
   return (
@@ -380,6 +434,7 @@ function RailButton({
       type="button"
       onClick={onClick}
       aria-label={label}
+      aria-current={active ? "page" : undefined}
       title={collapsed ? label : undefined}
       className={cn("nav-row", collapsed && "is-compact", active && "is-active")}
     >

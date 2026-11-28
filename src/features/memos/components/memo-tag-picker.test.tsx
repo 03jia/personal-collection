@@ -30,6 +30,8 @@ describe("MemoTagPicker", () => {
 
     expect(onChange).toHaveBeenLastCalledWith(["新标签"]);
     expect(onTagCreated).toHaveBeenCalledWith("新标签");
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ 标签" })).toHaveFocus();
   });
 
   it("does not add a tag when Enter confirms an input method candidate", async () => {
@@ -44,40 +46,24 @@ describe("MemoTagPicker", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("adds on comma and on blur, and does not add duplicates", async () => {
+  it("adds on comma, then closes on blur without creating a draft", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    const onTagCreated = vi.fn();
-    const { rerender } = render(
-      <MemoTagPicker
-        tags={[]}
-        suggestions={suggestions}
-        onChange={onChange}
-        onTagCreated={onTagCreated}
-      />,
-    );
+    render(<MemoTagPicker tags={[]} suggestions={suggestions} onChange={onChange} />);
 
     await user.click(screen.getByRole("button", { name: "+ 标签" }));
     const input = screen.getByRole("textbox", { name: "添加随记标签" });
     await user.type(input, "临时信息,");
     expect(onChange).toHaveBeenLastCalledWith(["临时信息"]);
-    expect(onTagCreated).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
 
-    rerender(
-      <MemoTagPicker
-        tags={["临时信息"]}
-        suggestions={suggestions}
-        onChange={onChange}
-        onTagCreated={onTagCreated}
-      />,
-    );
-    await user.type(input, "临时信息");
-    await user.tab();
+    await user.click(screen.getByRole("button", { name: "+ 标签" }));
+    const draftInput = screen.getByRole("textbox", { name: "添加随记标签" });
+    await user.type(draftInput, "未完成");
+    fireEvent.blur(draftInput, { relatedTarget: document.body });
+
     expect(onChange).toHaveBeenCalledTimes(1);
-
-    await user.type(input, "阅读");
-    await user.tab();
-    expect(onChange).toHaveBeenLastCalledWith(["临时信息", "阅读"]);
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
   });
 
   it("removes selected tags and limits suggestions to eight", async () => {
@@ -126,6 +112,7 @@ describe("MemoTagPicker", () => {
     await user.click(screen.getByRole("button", { name: "+ 标签" }));
     await user.click(screen.getByRole("button", { name: "+ 待办" }));
     expect(onChange).toHaveBeenLastCalledWith(["待办"]);
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
 
     rerender(
       <MemoTagPicker
@@ -134,7 +121,39 @@ describe("MemoTagPicker", () => {
         onChange={onChange}
       />,
     );
+    await user.click(screen.getByRole("button", { name: "+ 标签" }));
     expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "+ 待办" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the picker open while keyboard focus moves to a suggestion", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<MemoTagPicker tags={[]} suggestions={suggestions} onChange={onChange} />);
+
+    await user.click(screen.getByRole("button", { name: "+ 标签" }));
+    const input = screen.getByRole("textbox", { name: "添加随记标签" });
+    expect(input).toHaveFocus();
+    await user.tab();
+
+    const suggestion = screen.getByRole("button", { name: "+ 待办" });
+    expect(suggestion).toHaveFocus();
+    expect(input).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+
+    expect(onChange).toHaveBeenCalledWith(["待办"]);
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+  });
+
+  it("does not add duplicate tags", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<MemoTagPicker tags={["待办"]} suggestions={suggestions} onChange={onChange} />);
+
+    await user.click(screen.getByRole("button", { name: "+ 标签" }));
+    await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "待办{Enter}");
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
   });
 });

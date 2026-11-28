@@ -51,12 +51,7 @@ export function MemoCapture({
   return (
     <section className="memo-capture" aria-labelledby="memo-capture-title">
       <div className="flex items-center justify-between gap-4">
-        <div>
-          <p id="memo-capture-title" className="section-label">
-            快速记录
-          </p>
-          <p className="mt-2 text-[13px] text-muted">想到什么，先记下来…</p>
-        </div>
+        <h2 id="memo-capture-title" className="text-[13px] font-medium">快速记录</h2>
         {saving && <span className="text-[12px] text-muted">保存中…</span>}
       </div>
       <textarea
@@ -70,7 +65,7 @@ export function MemoCapture({
           void submit();
         }}
         disabled={saving}
-        rows={4}
+        rows={3}
         maxLength={5000}
         aria-label="快速记录随记"
         placeholder="想到什么，先记下来…"
@@ -83,9 +78,14 @@ export function MemoCapture({
         onTagCreated={onTagCreated}
         disabled={saving}
       />
-      <p className="memo-capture-hint">
-        {sourceUrl ? `来源：${siteDomain(sourceUrl)}` : "Enter 保存 · Shift+Enter 换行"}
-      </p>
+      <div className="memo-capture-footer">
+        <p className="memo-capture-hint">
+          {sourceUrl ? `来源：${siteDomain(sourceUrl)}` : "Enter 保存 · Shift+Enter 换行"}
+        </p>
+        <button type="button" className="btn btn-primary btn-sm" disabled={saving || !body.trim()} onClick={() => void submit()}>
+          {saving ? "保存中…" : "记下"}
+        </button>
+      </div>
     </section>
   );
 }

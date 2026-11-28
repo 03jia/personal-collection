@@ -1,7 +1,7 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.7
-- 日期：2026-11-28
+- 版本：v1.9
+- 日期：2026-11-29
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
 ## 1. 架构结论
@@ -195,7 +195,7 @@ src/components
 | `base.css` | 基础元素、焦点环、`skip-link`、reduced-motion、动画 keyframes 与工具类、滚动条 |
 | `layout.css` | 页面背景、外壳、顶栏、Masthead、侧栏 |
 | `controls.css` | 命令栏、按钮、表单控件、Tooltips |
-| `memos.css` | 随记单栏布局、快速记录与条目，复用全局 token |
+| `memos.css` | 随记快速记录、日期分组与响应式独立卡片，复用全局 token |
 | `collection.css` | 文件夹带、收藏卡片、列表行、选择栏、空状态 |
 | `overlays.css` | 弹窗与抽屉 |
 | `skills.css` | Skills 搜索、列表与切换器 |
@@ -569,12 +569,17 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 - `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。
 - 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取待处理数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；不新增全局状态。
-- `/memos` 的关键词、标签与状态只保存在页面内存。关键词停顿 300ms 后查询；列表与计数共用筛选条件，请求序号丢弃过期响应，筛选变更从 offset 0 开始，分页携带同一组条件。状态总数与筛选结果数分别维护，写入后按当前筛选对账。
-- `settings` 快照从页面经 `CollectionShell` / `CollectionView` / `SkillsView` 传到侧栏，侧栏左下角账号区展开二级菜单并打开设置模态框；保存资料后 `router.refresh()` 重新取数。
+- `/memos` 首屏并行读取待处理列表、两种状态总数、全部随记标签与公开设置快照；使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`。三个功能入口横向切换，目录仅渲染当前功能内容，共用折叠记忆和移动抽屉。
+- 随记的关键词、单个标签、指定日期与四种视图（全部 / 待处理 / 已处理 / 今日）只保存在页面内存。关键词停顿 300ms 后查询；列表与计数共用筛选条件，请求序号丢弃过期响应，筛选变更从 offset 0 开始，分页携带同一组条件。
+- 设备挂载后以本地零点和下一日零点生成 ISO 半开区间，今日列表查询两种状态；定时器在跨午夜时刷新区间、摘要和当前今日列表。只读 `getMemoSummaryAction` 对当前用户统计 inbox、done、today 与全部标签，不受搜索/分页影响；成功写入后重新读取，并以独立请求序号丢弃旧摘要。
+- 随记列表在两个状态下都按创建时间倒序分页，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
+- `MemoDatePicker` 复用 `Modal`，打开或切月时通过 `listMemoDaysAction` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
+- `settings` 快照从页面经 `CollectionView` / `SkillsView` / `MemosView` 和 `CollectionShell` 传到侧栏；底部齿轮直接打开现有设置模态框，保存资料后 `router.refresh()` 重新取数。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用同一个查询对象生成 `initialKey`；客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。
 - 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL；挂载后应用，接受首帧的一次切换。
 - 主题偏好存 `localStorage` 的 `pc.theme`（`light` / `dark`，缺失即跟随系统）；根布局 `<head>` 的内联脚本在首屏绘制前读取并设置 `<html data-theme>`，避免闪烁；`ThemedToaster` 监听 `data-theme` 同步 sonner 的明暗主题。
+- 共享 `ThemeToggle` 位于侧栏底部，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改、桌面与手机两处实例和系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
 - 客户端列表缓存在 `collection-cache.ts`：模块级 `Map` 只存在于当前标签页，键为 `JSON.stringify(CollectionQuery)`（`kind`、`folderIds`、`unfiled`、`tag`、`q`、`sort`、`partialOnly`），值为 `items` / `total` / `pages`；最多 50 条，访问时移到 `Map` 末尾，超出淘汰最旧条目；同一键同一页的请求用 `inFlight` 去重，`clearCollectionCache()` 同时递增 epoch，让旧请求结果失效。
 - `usePagedBookmarks` 在挂载时把 SSR 的 `initialItems` 写入缓存；筛选变化时命中缓存就直接显示 `items` / `total` / `pages`，不显示骨架屏，并在后台按已缓存的 `pages` 静默重校验；未命中时清空列表并重新取第 1 页。`loadFirstPage`、`loadMore`、`reload` 成功后写回缓存，`loadMore` 追加去重后把 `pages` 加 1；后台重校验失败保留旧数据并调用 `notifyFailure()`。

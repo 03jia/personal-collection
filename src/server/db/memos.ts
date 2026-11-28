@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./client";
 import { memos } from "./schema";
 
@@ -17,6 +17,7 @@ export type Memo = {
 };
 
 export type MemoTag = { name: string; count: number };
+export type MemoDayCount = { date: string; inbox: number; total: number };
 
 function toMemo(row: typeof memos.$inferSelect): Memo {
   return {
@@ -30,7 +31,9 @@ function toMemo(row: typeof memos.$inferSelect): Memo {
 
 export type ListMemosInput = {
   userId: string;
-  status: MemoStatus;
+  status?: MemoStatus;
+  createdFrom?: string;
+  createdBefore?: string;
   q?: string;
   tag?: string;
   limit?: number;
@@ -40,8 +43,10 @@ export type ListMemosInput = {
 function listConditions(input: Omit<ListMemosInput, "limit" | "offset">): SQL[] {
   const conditions: SQL[] = [
     eq(memos.userId, input.userId),
-    eq(memos.status, input.status),
   ];
+  if (input.status) conditions.push(eq(memos.status, input.status));
+  if (input.createdFrom) conditions.push(gte(memos.createdAt, new Date(input.createdFrom)));
+  if (input.createdBefore) conditions.push(lt(memos.createdAt, new Date(input.createdBefore)));
   if (input.tag) conditions.push(sql`${input.tag} = any(${memos.tags})`);
   const keyword = input.q?.trim();
   if (keyword) {
@@ -52,18 +57,12 @@ function listConditions(input: Omit<ListMemosInput, "limit" | "offset">): SQL[] 
   return conditions;
 }
 
-function orderBy(status: MemoStatus): SQL[] {
-  return status === "done"
-    ? [desc(memos.doneAt), desc(memos.id)]
-    : [desc(memos.createdAt), desc(memos.id)];
-}
-
 export async function listMemos(input: ListMemosInput): Promise<Memo[]> {
   const query = getDb()
     .select()
     .from(memos)
     .where(and(...listConditions(input)))
-    .orderBy(...orderBy(input.status));
+    .orderBy(desc(memos.createdAt), desc(memos.id));
 
   const rows = input.limit
     ? await query.limit(input.limit).offset(input.offset ?? 0)
@@ -79,6 +78,30 @@ export async function countMemos(
     .from(memos)
     .where(and(...listConditions(input)));
   return rows[0]?.value ?? 0;
+}
+
+export async function listMemoDays(input: { userId: string; timeZone: string; createdFrom: string; createdBefore: string }): Promise<MemoDayCount[]> {
+  const date = sql<string>`to_char(${memos.createdAt} at time zone ${input.timeZone}, 'YYYY-MM-DD')`;
+  return getDb()
+    .select({
+      date,
+      inbox: sql<number>`(count(*) filter (where ${memos.status} = 'inbox'))::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(memos)
+    .where(and(...listConditions({ userId: input.userId, createdFrom: input.createdFrom, createdBefore: input.createdBefore })))
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
+}
+
+export async function getFirstMemoCreatedAt(userId: string): Promise<string | null> {
+  const rows = await getDb()
+    .select({ createdAt: memos.createdAt })
+    .from(memos)
+    .where(eq(memos.userId, userId))
+    .orderBy(asc(memos.createdAt))
+    .limit(1);
+  return rows[0]?.createdAt.toISOString() ?? null;
 }
 
 export async function exportMemos(userId: string): Promise<Memo[]> {

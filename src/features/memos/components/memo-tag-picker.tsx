@@ -19,18 +19,22 @@ export function MemoTagPicker({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState("");
-  const composingRef = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const tagLimitReached = tags.length >= 8;
 
   function addTag(value: string) {
     const tag = value.trim();
-    setDraft("");
-    if (!tag || tag.length > 20 || tagLimitReached || tags.includes(tag)) return;
+    if (!tag || tag.length > 20 || tagLimitReached) return;
 
-    onChange([...tags, tag]);
-    if (!suggestions.some((suggestion) => suggestion.name === tag)) {
-      onTagCreated?.(tag);
+    setDraft("");
+    if (!tags.includes(tag)) {
+      onChange([...tags, tag]);
+      if (!suggestions.some((suggestion) => suggestion.name === tag)) {
+        onTagCreated?.(tag);
+      }
     }
+    setExpanded(false);
+    triggerRef.current?.focus();
   }
 
   const visibleSuggestions = suggestions
@@ -42,8 +46,19 @@ export function MemoTagPicker({
     .slice(0, 8);
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="随记标签">
+    <div
+      className="flex flex-wrap items-center gap-1.5"
+      role="group"
+      aria-label="随记标签"
+      onBlur={(event) => {
+        const nextTarget = event.relatedTarget;
+        if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+          setExpanded(false);
+        }
+      }}
+    >
       <button
+        ref={triggerRef}
         type="button"
         className="btn btn-secondary btn-sm h-7 px-2 text-[11px]"
         aria-expanded={expanded}
@@ -72,12 +87,11 @@ export function MemoTagPicker({
       {expanded && (
         <div className="w-full basis-full">
           <input
+            autoFocus
             autoComplete="off"
             aria-label="添加随记标签"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            onCompositionStart={() => { composingRef.current = true; }}
-            onCompositionEnd={() => { composingRef.current = false; }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter" || event.key === ",") {
@@ -85,7 +99,6 @@ export function MemoTagPicker({
                 addTag(draft);
               }
             }}
-            onBlur={() => { if (!composingRef.current) addTag(draft); }}
             maxLength={20}
             placeholder={tagLimitReached ? "已达上限" : "输入后回车添加"}
             disabled={disabled || tagLimitReached}

@@ -1,7 +1,7 @@
 # 个人收藏夹 · 数据库设计
 
-- 版本：v1.7
-- 日期：2026-11-28
+- 版本：v1.9
+- 日期：2026-11-29
 - 状态：描述当前 schema；`0000`–`0009` 已在生产库执行
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
 
@@ -287,10 +287,13 @@ create index memos_user_status_created_idx on memos (user_id, status, created_at
 ```
 
 - 所有读取和统计带 `user_id`；更新、状态切换和删除同时匹配 `(id, user_id)`，命中 0 行视为不存在。
-- 待处理按 `created_at desc`，已处理按 `done_at desc`，每页 20 条。
-- 列表与计数共用当前用户、状态、关键词和标签条件：关键词 trim 后在 `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
+- 待处理与已处理均按 `created_at desc, id desc` 分页，每页 20 条；页面按设备本地创建日期分组，翻页后同一天合组。`done_at` 记录处理时间，不用于列表排序。
+- 列表与计数共用当前用户、可选状态、创建时间区间、关键词和标签条件：关键词 trim 后在 `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
 - `exportMemos(userId)` 按用户读取全部状态的随记，不分页；仅 JSON 导出调用，HTML 不查询随记。阶段 B 未修改 schema、索引或迁移，0009 执行记录保持不变。
+- 省略状态时读取全部状态；今日使用 `created_at >= createdFrom AND created_at < createdBefore` 的设备本地日历半开区间，不在客户端筛首屏数据。侧栏待处理、已处理、今日数量分别调用不分页的 `countMemos`，不附加页面的关键词和标签。
 - `listMemoTags(userId)` 从当前用户全部随记展开 `tags`，按使用次数降序、名称升序返回；标签与收藏标签相互独立。
+- `listMemoDays({ userId, timeZone, createdFrom, createdBefore })` 在指定月半开时间范围内，以参数化 `created_at AT TIME ZONE timeZone` 的本地日期聚合每日 `inbox` / `total`，按日期升序返回；无记录日期由月历补零。不带页面状态、标签、关键词或分页条件，不读取正文，不新增表、索引或迁移。
+- `getFirstMemoCreatedAt(userId)` 仅按当前用户筛选、以 `created_at ASC LIMIT 1` 读取最早现存记录的创建时间并返回 ISO 字符串，无记录返回 `null`；不附加月份或状态条件。月历以此限定日期下界，删除最早记录后重开会取得新边界。该只读查询不涉及结构或迁移变更。
 - 不从正文解析 `#标签`，只保存标签控件显式选定的值；删除随记为硬删除。
 
 ## 3. 密码哈希格式

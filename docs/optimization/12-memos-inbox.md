@@ -97,7 +97,7 @@ src/app/styles/memos.css               新样式文件，在 globals.css 里 imp
 - `sourceUrl` 经 `src/lib/validation.ts` 的 `safeHttpUrl` / `normalizeUrl` 处理，非法值视为空，不报错。
 - 成功后调用 `revalidatePath("/memos")`；侧栏计数受影响时同时 revalidate `/sites` 和 `/skills`。
 - 搜索：`q` trim 后拼成 `%${q}%`，在 `body` 和 `source_url` 上做 `ilike`，写法照 `src/server/db/bookmarks.ts` 的 `listConditions`（约 69–77 行）。现有实现**不转义** `%` 和 `_`，本模块保持一致，不单独修复。
-- 排序：待处理按 `created_at desc`；已处理按 `done_at desc`。
+- 排序：待处理与已处理均按 `created_at desc, id desc`，使创建日期分组与分页顺序一致。
 
 ### 4.4 `extractFirstUrl(body)`
 
@@ -112,17 +112,17 @@ src/app/styles/memos.css               新样式文件，在 globals.css 里 imp
 
 1. **顶部**：`Topbar`，或与现有页面一致的标题区，显示“随记”和简短说明，并提供回到“网站”“Skills”的链接。
 2. **快速记录框**：多行 `textarea`，`autoFocus`，占位文案“想到什么，先记下来…”。
-   - Enter 保存，Shift+Enter 换行；先判断 `event.nativeEvent.isComposing`，组字时不提交。
+   - Enter 或“记下”按钮保存，Shift+Enter 换行；先判断 `event.nativeEvent.isComposing`，组字时不提交。
    - 提交中禁用输入，连续回车只保存一次；成功后清空输入框并保持焦点，新条目立刻出现在列表顶部（先在本地插入，再刷新与服务端对账，做法同 PRD F-04 的文件夹）。
    - 输入框下方一行小字：识别到链接时显示“来源：域名”；为空时显示 `Enter 保存 · Shift+Enter 换行`。
    - 标签：记录框下方加标签控件，记录时可以直接选已有标签或新建标签（§4.5.1）。正文不解析 `#xxx`。
-3. **筛选条**：`待处理 N` / `已处理` 两个分段按钮（默认待处理），一个搜索框（输入停顿约 300ms 后搜索，沿用现有搜索框的 debounce 写法），以及当前标签筛选的可清除 chip。
+3. **筛选条**：`待处理 N` / `已处理` 两个分段按钮（默认待处理）和一个搜索框（输入停顿约 300ms 后搜索）。下面固定显示当前用户已有标签的筛选 chip，点击切换标签筛选，再点选中项取消；标签过多时手机端横向滚动，不挤压记录列表。
    - 筛选状态不写入 URL（第一版不做，保持简单）。
-4. **列表**：每条显示正文（保留换行，超过 6 行折叠，点击展开）、来源域名（新标签页打开，`rel="noopener noreferrer"`）、标签 chip（点击即按该标签筛选）、相对时间。
+4. **列表**：按随记创建时的设备本地日期分组，日期倒序；同一天内按创建时间倒序，翻页加载后同日条目仍合并到同一组。每条显示正文（保留换行，超过 6 行折叠，点击展开）、来源域名（新标签页打开，`rel="noopener noreferrer"`）、标签 chip（点击即按该标签筛选）、相对时间。
    - 行操作：`标记已处理` / `移回待处理`、`编辑`（弹窗：正文、来源、标签）、`转成网站收藏`（有来源时才显示，跳 `/save?url=<来源>&title=<正文前 60 字>`）、`删除`（`Confirm` 二次确认）。
    - 标记已处理后，该条从当前列表移除，并提示“已处理 · 撤销”，撤销即调用 `setMemoStatusAction(id, "inbox")`。
    - 底部“加载更多”，每页 `MEMO_PAGE_SIZE` 条。
-5. **空状态**：待处理为空时显示“收件箱清空了”；首次使用时说明“在手机上把本页添加到主屏幕，随时记一笔”。
+5. **空状态**：待处理为空时显示“收件箱清空了”，提示“临时信息和待办念头，都可以在上方记下来。”；主屏幕功能暂缓。
 
 视觉沿用 `docs/design.md` 和 `src/app/styles/tokens.css` 里的 token、按钮和 chip 类名，不引入新颜色。浅色和深色都要正常显示。
 
@@ -132,7 +132,8 @@ src/app/styles/memos.css               新样式文件，在 globals.css 里 imp
 
 - 位置：快速记录框正下方一行。默认收起，只显示一个“+ 标签”小按钮，以及已选标签的 chip（带 × 移除）；点“+ 标签”展开一个单行输入框和常用标签建议。手机上也不要挤占输入区。
 - 选已有标签：建议 chip 来自 `listMemoTags(userId)`，即当前用户所有随记的标签，按使用次数降序，同次数按名称排序。最多显示 8 个，已选的不再显示，点击即加入。输入框里有文字时，建议按包含关系过滤。
-- 新建标签：在标签输入框里输入后按 Enter 或逗号加入；失焦时如果有内容，也加入。规则同收藏标签：trim 后 1–20 字符、最多 8 个、重复不加；`isComposing` 时不处理。写法参照 `src/features/sites/components/bookmark-dialog.tsx` 约 380–435 行的标签区，在 `src/features/memos/components/memo-tag-picker.tsx` 里写一份，**不**把收藏弹窗的标签区抽成共享组件（跨模块重构）。
+- 新建标签：在标签输入框里输入后按 Enter 或逗号加入；标签成功加入后收起选择区，已选 chip 仍显示。失焦时收起选择区但不创建未提交的草稿。规则同收藏标签：trim 后 1–20 字符、最多 8 个、重复不加；`isComposing` 时不处理。键盘焦点移到同一控件内的建议按钮时不收起，以便使用键盘选择。写法参照 `src/features/sites/components/bookmark-dialog.tsx` 约 380–435 行的标签区，在 `src/features/memos/components/memo-tag-picker.tsx` 里写一份，**不**把收藏弹窗的标签区抽成共享组件（跨模块重构）。
+- 选已有标签：点击建议 chip 加入后收起选择区，已选 chip 保留。
 - 键盘：标签输入框里的 Enter 只加标签，**不**保存随记；正文框里的 Enter 保存随记，同时带上已选标签。
 - 保存成功后，正文和已选标签一起清空，焦点回到正文框；新建的标签立刻加入本地建议列表，不用刷新页面。
 - 编辑弹窗复用同一个 `memo-tag-picker`。
@@ -140,7 +141,7 @@ src/app/styles/memos.css               新样式文件，在 globals.css 里 imp
 
 ### 4.6 侧栏入口与待处理计数（阶段 B）
 
-- 在 `collection-sidebar.tsx` 的分类导航（`kind-switch`）下方加一个 `Link href="/memos"`，图标用 `src/components/icons.tsx` 里已有的图标（没有合适的就从 `lucide-react` 加一个导出），文案为“随记”，右侧显示待处理数量（为 0 时不显示）。折叠状态下只显示图标和 `title`。
+- 在 `collection-sidebar.tsx` 的分类导航（`kind-switch`）中与“网站”“Skills”并列加入 `Link href="/memos"`，图标用 `src/components/icons.tsx` 里已有的图标（没有合适的就从 `lucide-react` 加一个导出），文案为“随记”，右侧显示待处理数量（为 0 时不显示）。折叠状态下只显示图标和 `title`。
 - 数量由 `src/app/sites/page.tsx`、`src/app/skills/page.tsx` 在现有 `Promise.all` 里加一个 `countMemos(user.id, "inbox")`，通过 `SidebarConfig` 新增的可选字段 `memosInbox?: number` 传进去。不新建全局状态。
 
 ### 4.7 导出（阶段 B）
@@ -170,7 +171,7 @@ src/app/styles/memos.css               新样式文件，在 globals.css 里 imp
 
 **阶段 B：搜索、侧栏入口与导出**（分支 `feat/opt-12b-memos-review`）
 
-1. 加入搜索和标签筛选（§4.5 第 3 点）。
+1. 加入搜索、可见标签筛选行和按创建日期分组的随记列表（§4.5 第 3、4 点）；筛选 chip 在移动端横向滚动。
 2. 侧栏入口与计数（§4.6）。
 3. JSON 导出（§4.7）。
 
@@ -188,6 +189,7 @@ src/app/styles/memos.css               新样式文件，在 globals.css 里 imp
 | Action | `src/features/memos/actions.test.ts` | 未登录返回 `UNAUTHENTICATED`；空正文和超长正文被拒；自动提取来源；`update` / `setStatus` / `delete` 调用 db 层时都带 `user.id`；状态非法被拒；超过 8 个标签或单个超过 20 字符被拒 |
 | 组件 | `src/features/memos/components/memo-capture.test.tsx` | Enter 提交、Shift+Enter 不提交、`isComposing` 不提交、提交中重复回车只调用一次 |
 | 组件（B） | `memos-view.test.tsx` 或侧栏测试 | 待处理数量为 0 时不显示 |
+| 组件（B） | `memos-view.test.tsx`、`memo-tag-picker.test.tsx` | 日期分组、同日排序和翻页合组；Enter/建议选择后收起；失焦收起但不创建；标签筛选行能切换 |
 | 导出（B） | `export.test.ts`、`route.test.ts` | JSON 含 `memos`，HTML 不含 |
 
 每阶段至少运行：`npm run lint`、`npm run typecheck`、`npm test`；阶段 A 和 B 还要跑一次 `npm run build`。
@@ -211,7 +213,10 @@ src/app/styles/memos.css               新样式文件，在 globals.css 里 imp
 阶段 B：
 
 - 搜索正文里的 2 个汉字能命中；点击标签 chip 只显示该标签的条目，再点一次取消。
-- `/sites` 和 `/skills` 侧栏显示“随记 N”，N 与待处理数量一致；新增或处理一条后刷新页面，数量随之变化。
+- 待处理和已处理条目均按设备本地创建日期分组、日期倒序；同日内按创建时间倒序，加载更多不会拆散同一天。
+- 标签筛选行展示已有标签并能选中/取消；390px 下可以横向滚动标签行，不出现整页横向溢出。
+- 标签创建成功或选择已有标签后选择区收起，chip 保留；焦点离开标签控件后收起且不创建草稿，键盘仍可进入建议并选择。
+- `/sites` 和 `/skills` 侧栏在同一分类导航组内显示“随记 N”，N 与待处理数量一致；新增或处理一条后刷新页面，数量随之变化。
 - JSON 导出包含 `memos`。
 
 阶段 C：

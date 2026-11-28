@@ -1,43 +1,32 @@
 @layer components {
   .memo-page {
-    max-width: 56rem;
+    max-width: 88rem;
     margin: 0 auto;
-    padding: 42px 20px 96px;
+    padding: 28px 20px 96px;
   }
 
   .memo-heading {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 24px;
     border-bottom: 1px solid var(--border);
-    padding-bottom: 22px;
-  }
-
-  .memo-heading-links {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
+    padding-bottom: 20px;
   }
 
   .memo-capture {
-    margin-top: 28px;
+    margin-top: 20px;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--surface);
-    padding: 20px;
+    padding: 16px;
     box-shadow: var(--shadow-card);
   }
 
   .memo-capture-field {
     display: block;
     width: 100%;
-    min-height: 124px;
+    min-height: 100px;
     resize: vertical;
     border: 0;
     background: transparent;
-    padding: 18px 0 4px;
+    padding: 12px 0 4px;
     font-size: 17px;
     line-height: 1.7;
     color: var(--ink);
@@ -56,11 +45,19 @@
     opacity: 0.55;
   }
 
-  .memo-capture-hint {
-    min-height: 20px;
+  .memo-capture-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
     border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
     margin-top: 12px;
     padding-top: 10px;
+  }
+
+  .memo-capture-hint {
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--muted);
@@ -68,55 +65,98 @@
 
   .memo-toolbar {
     display: flex;
-    gap: 4px;
+    gap: 12px;
     margin-top: 30px;
     border-bottom: 1px solid var(--border);
   }
 
-  .memo-tab {
-    min-height: 42px;
-    border-bottom: 2px solid transparent;
-    padding: 0 12px;
-    color: var(--muted);
-    font-size: 13px;
-    transition: color 160ms ease, border-color 160ms ease;
-  }
-
-  .memo-tab span {
-    margin-left: 5px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    opacity: 0.7;
-  }
-
-  .memo-tab:hover,
-  .memo-tab.is-active {
-    color: var(--ink);
-  }
-
-  .memo-tab.is-active {
-    border-color: var(--ink);
+  .memo-filter-summary {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
   }
 
   .memo-list {
-    overflow: hidden;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .memo-days {
+    display: grid;
+    gap: 24px;
     margin-top: 18px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    box-shadow: var(--shadow-card);
+  }
+
+  .memo-day-heading {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 12px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 550;
+  }
+
+  .memo-day-heading::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: var(--border);
+  }
+
+  .memo-day-heading time {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .memo-day-number {
+    font-size: 32px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+
+  .memo-day-detail {
+    display: grid;
+    gap: 2px;
+    font-size: 11px;
+  }
+
+  .memo-day-detail > :first-child {
+    font-size: 13px;
+    color: var(--ink);
   }
 
   .memo-item {
     display: flex;
-    align-items: flex-start;
-    gap: 22px;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
-    padding: 22px 20px;
+    min-width: 0;
+    flex-direction: column;
+    gap: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    padding: 16px;
+    transition: transform 260ms var(--ease-out-soft), border-color 260ms ease, box-shadow 260ms ease;
   }
 
-  .memo-item:last-child {
-    border-bottom: 0;
+  .memo-item:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  }
+
+  .memo-item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12px;
   }
 
   .memo-body {
@@ -134,11 +174,128 @@
   }
 
   .memo-item-actions {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     flex-shrink: 0;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    align-items: center;
     gap: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+    padding-top: 12px;
+  }
+
+  .memo-status-button {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .memo-item-actions .icon-button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  @media (hover: hover) {
+    .memo-item:hover {
+      border-color: color-mix(in srgb, var(--ink) 25%, var(--border));
+      transform: translateY(var(--lift-md));
+      box-shadow: var(--shadow-lift);
+    }
+  }
+
+  .memo-date-active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .memo-calendar-panel {
+    max-width: 30rem;
+  }
+
+  .memo-calendar-month {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-block: 20px 12px;
+    font-weight: 550;
+  }
+
+  .memo-calendar-week,
+  .memo-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    text-align: center;
+  }
+
+  .memo-calendar-week {
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .memo-calendar-day {
+    display: flex;
+    min-width: 0;
+    min-height: 56px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    padding: 4px 0;
+    color: var(--muted);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    transition: background 180ms ease, border-color 180ms ease;
+  }
+
+  .memo-calendar-day small {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-size: 10px;
+  }
+
+  .memo-calendar-day.has-memos {
+    background: var(--subtle);
+    color: var(--ink);
+  }
+
+  .memo-calendar-day[aria-current="date"] > :first-child {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .memo-calendar-day:hover:not(:disabled),
+  .memo-calendar-day[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+    color: var(--accent);
+  }
+
+  .memo-calendar-day:disabled {
+    cursor: wait;
+  }
+
+  .memo-calendar-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 16px;
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .memo-item:hover {
+      transform: none;
+    }
   }
 
   .memo-empty {
@@ -165,44 +322,79 @@
 
   @media (min-width: 640px) {
     .memo-page {
-      padding: 52px 32px 110px;
+      padding: 36px 32px 110px;
     }
+
   }
 
   @media (min-width: 1024px) {
     .memo-page {
-      padding: 68px 48px 130px;
+      padding: 40px 48px 130px;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .memo-list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1440px) {
+    .memo-item-actions {
+      display: flex;
+    }
+
+    .memo-status-button {
+      width: auto;
+    }
+
+    .memo-item-actions .icon-button {
+      width: 32px;
+      min-height: 32px;
     }
   }
 
   @media (min-width: 1440px) {
     .memo-page {
-      padding: 76px 64px 150px;
+      padding: 48px 64px 150px;
     }
   }
 
   @media (max-width: 639px) {
-    .memo-heading {
-      align-items: flex-start;
-      flex-direction: column;
+    .memo-page {
+      padding-inline: 16px;
     }
 
-    .memo-heading-links {
-      justify-content: flex-start;
+    .memo-list {
+      gap: 10px;
     }
 
     .memo-item {
-      flex-direction: column;
-      gap: 16px;
+      gap: 12px;
+      padding: 12px;
+    }
+
+    .memo-body {
+      font-size: 14px;
     }
 
     .memo-item-actions {
-      width: 100%;
-      justify-content: flex-start;
+      gap: 0;
     }
 
-    .memo-item-actions .btn {
-      min-height: 40px;
+    .memo-item-actions .icon-button {
+      min-width: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .memo-item-actions .btn,
+    .memo-item-actions .icon-button {
+      min-height: 44px;
+    }
+
+    .memo-item-actions .icon-button {
+      min-width: 44px;
     }
   }
 }

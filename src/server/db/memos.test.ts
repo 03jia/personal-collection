@@ -7,7 +7,7 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countMemos, deleteMemo, exportMemos, listMemos, listMemoTags, setMemoStatus, updateMemo } from "./memos";
+import { countMemos, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, setMemoStatus, updateMemo } from "./memos";
 
 const userB = "11111111-1111-4111-8111-111111111111";
 const memoA = "22222222-2222-4222-8222-222222222222";
@@ -16,6 +16,33 @@ describe("memo queries", () => {
   beforeEach(() => {
     queryMock.mockReset();
     queryMock.mockResolvedValue({ rows: [] });
+  });
+
+  it("reads only the current user's earliest creation time and returns null without records", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [["2026-10-13T16:30:00.000Z"]] });
+    expect(await getFirstMemoCreatedAt(userB)).toBe("2026-10-13T16:30:00.000Z");
+    expect(await getFirstMemoCreatedAt(userB)).toBeNull();
+    for (const [query, params] of queryMock.mock.calls) {
+      expect(query.text).toContain('where "memos"."user_id" = $1');
+      expect(query.text).toContain('order by "memos"."created_at" asc limit');
+      expect(query.text).not.toContain('"status"');
+      expect(params).toEqual([userB, 1]);
+    }
+  });
+
+  it("aggregates daily inbox/total counts in the device time zone without pagination or status filters", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [["2026-11-29", 2, 5]] });
+    const input = { userId: userB, timeZone: "Asia/Shanghai", createdFrom: "2026-10-31T16:00:00.000Z", createdBefore: "2026-11-30T16:00:00.000Z" };
+    expect(await listMemoDays(input)).toEqual([{ date: "2026-11-29", inbox: 2, total: 5 }]);
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).toContain('"created_at" at time zone');
+    expect(query.text).toContain("count(*) filter");
+    expect(query.text).toContain('"memos"."user_id" =');
+    expect(query.text).toContain('"memos"."created_at" >=');
+    expect(query.text).toContain('"memos"."created_at" <');
+    expect(query.text).toContain("group by 1 order by 1");
+    expect(query.text).not.toContain("limit");
+    expect(params).toEqual(expect.arrayContaining([userB, "Asia/Shanghai", input.createdFrom, input.createdBefore]));
   });
 
   it("limits tag statistics to the current user and orders by count descending then name", async () => {
@@ -43,14 +70,13 @@ describe("memo queries", () => {
     }
   });
 
-  it("scopes lists by user and status and orders each state by its correct timestamp", async () => {
+  it("scopes lists by user and status and pages both states in creation order", async () => {
     await listMemos({ userId: userB, status: "inbox", limit: 20 });
     await listMemos({ userId: userB, status: "done", limit: 20 });
 
-    const [inbox, done] = queryMock.mock.calls;
-    expect(inbox[0].text).toContain('"memos"."created_at" desc');
-    expect(done[0].text).toContain('"memos"."done_at" desc');
     for (const [query, params] of queryMock.mock.calls) {
+      expect(query.text).toContain('order by "memos"."created_at" desc, "memos"."id" desc');
+      expect(query.text).not.toContain('"memos"."done_at" desc');
       expect(query.text).toContain('"memos"."user_id" = $1');
       expect(params[0]).toBe(userB);
     }
@@ -89,5 +115,20 @@ describe("memo queries", () => {
     expect(params).toEqual([userB]);
     expect(query.text).not.toContain('"status" =');
     expect(query.text).not.toContain("limit");
+  });
+
+  it("queries all statuses within a half-open local-day UTC range for both lists and counts", async () => {
+    const range = { createdFrom: "2026-11-28T16:00:00.000Z", createdBefore: "2026-11-29T16:00:00.000Z" };
+    await listMemos({ userId: userB, ...range, tag: "待办", limit: 20, offset: 20 });
+    await countMemos({ userId: userB, ...range, tag: "待办" });
+
+    for (const [query, params] of queryMock.mock.calls) {
+      expect(query.text).toContain('"memos"."user_id" = $1');
+      expect(query.text).not.toContain('"memos"."status" =');
+      expect(query.text).toContain('"memos"."created_at" >=');
+      expect(query.text).toContain('"memos"."created_at" <');
+      expect(params).toEqual(expect.arrayContaining([userB, "待办", range.createdFrom, range.createdBefore]));
+    }
+    expect(queryMock.mock.calls[0][1].slice(-2)).toEqual([20, 20]);
   });
 });

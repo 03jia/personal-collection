@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Bookmark,
+  CalendarDays,
   Check,
   ChevronRight,
   Copy,
@@ -13,6 +14,7 @@ import {
   List,
   LogOut,
   Menu,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -21,6 +23,8 @@ import {
   Search,
   Settings,
   Sparkles,
+  Sun,
+  Tag,
   TriangleAlert,
   Trash2,
   Upload,
@@ -62,3 +66,7 @@ export const WarningIcon = createIcon(TriangleAlert, 14);
 export const CopyIcon = createIcon(Copy, 14);
 export const RefreshIcon = createIcon(RefreshCw, 14);
 export const UploadIcon = createIcon(Upload, 14);
+export const CalendarIcon = createIcon(CalendarDays, 14);
+export const TagIcon = createIcon(Tag, 14);
+export const MoonIcon = createIcon(Moon, 14);
+export const SunIcon = createIcon(Sun, 14);

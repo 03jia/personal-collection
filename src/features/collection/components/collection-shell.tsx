@@ -6,32 +6,7 @@ import { ChevronIcon, MenuIcon } from "@/components/icons";
 import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
 import { readPreference, writePreference } from "@/lib/preferences";
-import type { CollectionKind } from "@/lib/kinds";
-import type { PublicSettings } from "@/features/settings/types";
-import type { Folder } from "@/server/db/bookmarks";
-import { CollectionSidebar } from "./collection-sidebar";
-
-type SidebarConfig = {
-  kind: CollectionKind;
-  email: string;
-  settings: PublicSettings;
-  folders: Folder[];
-  tags: { name: string; count: number }[];
-  folder: string | null;
-  tag: string | null;
-  stats: { total: number; thisWeek: number };
-  unfiledCount: number;
-  memosInbox?: number;
-  actionLabel?: string;
-  onCreate: () => void;
-  onImport?: () => void;
-  onBookmarklet?: () => void;
-  onManageTags?: () => void;
-  onFolder: (id: string | null) => void;
-  onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
-  onFolderDeleted?: (id: string) => void;
-  onTag: (name: string | null) => void;
-};
+import { CollectionSidebar, type SidebarConfig } from "./collection-sidebar";
 
 export function CollectionShell({
   sidebar,
@@ -41,14 +16,18 @@ export function CollectionShell({
   actions,
   overlay,
   children,
+  rootLabel = "全部收藏",
+  contentClassName = "page-content",
 }: {
   sidebar: SidebarConfig;
   path: { id: string; name: string }[];
   onRoot: () => void;
-  onPathFolder: (id: string) => void;
+  onPathFolder?: (id: string) => void;
   actions: React.ReactNode;
   overlay?: React.ReactNode;
   children: React.ReactNode;
+  rootLabel?: string;
+  contentClassName?: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -107,18 +86,18 @@ export function CollectionShell({
                 onClick={onRoot}
                 className="shrink-0"
               >
-                全部收藏
+                {rootLabel}
               </button>
               {path.map((item) => (
                 <span key={item.id} className="flex min-w-0 items-center gap-1.5">
                   <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                  <button
+                  {onPathFolder ? <button
                     type="button"
                     onClick={() => onPathFolder(item.id)}
                     className="max-w-[10rem] truncate"
                   >
                     {item.name}
-                  </button>
+                  </button> : <span className="max-w-[10rem] truncate">{item.name}</span>}
                 </span>
               ))}
             </div>
@@ -127,7 +106,7 @@ export function CollectionShell({
           </div>
         </Topbar>
 
-        <div className="page-content">{children}</div>
+        <div className={contentClassName}>{children}</div>
       </main>
 
       {overlay}

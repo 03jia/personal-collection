@@ -54,6 +54,21 @@ describe("MemoCapture", () => {
     expect(input).toHaveValue("第一行\n第二行");
   });
 
+  it("saves using the visible button and disables it for an empty draft", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(<MemoCapture onSaved={onSaved} />);
+    const save = screen.getByRole("button", { name: "记下" });
+    expect(save).toBeDisabled();
+
+    await user.type(screen.getByRole("textbox", { name: "快速记录随记" }), "用按钮记录");
+    await user.click(save);
+
+    expect(createMemoAction).toHaveBeenCalledWith({ body: "用按钮记录", tags: [] });
+    expect(onSaved).toHaveBeenCalledWith(memo);
+    expect(save).toBeDisabled();
+  });
+
   it("does not submit while an input method is composing", async () => {
     const onSaved = vi.fn();
     render(<MemoCapture onSaved={onSaved} />);
@@ -99,7 +114,10 @@ describe("MemoCapture", () => {
     await user.keyboard("{Enter}");
     expect(action).not.toHaveBeenCalled();
     expect(onTagCreated).toHaveBeenCalledWith("临时信息");
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "移除标签 临时信息" })).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "+ 标签" }));
     await user.click(screen.getByRole("button", { name: "+ 待办" }));
     const bodyInput = screen.getByRole("textbox", { name: "快速记录随记" });
     await user.type(bodyInput, "周一交水费");
