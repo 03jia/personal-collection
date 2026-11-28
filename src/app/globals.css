@@ -8,6 +8,7 @@
 @import "./styles/overlays.css";
 @import "./styles/skills.css";
 @import "./styles/auth.css";
+@import "./styles/memos.css";
 
 @media (prefers-reduced-motion: reduce) {
   .card-grid > .bookmark-card:first-child {

@@ -14,5 +14,8 @@ next-env.d.ts
 
 .taste-skill/
 
+# 阶段 A 浏览器验收账号（仅本地）
+/test-account.txt
+
 # 本地预览配置（Claude Code Browser）
 .claude/

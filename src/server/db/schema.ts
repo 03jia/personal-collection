@@ -112,6 +112,24 @@ export const bookmarks = pgTable(
   ],
 );
 
+export const memos = pgTable(
+  "memos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    sourceUrl: text("source_url"),
+    tags: text("tags").array().notNull().default([]),
+    status: text("status").notNull().default("inbox"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("memos_user_status_created_idx").on(table.userId, table.status, table.createdAt)],
+);
+
 export const rateLimits = pgTable(
   "rate_limits",
   {
@@ -160,6 +178,7 @@ export const userSettings = pgTable("user_settings", {
 
 export type UserRow = typeof users.$inferSelect;
 export type BookmarkRow = typeof bookmarks.$inferSelect;
+export type MemoRow = typeof memos.$inferSelect;
 export type FolderRow = typeof folders.$inferSelect;
 export type UserSettingsRow = typeof userSettings.$inferSelect;
 export type AiAccountRow = typeof aiAccounts.$inferSelect;

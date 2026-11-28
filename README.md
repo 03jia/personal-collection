@@ -28,6 +28,7 @@
 - Skills 文件夹：导航只在侧栏，进入文件夹后直接展示该文件夹的条目
 - Skills 刷新：单条或批量重新抓取元信息；抓取失败时保留旧快照并标记“信息不完整”
 - Skills 支持批量删除、复制安装命令
+- 随记收件箱 `/memos`：回车记录想法、待办与临时信息，自动提取来源链接，可选已有标签或新建标签；支持待处理 / 已处理、撤销、编辑、确认删除与转成网站收藏
 - AI 生成备注：备注框内图标一键生成；网站抓正文、Skill 读 `SKILL.md`，生成一句功能提炼；抓取失败或内容不足时直接提示，不让模型猜测，并可就地粘贴正文再生成
 - 个人设置：显示名称、头像链接、自定义 Prompt
 - 数据导出：设置里一键下载完整备份 JSON，或可直接导入浏览器的书签 HTML
@@ -72,9 +73,15 @@ npm run db:migrate -- drizzle/0002_volatile_manta.sql
 npm run db:migrate -- drizzle/0003_cold_wendigo.sql
 npm run db:migrate -- drizzle/0004_pretty_wolf_cub.sql
 npm run db:migrate -- drizzle/0005_sudden_storm.sql
+npm run db:migrate -- drizzle/0006_overconfident_ronan.sql
+npm run db:migrate -- drizzle/0007_same_masked_marvel.sql
+npm run db:migrate -- drizzle/0008_fixed_kate_bishop.sql
+npm run db:migrate -- drizzle/0009_worried_garia.sql
 ```
 
-六个迁移必须按文件名顺序执行；`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败；`0003` 创建 `user_settings`，未执行时设置页会失败；`0004` 创建 `ai_accounts`，`0005` 移除 `user_settings` 中的旧 Key 字段，未执行时 AI 账户与生成会失败。
+迁移必须按文件名顺序执行，先确认目标数据库；生产库操作需用户批准。`0001` 为 `bookmarks` 与 `folders` 增加分类字段，未执行时 `/sites` 与 `/skills` 都会查询失败；`0002` 创建限流表，未执行时登录、注册与抓取会失败；`0003` 创建 `user_settings`，未执行时设置页会失败；`0004` 创建 `ai_accounts`，`0005` 移除 `user_settings` 中的旧 Key 字段，未执行时 AI 账户与生成会失败。`0006` 移除旧归档列；`0007` 增加邮箱验证与一次性 token；`0008` 加固根级文件夹重名约束；`0009` 创建独立随记表。
+
+`0009` 已于 2026-11-28 经用户授权在生产库执行，表、索引、外键和 `users` 行数均已核验，详见 [数据库迁移记录](./docs/database.md#5-迁移)。记录框标签选择不改变 schema，无需重新生成 `0009`。
 
 启动开发服务器：
 
@@ -140,17 +147,19 @@ CI 不能代替本地检查：提交前仍要在本地跑与改动相匹配的�
 ## 项目结构
 
 ```text
-src/app                         # 路由、根布局、登录页、`/sites`、`/skills`、`/save` 与 `/api/export`
+src/app                         # 路由、根布局、登录页、`/sites`、`/skills`、`/save`、`/memos` 与 `/api/export`
 src/features/auth               # 注册、登录、退出、页面鉴权
 src/features/collection         # 分类共用的分页列表查询 Action
 src/features/sites              # 网站收藏与文件夹的 Server Actions、抓取与组件
 src/features/skills             # Skills 搜索/抓取、Server Actions 与页面组件
+src/features/memos              # 随记 Actions、URL 提取、记录/编辑与标签控件
 src/features/export             # JSON 备份与浏览器书签 HTML 生成
 src/features/settings           # 个人资料与 AI 设置、生成备注的 Server Actions 与组件
 src/server/ai                   # DeepSeek 客户端、Prompt 构建与 API Key 加解密
 src/server/auth                 # scrypt 密码哈希、Session、一次性 token
 src/server/mail                 # 邮件发送入口（目前只有开发模式日志实现）
 src/server/db                   # Drizzle schema、连接池、数据访问
+src/server/db/memos.ts          # 随记 CRUD、状态、分页与用户标签建议
 src/lib                         # 分类定义、URL 归一化、私有地址判断、格式化工具
 src/components                  # 共享图标与确认框
 scripts                         # 迁移、用户管理脚本
@@ -172,6 +181,7 @@ docs                            # 产品、架构、数据库、接口、设计�
 
 ## 已知限制
 
+- 随记阶段 A 的入口为 `/memos`，搜索、标签筛选、侧栏入口与计数、JSON 导出、manifest 属于后续阶段。当前导出不包含随记，删除随记无回收站。
 - 限流按 IP 与邮箱计数，IP 优先取 `x-real-ip`、退回 `x-forwarded-for` 最后一跳；伪造请求头只能绕过 IP 维度，邮箱与用户维度仍然生效。
 - 邀请码由所有受邀用户共用一个，不是每人独立邀请码。
 - 发信依赖 Resend；未配置 `RESEND_API_KEY` / `MAIL_FROM` 时生产环境注册与找回会提示“邮件服务未配置”，开发环境改为把邮件写进服务端日志并在页面回显链接。

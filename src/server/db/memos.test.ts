@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+
+vi.mock("./client", async () => {
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  return { getDb: () => drizzle({ query: queryMock } as never) };
+});
+
+import { deleteMemo, listMemos, listMemoTags, setMemoStatus, updateMemo } from "./memos";
+
+const userB = "11111111-1111-4111-8111-111111111111";
+const memoA = "22222222-2222-4222-8222-222222222222";
+
+describe("memo queries", () => {
+  beforeEach(() => {
+    queryMock.mockReset();
+    queryMock.mockResolvedValue({ rows: [] });
+  });
+
+  it("limits tag statistics to the current user and orders by count descending then name", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [["待办", 3], ["阅读", 1]] });
+
+    expect(await listMemoTags(userB)).toEqual([
+      { name: "待办", count: 3 },
+      { name: "阅读", count: 1 },
+    ]);
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).toContain('unnest("memos"."tags")');
+    expect(query.text).toContain('where "memos"."user_id" = $1');
+    expect(query.text).toContain('order by count(*) desc, tag asc');
+    expect(params).toEqual([userB]);
+  });
+
+  it("scopes updates, status changes and deletes by both id and user and reports zero rows", async () => {
+    expect(await updateMemo(userB, memoA, { body: "测试", sourceUrl: null, tags: [] })).toBeNull();
+    expect(await setMemoStatus(userB, memoA, "done")).toBeNull();
+    expect(await deleteMemo(userB, memoA)).toBe(false);
+
+    for (const [query, params] of queryMock.mock.calls) {
+      expect(query.text).toMatch(/where \("memos"\."id" = \$\d+ and "memos"\."user_id" = \$\d+\)/);
+      expect(params.slice(-2)).toEqual([memoA, userB]);
+    }
+  });
+
+  it("scopes lists by user and status and orders each state by its correct timestamp", async () => {
+    await listMemos({ userId: userB, status: "inbox", limit: 20 });
+    await listMemos({ userId: userB, status: "done", limit: 20 });
+
+    const [inbox, done] = queryMock.mock.calls;
+    expect(inbox[0].text).toContain('"memos"."created_at" desc');
+    expect(done[0].text).toContain('"memos"."done_at" desc');
+    for (const [query, params] of queryMock.mock.calls) {
+      expect(query.text).toContain('"memos"."user_id" = $1');
+      expect(params[0]).toBe(userB);
+    }
+  });
+});

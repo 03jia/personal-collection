@@ -1,7 +1,7 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.5
-- 日期：2026-11-12
+- 版本：v1.6
+- 日期：2026-11-28
 - 状态：与当前 Server Actions 实现一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
 
@@ -13,6 +13,7 @@
 - `src/features/sites/actions.ts`
 - `src/features/skills/actions.ts`
 - `src/features/settings/actions.ts`
+- `src/features/memos/actions.ts`
 
 调用方式由 React 客户端直接导入函数，或在 `<form action={...}>` 中使用。Action 在服务端执行，浏览器不直接接触数据库。
 
@@ -1120,8 +1121,9 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 | `/save` | 需要登录 | Bookmarklet 落点页，预填标题与链接 |
 | `/sites` | 需要登录 | 网站收藏页。未登录重定向 `/login` |
 | `/skills` | 需要登录 | Skills 收藏页。未登录重定向 `/login` |
+| `/memos` | 需要登录 | 随记页。未登录跳 `/login?next=%2Fmemos`，登录后回到随记 |
 
-`/sites` 与 `/skills` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。
+`/sites`、`/skills` 与 `/memos` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。`/memos` 依赖迁移 `0009`，该迁移已于 2026-11-28 在生产库执行并核验，见 `docs/database.md` §5。
 
 ### 6.1 `GET /api/export`
 
@@ -1157,3 +1159,33 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 4. 数据访问层强制传入 `userId`。
 5. 返回 `{ ok, message? }`，不把底层异常直接暴露给客户端。
 6. 写操作成功后调用与分类对应的 `revalidatePath`。
+
+## 8. 随记 Actions（阶段 A）
+
+实现位于 `src/features/memos/actions.ts`。每个 Action 在 `guard({ scope: "memos.<name>" })` 内先调用 `requireUser()`，使用当前用户 id 访问 `src/server/db/memos.ts`；返回通用 `ActionResult`。
+
+| Action | 输入 | 成功返回 |
+| --- | --- | --- |
+| `createMemoAction(input)` | `{ body: string, sourceUrl?: string \| null, tags?: string[] }` | `{ ok: true, memo }` |
+| `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }` |
+| `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"` | `{ ok: true }` |
+| `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
+| `listMemosAction(input)` | `{ status: "inbox" \| "done", offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条 |
+
+`memo` 包含 id、userId、body、sourceUrl、tags、status、doneAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
+
+- 正文保留原文与换行，不能全为空白，最多 5000 字符；标签最多 8 个，每个 trim 后 1–20 字符。正文中的 `#xxx` 不会转为标签。
+- 创建时只有未传 `sourceUrl` 才从正文提取第一个 http(s) 链接；显式 `null` / 空字符串表示不设来源。来源通过 `normalizeUrl` 规范化，非法来源视为空；不抓取网页。传入来源字符串的长度上限为 2000 字符。
+- 更新只改正文、来源和标签；状态切换写 `updatedAt`，`done` 写 `doneAt`，移回 `inbox` 清空 `doneAt`。删除为硬删除，客户端使用 `Confirm` 确认。
+- 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
+- 记录框与编辑弹窗的标签建议由服务端页面调用 `listMemoTags(userId)` 读取，不新增公共 Action。该查询只统计当前用户全部随记，按次数降序、名称升序。
+- 写入成功后 revalidate `/memos`。阶段 A 不提供搜索、标签筛选或导出随记的接口。
+
+| 场景 | `message` |
+| --- | --- |
+| 正文、来源长度或标签校验失败 | `正文需为 1–5000 个字符，标签最多 8 个、每个 1–20 个字符` |
+| id 非法、记录不存在或不属于当前用户 | `这条随记不存在或已删除` |
+| 状态非法 | `随记状态不正确` |
+| 列表参数非法 | `筛选条件不正确` |
+
+鉴权失效与未知异常复用 §1.3；客户端 Action 失败使用 `notifyFailure()`，不会显示连接串或数据库原始错误。

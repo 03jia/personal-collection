@@ -1,0 +1,164 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  requireUserMock,
+  revalidatePathMock,
+  createMemoMock,
+  updateMemoMock,
+  setMemoStatusMock,
+  deleteMemoMock,
+  listMemosMock,
+  countMemosMock,
+} = vi.hoisted(() => ({
+  requireUserMock: vi.fn(async () => ({ id: "11111111-1111-4111-8111-111111111111" })),
+  revalidatePathMock: vi.fn(),
+  createMemoMock: vi.fn(),
+  updateMemoMock: vi.fn(),
+  setMemoStatusMock: vi.fn(),
+  deleteMemoMock: vi.fn(),
+  listMemosMock: vi.fn(),
+  countMemosMock: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
+vi.mock("@/server/auth/session", () => ({ requireUser: requireUserMock }));
+vi.mock("@/server/db/memos", () => ({
+  createMemo: createMemoMock,
+  updateMemo: updateMemoMock,
+  setMemoStatus: setMemoStatusMock,
+  deleteMemo: deleteMemoMock,
+  listMemos: listMemosMock,
+  countMemos: countMemosMock,
+}));
+
+import {
+  createMemoAction,
+  deleteMemoAction,
+  listMemosAction,
+  setMemoStatusAction,
+  updateMemoAction,
+} from "./actions";
+
+const userId = "11111111-1111-4111-8111-111111111111";
+const memoId = "22222222-2222-4222-8222-222222222222";
+const memo = {
+  id: memoId,
+  userId,
+  body: "测试",
+  sourceUrl: null,
+  tags: [],
+  status: "inbox" as const,
+  doneAt: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+describe("memos actions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requireUserMock.mockResolvedValue({ id: userId });
+    createMemoMock.mockResolvedValue(memo);
+    updateMemoMock.mockResolvedValue(memo);
+    setMemoStatusMock.mockResolvedValue(memo);
+    deleteMemoMock.mockResolvedValue(true);
+    listMemosMock.mockResolvedValue([memo]);
+    countMemosMock.mockResolvedValue(1);
+  });
+
+  it("returns UNAUTHENTICATED when the session is missing", async () => {
+    requireUserMock.mockRejectedValue(new Error("UNAUTHENTICATED"));
+
+    await expect(createMemoAction({ body: "测试" })).resolves.toEqual({
+      ok: false,
+      code: "UNAUTHENTICATED",
+      message: "登录状态已失效，请重新登录",
+    });
+  });
+
+  it("rejects empty and oversized bodies", async () => {
+    await expect(createMemoAction({ body: "   " })).resolves.toMatchObject({ ok: false });
+    await expect(createMemoAction({ body: "x".repeat(5001) })).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(createMemoMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects more than eight tags and tags longer than twenty characters on create and update", async () => {
+    for (const tags of [Array.from({ length: 9 }, (_, index) => `标签${index}`), ["x".repeat(21)]]) {
+      await expect(createMemoAction({ body: "测试", tags })).resolves.toMatchObject({ ok: false });
+      await expect(updateMemoAction(memoId, { body: "测试", tags })).resolves.toMatchObject({ ok: false });
+    }
+    expect(createMemoMock).not.toHaveBeenCalled();
+    expect(updateMemoMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves hashtags in the body and saves only explicitly selected tags", async () => {
+    await createMemoAction({ body: "周一交水费 #待办", tags: ["  临时信息  "] });
+
+    expect(createMemoMock).toHaveBeenCalledWith({
+      userId,
+      body: "周一交水费 #待办",
+      sourceUrl: null,
+      tags: ["临时信息"],
+    });
+  });
+
+  it("extracts and normalizes a source URL when it is omitted", async () => {
+    const result = await createMemoAction({ body: "看这篇 https://www.example.com/a/" });
+
+    expect(result).toEqual({ ok: true, memo });
+    expect(createMemoMock).toHaveBeenCalledWith({
+      userId,
+      body: "看这篇 https://www.example.com/a/",
+      sourceUrl: "https://example.com/a",
+      tags: [],
+    });
+  });
+
+  it("passes the authenticated user id to update, status, delete and list", async () => {
+    await updateMemoAction(memoId, { body: "改过", sourceUrl: null, tags: [] });
+    await setMemoStatusAction(memoId, "done");
+    await deleteMemoAction(memoId);
+    await listMemosAction({ status: "inbox", offset: 0 });
+
+    expect(updateMemoMock).toHaveBeenCalledWith(userId, memoId, {
+      body: "改过",
+      sourceUrl: null,
+      tags: [],
+    });
+    expect(setMemoStatusMock).toHaveBeenCalledWith(userId, memoId, "done");
+    expect(deleteMemoMock).toHaveBeenCalledWith(userId, memoId);
+    expect(listMemosMock).toHaveBeenCalledWith({
+      userId,
+      status: "inbox",
+      offset: 0,
+      limit: 20,
+    });
+  });
+
+  it("rejects an invalid status before touching the database", async () => {
+    await expect(setMemoStatusAction(memoId, "archived")).resolves.toEqual({
+      ok: false,
+      message: "随记状态不正确",
+    });
+    expect(setMemoStatusMock).not.toHaveBeenCalled();
+  });
+
+  it("treats a missing row as a user-safe not-found result", async () => {
+    updateMemoMock.mockResolvedValue(null);
+    setMemoStatusMock.mockResolvedValue(null);
+    deleteMemoMock.mockResolvedValue(false);
+    await expect(updateMemoAction(memoId, { body: "改过", sourceUrl: null, tags: [] })).resolves.toEqual({
+      ok: false,
+      message: "这条随记不存在或已删除",
+    });
+    await expect(setMemoStatusAction(memoId, "done")).resolves.toEqual({
+      ok: false,
+      message: "这条随记不存在或已删除",
+    });
+    await expect(deleteMemoAction(memoId)).resolves.toEqual({
+      ok: false,
+      message: "这条随记不存在或已删除",
+    });
+  });
+});
