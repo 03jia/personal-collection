@@ -1,0 +1,147 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireUser } from "@/server/auth/session";
+import {
+  countMemos,
+  createMemo,
+  deleteMemo,
+  listMemos,
+  setMemoStatus,
+  updateMemo,
+  type Memo,
+} from "@/server/db/memos";
+import { normalizeUrl } from "@/lib/validation";
+import { extractFirstUrl } from "./parse";
+import {
+  createMemoSchema,
+  memoStatusSchema,
+  listMemosSchema,
+  updateMemoSchema,
+  MEMO_PAGE_SIZE,
+  type MemoStatus,
+} from "./schema";
+import { guard, type Failure } from "@/features/collection/action-guard";
+
+export type ActionResult<T = undefined> =
+  | ({ ok: true } & (T extends undefined ? object : T))
+  | Failure;
+
+const idSchema = z.string().uuid();
+
+function normalizeMemoSource(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null;
+  const normalized = normalizeUrl(value);
+  return normalized && normalized.length <= 2000 ? normalized : null;
+}
+
+function revalidateMemoPaths() {
+  revalidatePath("/memos");
+}
+
+function notFound(): Failure {
+  return { ok: false, message: "这条随记不存在或已删除" };
+}
+
+export async function createMemoAction(
+  input: unknown,
+): Promise<ActionResult<{ memo: Memo }>> {
+  return guard(
+    async () => {
+      const user = await requireUser();
+      const parsed = createMemoSchema.safeParse(input);
+      if (!parsed.success) return { ok: false as const, message: "正文需为 1–5000 个字符，标签最多 8 个、每个 1–20 个字符" };
+
+      const rawSource =
+        parsed.data.sourceUrl === undefined
+          ? extractFirstUrl(parsed.data.body)
+          : parsed.data.sourceUrl;
+      const memo = await createMemo({
+        userId: user.id,
+        body: parsed.data.body,
+        sourceUrl: normalizeMemoSource(rawSource),
+        tags: parsed.data.tags,
+      });
+      revalidateMemoPaths();
+      return { ok: true as const, memo };
+    },
+    { scope: "memos.create" },
+  );
+}
+
+export async function updateMemoAction(
+  id: string,
+  input: unknown,
+): Promise<ActionResult<{ memo: Memo }>> {
+  return guard(
+    async () => {
+      const user = await requireUser();
+      if (!idSchema.safeParse(id).success) return notFound();
+      const parsed = updateMemoSchema.safeParse(input);
+      if (!parsed.success) return { ok: false as const, message: "正文需为 1–5000 个字符，标签最多 8 个、每个 1–20 个字符" };
+
+      const memo = await updateMemo(user.id, id, {
+        body: parsed.data.body,
+        sourceUrl: normalizeMemoSource(parsed.data.sourceUrl),
+        tags: parsed.data.tags,
+      });
+      if (!memo) return notFound();
+      revalidateMemoPaths();
+      return { ok: true as const, memo };
+    },
+    { scope: "memos.update" },
+  );
+}
+
+export async function setMemoStatusAction(
+  id: string,
+  status: unknown,
+): Promise<ActionResult> {
+  return guard(
+    async () => {
+      const user = await requireUser();
+      if (!idSchema.safeParse(id).success) return notFound();
+      const parsed = memoStatusSchema.safeParse(status);
+      if (!parsed.success) return { ok: false as const, message: "随记状态不正确" };
+      const memo = await setMemoStatus(user.id, id, parsed.data as MemoStatus);
+      if (!memo) return notFound();
+      revalidateMemoPaths();
+      return { ok: true as const };
+    },
+    { scope: "memos.status" },
+  );
+}
+
+export async function deleteMemoAction(id: string): Promise<ActionResult> {
+  return guard(
+    async () => {
+      const user = await requireUser();
+      if (!idSchema.safeParse(id).success) return notFound();
+      if (!(await deleteMemo(user.id, id))) return notFound();
+      revalidateMemoPaths();
+      return { ok: true as const };
+    },
+    { scope: "memos.delete" },
+  );
+}
+
+export async function listMemosAction(
+  input: unknown,
+): Promise<ActionResult<{ items: Memo[]; total: number }>> {
+  return guard(
+    async () => {
+      const user = await requireUser();
+      const parsed = listMemosSchema.safeParse(input);
+      if (!parsed.success) return { ok: false as const, message: "筛选条件不正确" };
+
+      const query = { ...parsed.data, userId: user.id };
+      const [items, total] = await Promise.all([
+        listMemos({ ...query, limit: MEMO_PAGE_SIZE }),
+        countMemos(query),
+      ]);
+      return { ok: true as const, items, total };
+    },
+    { scope: "memos.list" },
+  );
+}

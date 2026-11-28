@@ -1,0 +1,208 @@
+@layer components {
+  .memo-page {
+    max-width: 56rem;
+    margin: 0 auto;
+    padding: 42px 20px 96px;
+  }
+
+  .memo-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 22px;
+  }
+
+  .memo-heading-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .memo-capture {
+    margin-top: 28px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    padding: 20px;
+    box-shadow: var(--shadow-card);
+  }
+
+  .memo-capture-field {
+    display: block;
+    width: 100%;
+    min-height: 124px;
+    resize: vertical;
+    border: 0;
+    background: transparent;
+    padding: 18px 0 4px;
+    font-size: 17px;
+    line-height: 1.7;
+    color: var(--ink);
+    outline: none;
+  }
+
+  .memo-capture-field::placeholder {
+    color: color-mix(in srgb, var(--muted) 58%, transparent);
+  }
+
+  .memo-capture-field:focus {
+    box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 46%, transparent);
+  }
+
+  .memo-capture-field:disabled {
+    opacity: 0.55;
+  }
+
+  .memo-capture-hint {
+    min-height: 20px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+    margin-top: 12px;
+    padding-top: 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .memo-toolbar {
+    display: flex;
+    gap: 4px;
+    margin-top: 30px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .memo-tab {
+    min-height: 42px;
+    border-bottom: 2px solid transparent;
+    padding: 0 12px;
+    color: var(--muted);
+    font-size: 13px;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+
+  .memo-tab span {
+    margin-left: 5px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    opacity: 0.7;
+  }
+
+  .memo-tab:hover,
+  .memo-tab.is-active {
+    color: var(--ink);
+  }
+
+  .memo-tab.is-active {
+    border-color: var(--ink);
+  }
+
+  .memo-list {
+    overflow: hidden;
+    margin-top: 18px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .memo-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 22px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+    padding: 22px 20px;
+  }
+
+  .memo-item:last-child {
+    border-bottom: 0;
+  }
+
+  .memo-body {
+    overflow-wrap: anywhere;
+    font-size: 15px;
+    line-height: 1.72;
+    color: var(--ink);
+  }
+
+  .memo-body.is-collapsed {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+  }
+
+  .memo-item-actions {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .memo-empty {
+    display: flex;
+    min-height: 220px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin-top: 18px;
+    border: 1px dashed color-mix(in srgb, var(--border) 92%, transparent);
+    border-radius: var(--radius-card);
+    background: color-mix(in srgb, var(--surface) 34%, transparent);
+    padding: 36px 24px;
+    text-align: center;
+  }
+
+  .memo-edit-body {
+    height: auto;
+    min-height: 10rem;
+    resize: vertical;
+    padding-block: 12px;
+    line-height: 1.65;
+  }
+
+  @media (min-width: 640px) {
+    .memo-page {
+      padding: 52px 32px 110px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .memo-page {
+      padding: 68px 48px 130px;
+    }
+  }
+
+  @media (min-width: 1440px) {
+    .memo-page {
+      padding: 76px 64px 150px;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .memo-heading {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .memo-heading-links {
+      justify-content: flex-start;
+    }
+
+    .memo-item {
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .memo-item-actions {
+      width: 100%;
+      justify-content: flex-start;
+    }
+
+    .memo-item-actions .btn {
+      min-height: 40px;
+    }
+  }
+}

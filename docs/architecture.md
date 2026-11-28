@@ -1,7 +1,7 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.5
-- 日期：2026-11-12
+- 版本：v1.6
+- 日期：2026-11-28
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
 ## 1. 架构结论
@@ -9,6 +9,8 @@
 单体 Next.js 应用，部署在 Vercel；页面与 Server Actions 运行在 Node runtime；数据全部存放在 Supabase Postgres。
 
 网站收藏与 Skills 共用一套数据模型：`bookmarks` 与 `folders` 都带 `kind` 字段（`site` / `skill`），页面按分类过滤。这样新增分类不需要复制表结构与数据访问层。
+
+随记通过 `/memos` 提供独立记录页，使用 `memos` 表存储不要求 URL 的正文、标签、来源与处理状态，共用既有账号与 Session，不加入 `collectionKinds`。
 
 ```text
 浏览器
@@ -64,6 +66,7 @@ src/app
   sites/page.tsx          # 网站收藏页，服务端取数
   skills/page.tsx         # Skills 收藏页，服务端取数
   save/page.tsx           # Bookmarklet 保存页，服务端鉴权并预填
+  memos/page.tsx          # 随记页，requirePageUser("/memos") 后取首屏与标签建议
   login/page.tsx          # 登录 / 注册页
   api/export/route.ts     # 数据导出（JSON / 浏览器书签 HTML）
 
@@ -120,6 +123,16 @@ src/features/skills
     skill-discovery.tsx   # skills.sh 搜索、结果列表与详情桥接
     skill-drawer.tsx      # 详情抽屉、保存表单与 AI 生成备注
 
+src/features/memos
+  schema.ts               # zod 校验、状态与每页 20 条常量
+  parse.ts                # extractFirstUrl；不解析正文标签
+  actions.ts              # 随记创建、编辑、处理、删除与分页，requireUser + guard
+  components/
+    memos-view.tsx        # 状态切换、列表、编辑与删除确认
+    memo-capture.tsx      # 回车记录正文、来源预览与已选标签
+    memo-tag-picker.tsx   # 记录框与编辑弹窗共用的标签选择/新建
+    memo-item.tsx         # 正文、来源、标签与行操作
+
 src/features/export
   export.ts               # JSON 备份与 Netscape 书签 HTML 生成
 
@@ -153,6 +166,7 @@ src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
   bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks、getStats
+  memos.ts                # 随记 CRUD、状态、分页、计数与 listMemoTags，均带 userId
   bookmark-import.ts      # 书签批量导入（含文件夹路径解析与冲突重试）
   folders.ts              # 文件夹 CRUD、子树查询、重名检查
   tags.ts                 # 标签列表、重命名、删除
@@ -181,6 +195,7 @@ src/components
 | `base.css` | 基础元素、焦点环、`skip-link`、reduced-motion、动画 keyframes 与工具类、滚动条 |
 | `layout.css` | 页面背景、外壳、顶栏、Masthead、侧栏 |
 | `controls.css` | 命令栏、按钮、表单控件、Tooltips |
+| `memos.css` | 随记单栏布局、快速记录与条目，复用全局 token |
 | `collection.css` | 文件夹带、收藏卡片、列表行、选择栏、空状态 |
 | `overlays.css` | 弹窗与抽屉 |
 | `skills.css` | Skills 搜索、列表与切换器 |

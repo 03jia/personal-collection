@@ -1,8 +1,8 @@
 # 个人收藏夹 · 数据库设计
 
-- 版本：v1.5
-- 日期：2026-11-12
-- 状态：与迁移 `drizzle/0000_loud_shotgun.sql` 至 `drizzle/0005_sudden_storm.sql` 一致
+- 版本：v1.6
+- 日期：2026-11-28
+- 状态：描述当前 schema；`0000`–`0009` 已在生产库执行
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
 
 ## 1. 数据库与访问方式
@@ -20,6 +20,7 @@ users 1 ─── 1 user_settings（个人资料、当前账户与 Prompt）
 users 1 ─── n ai_accounts（每个账户一份加密 Key 与模型选择）
 users 1 ─── n folders ─── n folders（自引用 parent_id）
 users 1 ─── n bookmarks（kind = site / skill）
+users 1 ─── n memos（独立随记）
 folders 1 ─── n bookmarks（folder_id 可为 NULL）
 
 rate_limits（与业务表无外键，按 bucket + key 计数）
@@ -265,6 +266,31 @@ create index auth_tokens_user_type_idx on auth_tokens (user_id, type);
 - 消费使用 `DELETE … WHERE token_hash = ? AND type = ? AND expires_at > now() RETURNING user_id`，一条语句完成校验与作废，只能成功一次。
 - 过期记录在下次签发时顺带清理；删除用户时随外键级联删除。
 
+### 2.9 `memos`
+
+随记独立于收藏分类，不要求有 URL，不对来源去重。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，默认 `gen_random_uuid()` | 随记 ID |
+| `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `body` | `text` | NOT NULL | 非空纯文本，应用层限制最多 5000 字符 |
+| `source_url` | `text` | 可空 | 规范化 http(s) 来源，最多 2000 字符 |
+| `tags` | `text[]` | NOT NULL，默认 `{}` | 最多 8 个，每个 trim 后 1–20 字符 |
+| `status` | `text` | NOT NULL，默认 `'inbox'` | 应用层限定 `inbox` / `done` |
+| `done_at` | `timestamptz` | 可空 | 已处理时间；移回待处理时置空 |
+| `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
+| `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 编辑与状态变更时更新 |
+
+```sql
+create index memos_user_status_created_idx on memos (user_id, status, created_at);
+```
+
+- 所有读取和统计带 `user_id`；更新、状态切换和删除同时匹配 `(id, user_id)`，命中 0 行视为不存在。
+- 待处理按 `created_at desc`，已处理按 `done_at desc`，每页 20 条。
+- `listMemoTags(userId)` 从当前用户全部随记展开 `tags`，按使用次数降序、名称升序返回；标签与收藏标签相互独立。
+- 不从正文解析 `#标签`，只保存标签控件显式选定的值；删除随记为硬删除。
+
 ## 3. 密码哈希格式
 
 密码不明文存储，也不可逆。格式为：
@@ -366,7 +392,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 
 迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
 
-当前有八个迁移，必须按顺序执行：
+当前有十个迁移文件，必须按顺序执行；`0009` 执行前须确认目标数据库并取得用户同意：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -379,10 +405,13 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0006_overconfident_ronan.sql` | 删除 `bookmarks.archived`，索引改为 `bookmarks_user_kind_created_idx` |
 | `drizzle/0007_same_masked_marvel.sql` | 创建 `auth_tokens` 表与索引，为 `users` 增加 `email_verified_at`，并把存量账号标记为已验证 |
 | `drizzle/0008_fixed_kate_bishop.sql` | 新增根级文件夹部分唯一索引 `folders_user_root_name_unique` |
+| `drizzle/0009_worried_garia.sql` | 创建 `memos`、用户外键和 `memos_user_status_created_idx`；2026-11-28 已在生产库执行并核验 |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。`0000`–`0008` 已在生产库执行完毕；新库部署时先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。`0000`–`0009` 已在生产库执行完毕；新库部署时先确认目标数据库，再按文件名顺序运行。
 
 `0007` 里的 `UPDATE "users" SET "email_verified_at" = now()` 是刻意的：存量账号都是邮箱主人自己注册的，不补这一句会让所有人在上线后都无法登录。之后再注册的账号必须完成邮件验证。
+
+`0009` 仅包含 `memos` 建表、用户外键和索引，不修改已有表或数据；记录框标签选择不改变表结构，无需重新生成迁移。经用户确认目标生产库 `aws-1-ap-northeast-1.pooler.supabase.com` 并授权后，已于 2026-11-28 12:08–12:10 CST（执行与核验窗口）运行 `npm run db:migrate -- drizzle/0009_worried_garia.sql`，一次成功。执行前 `users` 为 2 行；执行后通过 `information_schema.tables` 确认 `public.memos` 存在，通过 `pg_indexes` 确认 `memos_user_status_created_idx` 存在，`indexdef` 为 `CREATE INDEX memos_user_status_created_idx ON public.memos USING btree (user_id, status, created_at)`；`pg_constraint` 确认用户外键含 `ON DELETE CASCADE`；`users` 仍为 2 行。回滚方式是 `drop table if exists memos;`，会删除全部随记及其索引，执行前须另行确认并备份随记数据。迁移不会随部署自动运行。
 
 ## 6. 维护脚本
 

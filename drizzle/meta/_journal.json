@@ -64,6 +64,13 @@
       "when": 1795746523665,
       "tag": "0008_fixed_kate_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795837095573,
+      "tag": "0009_worried_garia",
+      "breakpoints": true
     }
   ]
 }
