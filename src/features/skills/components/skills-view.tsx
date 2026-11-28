@@ -33,6 +33,7 @@ type Props = {
   folders: Folder[];
   tags: { name: string; count: number }[];
   unfiledCount: number;
+  memosInbox?: number;
   stats: { total: number; thisWeek: number };
   savedExternalIds: string[];
   partialCount: number;
@@ -210,6 +211,7 @@ export function SkillsView(props: Props) {
         tag,
         stats,
         unfiledCount,
+        memosInbox: props.memosInbox,
         actionLabel: "搜索 Skills",
         onManageTags: () => setTagManagerOpen(true),
         onCreate: openDiscover,

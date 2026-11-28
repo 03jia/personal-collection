@@ -13,11 +13,15 @@ export function MemoItem({
   onStatus,
   onEdit,
   onDelete,
+  activeTag,
+  onTag,
 }: {
   memo: Memo;
   onStatus: (id: string, status: MemoStatus) => void;
   onEdit: (memo: Memo) => void;
   onDelete: (memo: Memo) => void;
+  activeTag?: string;
+  onTag: (tag: string) => void;
 }) {
   const source = safeHttpUrl(memo.sourceUrl);
   const domain = siteDomain(source);
@@ -69,9 +73,16 @@ export function MemoItem({
           )}
           <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
           {memo.tags.map((tag) => (
-            <span key={tag} className="chip h-7 px-2.5 font-mono text-[11px]">
+            <button
+              key={tag}
+              type="button"
+              aria-label={`筛选标签 ${tag}`}
+              aria-pressed={activeTag === tag}
+              onClick={() => onTag(tag)}
+              className={`chip min-h-8 px-2.5 font-mono text-[11px] ${activeTag === tag ? "chip-active" : ""}`}
+            >
               {tag}
-            </span>
+            </button>
           ))}
         </div>
       </div>

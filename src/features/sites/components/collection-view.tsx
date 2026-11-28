@@ -55,6 +55,7 @@ type Props = {
   folders: Folder[];
   tags: { name: string; count: number }[];
   unfiledCount: number;
+  memosInbox?: number;
   stats: { total: number; thisWeek: number };
 };
 
@@ -270,6 +271,7 @@ export function CollectionView(props: Props) {
         tag,
         stats,
         unfiledCount,
+        memosInbox: props.memosInbox,
         onCreate: () => setDialog({ mode: "create" }),
         onImport: kind === "site" ? () => setImportOpen(true) : undefined,
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,

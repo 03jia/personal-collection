@@ -29,9 +29,10 @@
 - Skills 刷新：单条或批量重新抓取元信息；抓取失败时保留旧快照并标记“信息不完整”
 - Skills 支持批量删除、复制安装命令
 - 随记收件箱 `/memos`：回车记录想法、待办与临时信息，自动提取来源链接，可选已有标签或新建标签；支持待处理 / 已处理、撤销、编辑、确认删除与转成网站收藏
+- 随记支持正文/来源片段搜索与标签组合筛选；网站和 Skills 侧栏显示入口与待处理数量，0 时隐藏数量
 - AI 生成备注：备注框内图标一键生成；网站抓正文、Skill 读 `SKILL.md`，生成一句功能提炼；抓取失败或内容不足时直接提示，不让模型猜测，并可就地粘贴正文再生成
 - 个人设置：显示名称、头像链接、自定义 Prompt
-- 数据导出：设置里一键下载完整备份 JSON，或可直接导入浏览器的书签 HTML
+- 数据导出：设置里一键下载完整备份 JSON（version 2，含全部收藏与随记），或可直接导入浏览器的书签 HTML（只含网站收藏）
 - DeepSeek 账户管理：可添加多个账户，保存时校验 Key 并读取可用模型，支持切换当前账户、切换模型、测试与删除
 - 移动端侧边栏抽屉
 - 密码显示/隐藏、注册确认密码
@@ -152,14 +153,14 @@ src/features/auth               # 注册、登录、退出、页面鉴权
 src/features/collection         # 分类共用的分页列表查询 Action
 src/features/sites              # 网站收藏与文件夹的 Server Actions、抓取与组件
 src/features/skills             # Skills 搜索/抓取、Server Actions 与页面组件
-src/features/memos              # 随记 Actions、URL 提取、记录/编辑与标签控件
+src/features/memos              # 随记 Actions、URL 提取、记录/编辑、标签控件与搜索筛选
 src/features/export             # JSON 备份与浏览器书签 HTML 生成
 src/features/settings           # 个人资料与 AI 设置、生成备注的 Server Actions 与组件
 src/server/ai                   # DeepSeek 客户端、Prompt 构建与 API Key 加解密
 src/server/auth                 # scrypt 密码哈希、Session、一次性 token
 src/server/mail                 # 邮件发送入口（目前只有开发模式日志实现）
 src/server/db                   # Drizzle schema、连接池、数据访问
-src/server/db/memos.ts          # 随记 CRUD、状态、分页与用户标签建议
+src/server/db/memos.ts          # 随记 CRUD、状态、筛选分页、用户标签建议与完整导出
 src/lib                         # 分类定义、URL 归一化、私有地址判断、格式化工具
 src/components                  # 共享图标与确认框
 scripts                         # 迁移、用户管理脚本

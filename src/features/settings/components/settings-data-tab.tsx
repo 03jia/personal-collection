@@ -4,7 +4,7 @@ export function SettingsDataTab() {
   return (
     <div className="mt-5 space-y-2">
       <p className="text-[12.5px] leading-relaxed text-muted">
-        下载当前账号的全部收藏，作为离线备份。导出不包含 AI 账户与 API Key。
+        下载当前账号的全部收藏与随记，作为离线备份。导出不包含 AI 账户与 API Key。
       </p>
 
       <a
@@ -14,7 +14,7 @@ export function SettingsDataTab() {
         <span className="min-w-0">
           <span className="block text-[13px] font-medium">完整备份（JSON）</span>
           <span className="mt-0.5 block text-[11.5px] text-muted">
-            网站与 Skills 的全部字段、文件夹、标签与备注。
+            网站与 Skills 的全部字段、文件夹、标签、备注，以及全部随记。
           </span>
         </span>
         <span className="btn btn-secondary btn-sm shrink-0">下载</span>

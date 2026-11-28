@@ -144,6 +144,31 @@ describe("memos actions", () => {
     expect(setMemoStatusMock).not.toHaveBeenCalled();
   });
 
+  it("passes validated filters to both queries and ignores a client supplied user id", async () => {
+    const result = await listMemosAction({
+      userId: "another-user",
+      status: "done",
+      q: "  水费  ",
+      tag: "待办",
+      offset: 20,
+    });
+    expect(result).toEqual({ ok: true, items: [memo], total: 1 });
+    expect(listMemosMock).toHaveBeenCalledWith({
+      userId, status: "done", q: "水费", tag: "待办", offset: 20, limit: 20,
+    });
+    expect(countMemosMock).toHaveBeenCalledWith({
+      userId, status: "done", q: "水费", tag: "待办", offset: 20,
+    });
+  });
+
+  it("rejects malformed filters without querying", async () => {
+    for (const filters of [{ q: 12 }, { tag: "" }, { tag: "x".repeat(21) }, { offset: -1 }]) {
+      await expect(listMemosAction({ status: "inbox", offset: 0, ...filters })).resolves.toMatchObject({ ok: false });
+    }
+    expect(listMemosMock).not.toHaveBeenCalled();
+    expect(countMemosMock).not.toHaveBeenCalled();
+  });
+
   it("treats a missing row as a user-safe not-found result", async () => {
     updateMemoMock.mockResolvedValue(null);
     setMemoStatusMock.mockResolvedValue(null);
@@ -160,5 +185,20 @@ describe("memos actions", () => {
       ok: false,
       message: "这条随记不存在或已删除",
     });
+  });
+
+  it.each(["create", "status", "delete"])("refreshes both sidebar pages after %s changes the inbox count", async (operation) => {
+    if (operation === "create") await createMemoAction({ body: "测试" });
+    if (operation === "status") await setMemoStatusAction(memoId, "done");
+    if (operation === "delete") await deleteMemoAction(memoId);
+    expect(revalidatePathMock.mock.calls.map(([path]) => path)).toEqual(["/memos", "/sites", "/skills"]);
+  });
+
+  it("does not revalidate on a rejected write and keeps edits scoped to the memo page", async () => {
+    deleteMemoMock.mockResolvedValueOnce(false);
+    await deleteMemoAction(memoId);
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+    await updateMemoAction(memoId, { body: "改过" });
+    expect(revalidatePathMock.mock.calls).toEqual([["/memos"]]);
   });
 });

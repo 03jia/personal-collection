@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { exportCollection } from "@/server/db/bookmarks";
+import { exportMemos } from "@/server/db/memos";
 import { getSessionUser } from "@/server/auth/session";
 import {
   buildBookmarksHtml,
@@ -18,9 +19,12 @@ export async function GET(request: Request) {
   const format: ExportFormat =
     new URL(request.url).searchParams.get("format") === "html" ? "html" : "json";
 
-  const { folders, bookmarks } = await exportCollection(user.id);
+  const [{ folders, bookmarks }, memos] = await Promise.all([
+    exportCollection(user.id),
+    format === "json" ? exportMemos(user.id) : [],
+  ]);
   const exportedAt = new Date();
-  const input = { email: user.email, folders, bookmarks, exportedAt };
+  const input = { email: user.email, folders, bookmarks, memos, exportedAt };
   const body = format === "html" ? buildBookmarksHtml(input) : buildJsonExport(input);
 
   return new Response(body, {

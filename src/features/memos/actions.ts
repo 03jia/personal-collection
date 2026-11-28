@@ -36,8 +36,12 @@ function normalizeMemoSource(value: string | null | undefined): string | null {
   return normalized && normalized.length <= 2000 ? normalized : null;
 }
 
-function revalidateMemoPaths() {
+function revalidateMemoPaths(inboxChanged = false) {
   revalidatePath("/memos");
+  if (inboxChanged) {
+    revalidatePath("/sites");
+    revalidatePath("/skills");
+  }
 }
 
 function notFound(): Failure {
@@ -63,7 +67,7 @@ export async function createMemoAction(
         sourceUrl: normalizeMemoSource(rawSource),
         tags: parsed.data.tags,
       });
-      revalidateMemoPaths();
+      revalidateMemoPaths(true);
       return { ok: true as const, memo };
     },
     { scope: "memos.create" },
@@ -106,7 +110,7 @@ export async function setMemoStatusAction(
       if (!parsed.success) return { ok: false as const, message: "随记状态不正确" };
       const memo = await setMemoStatus(user.id, id, parsed.data as MemoStatus);
       if (!memo) return notFound();
-      revalidateMemoPaths();
+      revalidateMemoPaths(true);
       return { ok: true as const };
     },
     { scope: "memos.status" },
@@ -119,7 +123,7 @@ export async function deleteMemoAction(id: string): Promise<ActionResult> {
       const user = await requireUser();
       if (!idSchema.safeParse(id).success) return notFound();
       if (!(await deleteMemo(user.id, id))) return notFound();
-      revalidateMemoPaths();
+      revalidateMemoPaths(true);
       return { ok: true as const };
     },
     { scope: "memos.delete" },

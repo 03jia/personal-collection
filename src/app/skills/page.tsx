@@ -16,6 +16,7 @@ import {
   listExternalIds,
 } from "@/server/db/bookmarks";
 import { listFolders } from "@/server/db/folders";
+import { countMemos } from "@/server/db/memos";
 import { listTags } from "@/server/db/tags";
 import { getPublicSettings } from "@/server/db/user-settings";
 
@@ -39,6 +40,7 @@ export default async function SkillsPage({
     savedExternalIds,
     partialCount,
     settings,
+    memosInbox,
   ] = await Promise.all([
     listFolders(user.id, kind),
     listTags(user.id, kind),
@@ -47,6 +49,7 @@ export default async function SkillsPage({
     listExternalIds(user.id, kind),
     countPartialBookmarks(user.id, kind),
     getPublicSettings(user.id),
+    countMemos({ userId: user.id, status: "inbox" }),
   ]);
 
   const folder =
@@ -73,6 +76,7 @@ export default async function SkillsPage({
       folders={folders}
       tags={tags}
       unfiledCount={unfiled}
+      memosInbox={memosInbox}
       stats={stats}
       savedExternalIds={savedExternalIds}
       partialCount={partialCount}

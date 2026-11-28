@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
-import { CloseIcon } from "@/components/icons";
+import { CloseIcon, SearchIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Topbar } from "@/components/topbar";
 import {
@@ -34,6 +34,9 @@ export function MemosView({
   initialTags: MemoTagSuggestion[];
 }) {
   const [status, setStatus] = useState<MemoStatus>("inbox");
+  const [query, setQuery] = useState("");
+  const [appliedQuery, setAppliedQuery] = useState("");
+  const [tag, setTag] = useState<string>();
   const [items, setItems] = useState(initialItems);
   const [total, setTotal] = useState(initialInboxTotal);
   const [totals, setTotals] = useState<Totals>({ inbox: initialInboxTotal, done: initialDoneTotal });
@@ -44,6 +47,7 @@ export function MemosView({
   const [tagSuggestions, setTagSuggestions] = useState(initialTags);
   const requestRef = useRef(0);
   const statusRef = useRef<MemoStatus>("inbox");
+  const filtersRef = useRef<{ q: string; tag?: string }>({ q: "" });
   const deletingRef = useRef(false);
 
   function rememberTag(tag: string) {
@@ -66,10 +70,16 @@ export function MemosView({
 
   const load = useCallback(async (nextStatus: MemoStatus, offset = 0, background = false) => {
     const requestId = ++requestRef.current;
-    if (offset === 0 && !background) setLoading(true);
-    if (offset > 0) setLoadingMore(true);
+    const filters = filtersRef.current;
+    setLoading(offset === 0 && !background);
+    setLoadingMore(offset > 0);
 
-    const result = await listMemosAction({ status: nextStatus, offset });
+    const result = await listMemosAction({
+      status: nextStatus,
+      offset,
+      ...(filters.q ? { q: filters.q } : {}),
+      ...(filters.tag ? { tag: filters.tag } : {}),
+    });
     if (requestId !== requestRef.current) return;
     setLoading(false);
     setLoadingMore(false);
@@ -81,8 +91,36 @@ export function MemosView({
     if (offset === 0) setItems(result.items);
     else setItems((current) => [...current, ...result.items.filter((item) => !current.some((old) => old.id === item.id))]);
     setTotal(result.total);
-    setTotals((current) => ({ ...current, [nextStatus]: result.total }));
+    if (!filters.q && !filters.tag) {
+      setTotals((current) => ({ ...current, [nextStatus]: result.total }));
+    }
   }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = query.trim();
+      if (next === filtersRef.current.q) return;
+      filtersRef.current = { ...filtersRef.current, q: next };
+      setAppliedQuery(next);
+      void load(statusRef.current);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, load]);
+
+  function selectTag(name?: string) {
+    const next = filtersRef.current.tag === name ? undefined : name;
+    filtersRef.current = { ...filtersRef.current, tag: next };
+    setTag(next);
+    void load(statusRef.current);
+  }
+
+  function clearFilters() {
+    filtersRef.current = { q: "" };
+    setQuery("");
+    setAppliedQuery("");
+    setTag(undefined);
+    void load(statusRef.current);
+  }
 
   function selectStatus(nextStatus: MemoStatus) {
     if (nextStatus === status) return;
@@ -94,9 +132,11 @@ export function MemosView({
   function handleSaved(memo: Memo) {
     updateTagCounts([], memo.tags);
     setTotals((current) => ({ ...current, inbox: current.inbox + 1 }));
-    if (status === "inbox") {
-      setItems((current) => [memo, ...current]);
-      setTotal((value) => value + 1);
+    if (statusRef.current === "inbox") {
+      if (!filtersRef.current.q && !filtersRef.current.tag) {
+        setItems((current) => [memo, ...current]);
+        setTotal((value) => value + 1);
+      }
       void load("inbox", 0, true);
     }
   }
@@ -152,6 +192,7 @@ export function MemosView({
     updateTagCounts(editing.tags, result.memo.tags);
     setItems((current) => current.map((item) => (item.id === result.memo.id ? result.memo : item)));
     setEditing(null);
+    if (filtersRef.current.q || filtersRef.current.tag) void load(statusRef.current, 0, true);
     return result;
   }
 
@@ -168,11 +209,13 @@ export function MemosView({
     updateTagCounts(deleting.tags, []);
     setItems((current) => current.filter((item) => item.id !== id));
     setTotal((value) => Math.max(0, value - 1));
-    setTotals((current) => ({ ...current, [status]: Math.max(0, current[status] - 1) }));
+    setTotals((current) => ({ ...current, [deleting.status]: Math.max(0, current[deleting.status] - 1) }));
     setDeleting(null);
+    void load(statusRef.current, 0, true);
   }
 
-  const hasMore = items.length < total;
+  const hasMore = !loading && items.length < total;
+  const hasFilters = Boolean(appliedQuery || tag);
 
   return (
     <div className="app-bg min-h-screen">
@@ -211,37 +254,56 @@ export function MemosView({
 
         <MemoCapture onSaved={handleSaved} tagSuggestions={tagSuggestions} onTagCreated={rememberTag} />
 
-        <div className="memo-toolbar" role="tablist" aria-label="随记状态">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={status === "inbox"}
-            className={status === "inbox" ? "memo-tab is-active" : "memo-tab"}
-            onClick={() => selectStatus("inbox")}
-          >
-            待处理 <span>{totals.inbox}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={status === "done"}
-            className={status === "done" ? "memo-tab is-active" : "memo-tab"}
-            onClick={() => selectStatus("done")}
-          >
-            已处理 <span>{totals.done}</span>
-          </button>
+        <div className="memo-toolbar flex-wrap items-center justify-between gap-y-3 pb-3">
+          <div className="flex shrink-0" role="tablist" aria-label="随记状态">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={status === "inbox"}
+              className={status === "inbox" ? "memo-tab is-active" : "memo-tab"}
+              onClick={() => selectStatus("inbox")}
+            >
+              待处理 <span>{totals.inbox}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={status === "done"}
+              className={status === "done" ? "memo-tab is-active" : "memo-tab"}
+              onClick={() => selectStatus("done")}
+            >
+              已处理 <span>{totals.done}</span>
+            </button>
+          </div>
+          <div role="search" className="relative min-w-0 basis-full sm:ml-auto sm:basis-64">
+            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted"><SearchIcon size={15} /></span>
+            <input
+              type="search"
+              aria-label="搜索随记"
+              placeholder="搜索正文或来源链接"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="field pl-10"
+            />
+          </div>
+          {tag && (
+            <button type="button" className="chip chip-active gap-2 px-3 py-2 text-[12px]" aria-label={`清除标签筛选 ${tag}`} onClick={() => selectTag()}>
+              <span className="max-w-48 truncate">{tag}</span><CloseIcon size={12} />
+            </button>
+          )}
         </div>
 
         {loading ? (
           <div className="memo-empty" aria-live="polite">加载中…</div>
         ) : items.length === 0 ? (
           <div className="memo-empty">
-            <p className="text-[18px] font-medium">{status === "inbox" ? "收件箱清空了" : "还没有已处理的随记"}</p>
+            <p className="text-[18px] font-medium">{hasFilters ? "没有匹配的随记" : status === "inbox" ? "收件箱清空了" : "还没有已处理的随记"}</p>
             <p className="mt-2 max-w-[26rem] text-[13.5px] leading-relaxed text-muted">
-              {status === "inbox" && totals.inbox === 0
+              {hasFilters ? "试试其他关键词，或清除筛选查看全部随记。" : status === "inbox" && totals.inbox === 0
                 ? "在手机上把本页添加到主屏幕，随时记一笔。"
                 : "处理过的随记会出现在这里。"}
             </p>
+            {hasFilters && <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={clearFilters}>清除筛选</button>}
           </div>
         ) : (
           <div className="memo-list" aria-live="polite">
@@ -255,6 +317,8 @@ export function MemosView({
                 }}
                 onEdit={setEditing}
                 onDelete={setDeleting}
+                activeTag={tag}
+                onTag={selectTag}
               />
             ))}
           </div>

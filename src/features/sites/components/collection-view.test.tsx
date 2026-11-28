@@ -18,6 +18,7 @@ vi.mock("sonner", () => ({
 vi.mock("@/components/use-hotkey", () => ({ useHotkey: vi.fn() }));
 
 type MockSidebar = {
+  memosInbox?: number;
   folders: Folder[];
   folder: string | null;
   onFolder: (id: string | null) => void;
@@ -179,6 +180,11 @@ describe("CollectionView folder view mode", () => {
     paged.items = [];
     paged.total = 0;
     shellState.sidebar = null;
+  });
+
+  it("passes the server memo count to the sidebar", () => {
+    render(<CollectionView {...baseProps} memosInbox={7} />);
+    expect(shellState.sidebar?.memosInbox).toBe(7);
   });
 
   it("switches non-root child folders from cards to rows in list view", async () => {

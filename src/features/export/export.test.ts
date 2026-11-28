@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bookmark, ExportedFolder } from "@/server/db/bookmarks";
+import type { Memo } from "@/server/db/memos";
 import { buildBookmarksHtml, buildJsonExport, exportFilename } from "./export";
 
 function bookmark(overrides: Partial<Bookmark> = {}): Bookmark {
@@ -35,6 +36,11 @@ function folder(overrides: Partial<ExportedFolder> = {}): ExportedFolder {
 }
 
 const exportedAt = new Date("2026-11-13T02:00:00.000Z");
+const memo: Memo = {
+  id: "memo-1", userId: "internal-user", body: "周一交水费", sourceUrl: "https://memo.example/info",
+  tags: ["待办"], status: "inbox", doneAt: null,
+  createdAt: "2026-11-13T01:00:00.000Z", updatedAt: "2026-11-13T01:00:00.000Z",
+};
 
 describe("buildJsonExport", () => {
   it("包含版本、导出时间、邮箱与两类收藏，且不包含内部 userId", () => {
@@ -45,18 +51,29 @@ describe("buildJsonExport", () => {
         bookmark({ tags: ["工具"], note: "备注" }),
         bookmark({ id: "s1", kind: "skill", externalId: "mattpocock/skills", folderId: "f2" }),
       ],
+      memos: [memo, { ...memo, id: "memo-2", status: "done", doneAt: "2026-11-13T02:00:00.000Z" }],
       exportedAt,
     });
     const data = JSON.parse(raw);
 
-    expect(data.version).toBe(1);
+    expect(data.version).toBe(2);
     expect(data.exportedAt).toBe("2026-11-13T02:00:00.000Z");
     expect(data.user).toEqual({ email: "me@example.com" });
     expect(data.folders).toHaveLength(2);
     expect(data.bookmarks).toHaveLength(2);
     expect(data.bookmarks[0].tags).toEqual(["工具"]);
     expect(data.bookmarks[1].externalId).toBe("mattpocock/skills");
+    expect(data.memos).toEqual([
+      { id: memo.id, body: memo.body, sourceUrl: memo.sourceUrl, tags: memo.tags, status: "inbox", doneAt: null, createdAt: memo.createdAt, updatedAt: memo.updatedAt },
+      { id: "memo-2", body: memo.body, sourceUrl: memo.sourceUrl, tags: memo.tags, status: "done", doneAt: "2026-11-13T02:00:00.000Z", createdAt: memo.createdAt, updatedAt: memo.updatedAt },
+    ]);
     expect(raw).not.toContain("userId");
+    expect(raw).not.toContain("internal-user");
+  });
+
+  it("includes an empty memos array when the user has no memos", () => {
+    const data = JSON.parse(buildJsonExport({ email: "me@example.com", folders: [], bookmarks: [], memos: [], exportedAt }));
+    expect(data.memos).toEqual([]);
   });
 });
 
@@ -70,6 +87,7 @@ describe("buildBookmarksHtml", () => {
         bookmark({ id: "b", title: "子级", url: "https://child.example", folderId: "f2" }),
         bookmark({ id: "c", kind: "skill", title: "Skill", url: "https://skills.sh/x" }),
       ],
+      memos: [memo],
       exportedAt,
     });
 
@@ -79,6 +97,9 @@ describe("buildBookmarksHtml", () => {
     expect(html).toContain('<A HREF="https://root.example" ADD_DATE="1767225600">根级</A>');
     expect(html).toContain('<A HREF="https://child.example" ADD_DATE="1767225600">子级</A>');
     expect(html).not.toContain("skills.sh");
+    expect(html).not.toContain("memos");
+    expect(html).not.toContain(memo.body);
+    expect(html).not.toContain(memo.sourceUrl!);
 
     const designAt = html.indexOf("<H3>设计</H3>");
     const colorAt = html.indexOf("<H3>配色</H3>");
@@ -95,6 +116,7 @@ describe("buildBookmarksHtml", () => {
           url: "https://example.com/?a=1&b=2&c='",
         }),
       ],
+      memos: [],
       exportedAt,
     });
 

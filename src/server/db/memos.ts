@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./client";
 import { memos } from "./schema";
 
@@ -31,15 +31,25 @@ function toMemo(row: typeof memos.$inferSelect): Memo {
 export type ListMemosInput = {
   userId: string;
   status: MemoStatus;
+  q?: string;
+  tag?: string;
   limit?: number;
   offset?: number;
 };
 
 function listConditions(input: Omit<ListMemosInput, "limit" | "offset">): SQL[] {
-  return [
+  const conditions: SQL[] = [
     eq(memos.userId, input.userId),
     eq(memos.status, input.status),
   ];
+  if (input.tag) conditions.push(sql`${input.tag} = any(${memos.tags})`);
+  const keyword = input.q?.trim();
+  if (keyword) {
+    const term = `%${keyword}%`;
+    const search = or(sql`${memos.body} ilike ${term}`, sql`${memos.sourceUrl} ilike ${term}`);
+    if (search) conditions.push(search);
+  }
+  return conditions;
 }
 
 function orderBy(status: MemoStatus): SQL[] {
@@ -69,6 +79,15 @@ export async function countMemos(
     .from(memos)
     .where(and(...listConditions(input)));
   return rows[0]?.value ?? 0;
+}
+
+export async function exportMemos(userId: string): Promise<Memo[]> {
+  const rows = await getDb()
+    .select()
+    .from(memos)
+    .where(eq(memos.userId, userId))
+    .orderBy(desc(memos.createdAt), desc(memos.id));
+  return rows.map(toMemo);
 }
 
 export async function listMemoTags(userId: string): Promise<MemoTag[]> {

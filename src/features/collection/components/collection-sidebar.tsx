@@ -8,6 +8,7 @@ import {
   InboxIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  PenIcon,
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
@@ -35,6 +36,7 @@ export type SidebarProps = {
   tag: string | null;
   stats: { total: number; thisWeek: number };
   unfiledCount: number;
+  memosInbox?: number;
   onCreate: () => void;
   onImport?: () => void;
   onBookmarklet?: () => void;
@@ -170,6 +172,22 @@ export function CollectionSidebar(props: SidebarProps) {
           </Link>
         ))}
       </nav>
+
+      <Link
+        href="/memos"
+        aria-label="随记"
+        title={collapsed ? "随记" : undefined}
+        onClick={() => props.onNavigate?.()}
+        className={cn("nav-row mt-2", collapsed && "is-compact")}
+      >
+        <PenIcon size={16} className="shrink-0 opacity-70" />
+        {!collapsed && (
+          <>
+            <span className="flex-1 truncate">随记</span>
+            {(props.memosInbox ?? 0) > 0 && <span className="font-mono text-[11px] tabular-nums opacity-55">{props.memosInbox}</span>}
+          </>
+        )}
+      </Link>
 
       <div className={cn("mt-3 border-t border-border", collapsed ? "pt-3" : "pt-2")}>
         {collapsed && (

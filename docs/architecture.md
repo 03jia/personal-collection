@@ -1,6 +1,6 @@
 # 个人收藏夹 · 技术架构
 
-- 版本：v1.6
+- 版本：v1.7
 - 日期：2026-11-28
 - 关联：[PRD](./PRD.md)｜[数据库](./database.md)｜[接口](./api.md)｜[设计](./design.md)
 
@@ -126,9 +126,9 @@ src/features/skills
 src/features/memos
   schema.ts               # zod 校验、状态与每页 20 条常量
   parse.ts                # extractFirstUrl；不解析正文标签
-  actions.ts              # 随记创建、编辑、处理、删除与分页，requireUser + guard
+  actions.ts              # 随记创建、编辑、处理、删除与筛选分页，requireUser + guard
   components/
-    memos-view.tsx        # 状态切换、列表、编辑与删除确认
+    memos-view.tsx        # 状态、300ms 搜索、标签筛选、列表、编辑与删除确认
     memo-capture.tsx      # 回车记录正文、来源预览与已选标签
     memo-tag-picker.tsx   # 记录框与编辑弹窗共用的标签选择/新建
     memo-item.tsx         # 正文、来源、标签与行操作
@@ -166,7 +166,7 @@ src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
   bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks、getStats
-  memos.ts                # 随记 CRUD、状态、分页、计数与 listMemoTags，均带 userId
+  memos.ts                # 随记 CRUD、筛选分页、计数、listMemoTags 与 exportMemos，均带 userId
   bookmark-import.ts      # 书签批量导入（含文件夹路径解析与冲突重试）
   folders.ts              # 文件夹 CRUD、子树查询、重名检查
   tags.ts                 # 标签列表、重命名、删除
@@ -563,11 +563,13 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
 - `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；`ai_accounts` 的读写同样带 `userId`，删除使用 `(id, userId)`。
 - 公开设置只包含显示名称、头像链接、Prompt 与账户摘要（末 4 位、模型、可用模型、添加时间），不包含任何密文。
-- 数据导出走 `exportCollection(userId)`，一次读取该账号全部收藏与文件夹；这是唯一不带 `kind` 的读取，因为它要覆盖全部分类，隔离仍由 `userId` 保证。
+- 收藏导出走 `exportCollection(userId)`，读取该账号全部收藏与文件夹，跨分类读取仍由 `userId` 隔离。随记独立使用 `exportMemos(userId)` 读取全部状态且不分页，仅用于 JSON，HTML 仍只含网站收藏。
 
 ## 7. 渲染与状态
 
 - `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。
+- 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取待处理数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；不新增全局状态。
+- `/memos` 的关键词、标签与状态只保存在页面内存。关键词停顿 300ms 后查询；列表与计数共用筛选条件，请求序号丢弃过期响应，筛选变更从 offset 0 开始，分页携带同一组条件。状态总数与筛选结果数分别维护，写入后按当前筛选对账。
 - `settings` 快照从页面经 `CollectionShell` / `CollectionView` / `SkillsView` 传到侧栏，侧栏左下角账号区展开二级菜单并打开设置模态框；保存资料后 `router.refresh()` 重新取数。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用同一个查询对象生成 `initialKey`；客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。

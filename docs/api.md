@@ -1,6 +1,6 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.6
+- 版本：v1.7
 - 日期：2026-11-28
 - 状态：与当前 Server Actions 实现一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
@@ -1136,9 +1136,9 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 
 - Node runtime，`dynamic = "force-dynamic"`，不缓存。
 - 使用 `getSessionUser()` 鉴权；未登录或 Session 失效时 `redirect("/login")`。
-- 数据层调用 `exportCollection(userId)` 一次读取该账号全部收藏与文件夹，均按 `userId` 隔离。
+- 数据层调用 `exportCollection(userId)` 读取该账号全部收藏与文件夹；JSON 同时调用 `exportMemos(userId)` 读取全部状态的随记，不分页。HTML 不查询随记；所有读取均按当前 `userId` 隔离。
 - 响应头：`content-type` 为 `application/json` 或 `text/html`（UTF-8），`content-disposition: attachment; filename="collection-YYYY-MM-DD.json|html"`，`cache-control: no-store`。
-- JSON 结构：`{ version: 1, exportedAt, user: { email }, folders: [...], bookmarks: [...] }`。收藏字段与 `bookmarks` 表一致，但**不输出 `userId`**；不含 `ai_accounts`、密钥或 Session。
+- JSON 结构：`{ version: 2, exportedAt, user: { email }, folders: [...], bookmarks: [...], memos: [...] }`。随记每项白名单为 id、body、sourceUrl、tags、status、doneAt、createdAt、updatedAt，无记录时为 `[]`。收藏和随记均**不输出 `userId`**；不含 `ai_accounts`、密钥或 Session。
 - HTML 为 `<!DOCTYPE NETSCAPE-Bookmark-file-1>` 格式，`<H3>` 表示文件夹、`<A HREF ADD_DATE>` 表示书签；标题、文件夹名与 URL 做 HTML 转义。
 
 ## 7. 后续接口规划
@@ -1160,7 +1160,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 5. 返回 `{ ok, message? }`，不把底层异常直接暴露给客户端。
 6. 写操作成功后调用与分类对应的 `revalidatePath`。
 
-## 8. 随记 Actions（阶段 A）
+## 8. 随记 Actions（阶段 A / B）
 
 实现位于 `src/features/memos/actions.ts`。每个 Action 在 `guard({ scope: "memos.<name>" })` 内先调用 `requireUser()`，使用当前用户 id 访问 `src/server/db/memos.ts`；返回通用 `ActionResult`。
 
@@ -1170,7 +1170,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }` |
 | `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"` | `{ ok: true }` |
 | `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
-| `listMemosAction(input)` | `{ status: "inbox" \| "done", offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条 |
+| `listMemosAction(input)` | `{ status: "inbox" \| "done", q?: string, tag?: string, offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
 
 `memo` 包含 id、userId、body、sourceUrl、tags、status、doneAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
 
@@ -1179,7 +1179,8 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 更新只改正文、来源和标签；状态切换写 `updatedAt`，`done` 写 `doneAt`，移回 `inbox` 清空 `doneAt`。删除为硬删除，客户端使用 `Confirm` 确认。
 - 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
 - 记录框与编辑弹窗的标签建议由服务端页面调用 `listMemoTags(userId)` 读取，不新增公共 Action。该查询只统计当前用户全部随记，按次数降序、名称升序。
-- 写入成功后 revalidate `/memos`。阶段 A 不提供搜索、标签筛选或导出随记的接口。
+- `q` trim 后在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；不单独转义 `%` / `_`。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合；列表与计数使用相同条件。
+- 写入成功后 revalidate `/memos`；创建、状态变更和删除还会 revalidate `/sites`、`/skills`，使侧栏待处理计数更新。列表与导出为只读操作，不刷新路径。
 
 | 场景 | `message` |
 | --- | --- |

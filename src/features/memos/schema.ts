@@ -31,5 +31,7 @@ export const memoStatusSchema = z.enum(memoStatuses);
 
 export const listMemosSchema = z.object({
   status: memoStatusSchema,
+  q: z.string().trim().optional(),
+  tag: z.string().trim().min(1).max(20).optional(),
   offset: z.number().int().min(0),
 });

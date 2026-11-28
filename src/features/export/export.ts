@@ -1,4 +1,5 @@
 import type { Bookmark, ExportedFolder } from "@/server/db/bookmarks";
+import type { Memo } from "@/server/db/memos";
 
 export type ExportFormat = "json" | "html";
 
@@ -6,6 +7,7 @@ export type ExportInput = {
   email: string;
   folders: ExportedFolder[];
   bookmarks: Bookmark[];
+  memos: Memo[];
   exportedAt: Date;
 };
 
@@ -21,7 +23,7 @@ function escapeHtml(value: string): string {
 export function buildJsonExport(input: ExportInput): string {
   return JSON.stringify(
     {
-      version: 1,
+      version: 2,
       exportedAt: input.exportedAt.toISOString(),
       user: { email: input.email },
       folders: input.folders.map((folder) => ({
@@ -45,6 +47,16 @@ export function buildJsonExport(input: ExportInput): string {
         faviconUrl: item.faviconUrl,
         coverUrl: item.coverUrl,
         meta: item.meta,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      })),
+      memos: input.memos.map((item) => ({
+        id: item.id,
+        body: item.body,
+        sourceUrl: item.sourceUrl,
+        tags: item.tags,
+        status: item.status,
+        doneAt: item.doneAt,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
       })),

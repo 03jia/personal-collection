@@ -14,6 +14,7 @@ import {
   listBookmarks,
 } from "@/server/db/bookmarks";
 import { listFolders } from "@/server/db/folders";
+import { countMemos } from "@/server/db/memos";
 import { listTags } from "@/server/db/tags";
 import { getPublicSettings } from "@/server/db/user-settings";
 
@@ -29,12 +30,13 @@ export default async function SitesPage({
   const kind = "site" as const;
   const parsed = parseCollectionUrlState(await searchParams, kind);
 
-  const [folders, tags, unfiled, stats, settings] = await Promise.all([
+  const [folders, tags, unfiled, stats, settings, memosInbox] = await Promise.all([
     listFolders(user.id, kind),
     listTags(user.id, kind),
     countUnfiled(user.id, kind),
     getStats(user.id, kind),
     getPublicSettings(user.id),
+    countMemos({ userId: user.id, status: "inbox" }),
   ]);
 
   const folder =
@@ -61,6 +63,7 @@ export default async function SitesPage({
       folders={folders}
       tags={tags}
       unfiledCount={unfiled}
+      memosInbox={memosInbox}
       stats={stats}
     />
   );

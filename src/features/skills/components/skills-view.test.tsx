@@ -13,6 +13,7 @@ vi.mock("sonner", () => ({
 vi.mock("@/components/use-hotkey", () => ({ useHotkey: vi.fn() }));
 
 type MockSidebar = {
+  memosInbox?: number;
   folders: Folder[];
   folder: string | null;
   onFolder: (id: string | null) => void;
@@ -141,6 +142,11 @@ const baseProps = {
 };
 
 describe("SkillsView", () => {
+  it("passes the server memo count to the sidebar", () => {
+    render(<SkillsView {...baseProps} memosInbox={7} />);
+    expect(shellState.sidebar?.memosInbox).toBe(7);
+  });
+
   it("renders both tabs and the library search", () => {
     render(<SkillsView {...baseProps} />);
 

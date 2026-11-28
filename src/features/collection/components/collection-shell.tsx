@@ -21,6 +21,7 @@ type SidebarConfig = {
   tag: string | null;
   stats: { total: number; thisWeek: number };
   unfiledCount: number;
+  memosInbox?: number;
   actionLabel?: string;
   onCreate: () => void;
   onImport?: () => void;

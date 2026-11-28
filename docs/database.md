@@ -1,6 +1,6 @@
 # 个人收藏夹 · 数据库设计
 
-- 版本：v1.6
+- 版本：v1.7
 - 日期：2026-11-28
 - 状态：描述当前 schema；`0000`–`0009` 已在生产库执行
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[接口文档](./api.md)｜[设计规范](./design.md)
@@ -288,6 +288,8 @@ create index memos_user_status_created_idx on memos (user_id, status, created_at
 
 - 所有读取和统计带 `user_id`；更新、状态切换和删除同时匹配 `(id, user_id)`，命中 0 行视为不存在。
 - 待处理按 `created_at desc`，已处理按 `done_at desc`，每页 20 条。
+- 列表与计数共用当前用户、状态、关键词和标签条件：关键词 trim 后在 `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
+- `exportMemos(userId)` 按用户读取全部状态的随记，不分页；仅 JSON 导出调用，HTML 不查询随记。阶段 B 未修改 schema、索引或迁移，0009 执行记录保持不变。
 - `listMemoTags(userId)` 从当前用户全部随记展开 `tags`，按使用次数降序、名称升序返回；标签与收藏标签相互独立。
 - 不从正文解析 `#标签`，只保存标签控件显式选定的值；删除随记为硬删除。
 
