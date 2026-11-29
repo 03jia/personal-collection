@@ -6,15 +6,34 @@ import type { ComponentProps } from "react";
 import type { Memo } from "@/server/db/memos";
 import { createMemoAction, deleteMemoAction, getMemoSummaryAction, listMemoDaysAction, listMemosAction, setMemoStatusAction, updateMemoAction } from "../actions";
 import { MemosView as ActualMemosView } from "./memos-view";
+import { clearMemoCache, getMemoCache, memoCacheKey, setMemoCache } from "./memo-cache";
+import { parseMemoUrlState } from "../url-state";
 
-function MemosView(props: Omit<ComponentProps<typeof ActualMemosView>, "email" | "settings">) {
-  return <ActualMemosView {...props} email="preview@example.com" settings={{
+function MemosView(props: Omit<ComponentProps<typeof ActualMemosView>, "email" | "settings" | "userId"> & { userId?: string }) {
+  return <ActualMemosView userId="11111111-1111-4111-8111-111111111111" {...props} email="preview@example.com" settings={{
     displayName: "预览账号", avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [],
   }} />;
 }
 
 vi.mock("@/features/collection/components/logout-button", () => ({ LogoutButton: () => null }));
 vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialog: () => null }));
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  for (const name of ["pushState", "replaceState"] as const) {
+    const original = window.history[name].bind(window.history);
+    window.history[name] = (...args: Parameters<History[typeof name]>) => {
+      original(args[0], args[1], args[2]);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+  }
+  return {
+    usePathname: () => "/memos",
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore((listener) => {
+      window.addEventListener("popstate", listener);
+      return () => window.removeEventListener("popstate", listener);
+    }, () => window.location.search, () => "")),
+  };
+});
 
 vi.mock("../actions", () => ({
   createMemoAction: vi.fn(),
@@ -27,6 +46,11 @@ vi.mock("../actions", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
+
+beforeEach(() => {
+  clearMemoCache();
+  window.history.replaceState(null, "", "/memos");
+});
 
 const memo: Memo = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -570,6 +594,7 @@ describe("MemosView recovery", () => {
     await act(async () => { finishOld({ ok: true, items: [added, memo], total: 2 }); });
     expect(screen.getByText(edited.body)).toBeInTheDocument();
     expect(screen.queryByText(memo.body)).not.toBeInTheDocument();
+    expect(getMemoCache(memoCacheKey(memo.userId, { status: "inbox" }))?.items.find((item) => item.id === memo.id)?.body).toBe(edited.body);
   });
 
   it("keeps every loaded page if one background page fails and blocks overlapping pagination", async () => {
@@ -609,6 +634,7 @@ describe("MemosView recovery", () => {
     await user.click(screen.getByRole("button", { name: "加载更多" }));
     expect(screen.getAllByRole("article")).toHaveLength(40);
     const target = records[39];
+    setMemoCache("another-filter", { items: [memo], total: 1, pages: 1 });
     const card = () => within(screen.getByText(target.body).closest("article")!);
 
     if (operation === "create") {
@@ -659,5 +685,99 @@ describe("MemosView recovery", () => {
       { status: "inbox", offset: 0 }, { status: "inbox", offset: 20 },
     ]);
     expect(screen.getByText("虚构记录-38")).toBeInTheDocument();
+    expect(getMemoCache("another-filter")).toBeUndefined();
+  });
+});
+
+describe("MemosView cache", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getMemoSummaryAction).mockReturnValue(new Promise(() => {}));
+  });
+
+  it("restores cached pages after a view switch and preserves them on background failure", async () => {
+    const user = userEvent.setup();
+    const records = Array.from({ length: 45 }, (_, index) => ({ ...memo, id: `cached-${index}`, body: `缓存记录-${index}` }));
+    render(<MemosView initialItems={records.slice(0, 20)} initialInboxTotal={45} initialDoneTotal={0} initialTags={[]} />);
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: records.slice(20, 40), total: 45 });
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: [], total: 0 });
+    await user.click(screen.getByRole("button", { name: "已处理" }));
+    let finish!: (value: Awaited<ReturnType<typeof listMemosAction>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof listMemosAction>>>((resolve) => { finish = resolve; });
+    vi.mocked(listMemosAction).mockReturnValue(pending);
+    await user.click(screen.getByRole("button", { name: "待处理" }));
+    expect(screen.getAllByRole("article")).toHaveLength(40);
+    expect(screen.queryByText("加载中…")).not.toBeInTheDocument();
+    expect(vi.mocked(listMemosAction).mock.calls.slice(-2).map(([input]) => input)).toEqual([
+      { status: "inbox", offset: 0 }, { status: "inbox", offset: 20 },
+    ]);
+    await act(async () => finish({ ok: false, message: "后台读取失败" }));
+    expect(screen.getAllByRole("article")).toHaveLength(40);
+  });
+
+  it("restores a mounted user's cached pages without sharing them with another user", async () => {
+    const key = memoCacheKey(memo.userId, { status: "inbox" });
+    const cached = { ...memo, body: "仅属于用户 A 的缓存" };
+    setMemoCache(key, { items: [cached], total: 22, pages: 2 });
+    vi.mocked(listMemosAction).mockResolvedValue({ ok: false, message: "后台读取失败" });
+    const first = render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
+    expect(screen.getByText(cached.body)).toBeInTheDocument();
+    await waitFor(() => expect(listMemosAction).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(cached.body)).toBeInTheDocument();
+    first.unmount();
+    render(<MemosView userId="user-b" initialItems={[]} initialInboxTotal={0} initialDoneTotal={0} initialTags={[]} />);
+    expect(screen.queryByText(cached.body)).not.toBeInTheDocument();
+  });
+});
+
+describe("MemosView URL", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getMemoSummaryAction).mockReturnValue(new Promise(() => {}));
+    vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [memo], total: 1 });
+  });
+
+  it("uses push for views and tags, replace for search, and follows back and forward", async () => {
+    const user = userEvent.setup();
+    render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[{ name: "待办", count: 1 }]} />);
+    const initialLength = window.history.length;
+    await user.click(screen.getByRole("button", { name: "已处理" }));
+    expect(window.location.search).toBe("?view=done");
+    await user.click(screen.getByRole("button", { name: "筛选随记标签 待办" }));
+    expect(new URLSearchParams(window.location.search).get("tag")).toBe("待办");
+    expect(window.history.length).toBe(initialLength + 2);
+    await user.type(screen.getByRole("searchbox", { name: "搜索随记" }), "水费");
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("q")).toBe("水费"));
+    expect(window.history.length).toBe(initialLength + 2);
+    await act(async () => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe("?view=done"));
+    expect(screen.getByRole("searchbox", { name: "搜索随记" })).toHaveValue("");
+    expect(screen.queryByLabelText("清除标签筛选")).not.toBeInTheDocument();
+    await act(async () => window.history.forward());
+    await waitFor(() => expect(screen.getByRole("searchbox", { name: "搜索随记" })).toHaveValue("水费"));
+    expect(screen.getByLabelText("清除标签筛选")).toBeInTheDocument();
+  });
+
+  it("keeps a matching nondefault server snapshot without an extra list request", () => {
+    window.history.replaceState(null, "", "/memos?view=done&q=水费");
+    const initialState = parseMemoUrlState(new URLSearchParams(window.location.search));
+    render(<MemosView initialState={initialState} initialItems={[{ ...memo, status: "done" }]} initialTotal={1} initialInboxTotal={9} initialDoneTotal={3} initialTags={[]} />);
+    expect(screen.getByRole("heading", { name: "已处理", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "搜索随记" })).toHaveValue("水费");
+    expect(screen.getByText("共 1 条随记")).toBeInTheDocument();
+    expect(listMemosAction).not.toHaveBeenCalled();
+  });
+
+  it("loads a date deep link with device-local bounds instead of showing an unrelated server page", async () => {
+    window.history.replaceState(null, "", "/memos?view=all&date=2026-11-28");
+    const initialState = parseMemoUrlState(new URLSearchParams(window.location.search));
+    render(<MemosView initialState={initialState} initialReady={false} initialItems={[]} initialTotal={0} initialInboxTotal={9} initialDoneTotal={3} initialTags={[]} />);
+    expect(await screen.findByText(memo.body)).toBeInTheDocument();
+    const input = vi.mocked(listMemosAction).mock.calls[0][0] as { createdFrom: string; createdBefore: string };
+    expect(new Date(input.createdFrom).getDate()).toBe(28);
+    expect(new Date(input.createdFrom).getHours()).toBe(0);
+    expect(new Date(input.createdBefore).getDate()).toBe(29);
+    expect(listMemosAction).toHaveBeenCalledTimes(1);
   });
 });

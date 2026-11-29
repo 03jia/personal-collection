@@ -24,6 +24,9 @@ import { MemoItem } from "./memo-item";
 import { MemoDatePicker } from "./memo-date-picker";
 import { memoDayRange } from "../dates";
 import { MemoTagPicker, type MemoTagSuggestion } from "./memo-tag-picker";
+import { clearMemoCache, getMemoCache, isMemoCacheEpochCurrent, memoCacheKey, requestMemoPage, setMemoCache } from "./memo-cache";
+import { DEFAULT_MEMO_URL_STATE, serializeMemoUrlState, toMemoQuery, type MemoUrlState } from "../url-state";
+import { useMemoUrlState } from "../use-url-state";
 
 type MemoDayGroup = { dateKey: string; label: string; weekday: string; items: Memo[] };
 const viewLabels = { all: "全部随记", inbox: "待处理", done: "已处理", today: "今日记录" };
@@ -51,30 +54,36 @@ function groupByCreatedDate(items: Memo[], timeZone: string): MemoDayGroup[] {
 }
 
 export function MemosView({
+  userId,
   email,
   settings,
   initialItems,
   initialInboxTotal,
   initialDoneTotal,
   initialTags,
+  initialState = DEFAULT_MEMO_URL_STATE,
+  initialTotal = initialInboxTotal,
+  initialReady = true,
 }: {
+  userId: string;
   email: string;
   settings: PublicSettings;
   initialItems: Memo[];
   initialInboxTotal: number;
   initialDoneTotal: number;
   initialTags: MemoTagSuggestion[];
+  initialState?: MemoUrlState;
+  initialTotal?: number;
+  initialReady?: boolean;
 }) {
-  const [view, setView] = useState<MemoViewFilter>("inbox");
-  const [query, setQuery] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
-  const [tag, setTag] = useState<string>();
-  const [selectedDate, setSelectedDate] = useState<string>();
+  const { state, update } = useMemoUrlState(initialState);
+  const { view, q: appliedQuery, tag, date: selectedDate } = state;
+  const [query, setQuery] = useState(initialState.q);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [items, setItems] = useState(initialItems);
-  const [total, setTotal] = useState(initialInboxTotal);
+  const [total, setTotal] = useState(initialTotal);
   const [totals, setTotals] = useState<MemoTotals>({ inbox: initialInboxTotal, done: initialDoneTotal });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!initialReady);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
@@ -84,14 +93,16 @@ export function MemosView({
   const [tagSuggestions, setTagSuggestions] = useState(initialTags);
   const [timeZone, setTimeZone] = useState("UTC");
   const requestRef = useRef(0);
-  const viewRef = useRef<MemoViewFilter>("inbox");
+  const viewRef = useRef<MemoViewFilter>(initialState.view);
   const dayRangeRef = useRef<MemoDateRange | null>(null);
   const summaryRequestRef = useRef(0);
   const captureRef = useRef<HTMLDivElement>(null);
-  const filtersRef = useRef<{ q: string; tag?: string; date?: string }>({ q: "" });
+  const filtersRef = useRef<{ q: string; tag?: string; date?: string }>(initialState);
+  const appliedStateRef = useRef(serializeMemoUrlState(initialState));
+  const initialPageRef = useRef({ items: initialItems, total: initialTotal, ready: initialReady });
   const deletingRef = useRef(false);
   const loadedPagesRef = useRef(1);
-  const loadedQueryRef = useRef<string | null>(JSON.stringify({ status: "inbox" }));
+  const loadedQueryRef = useRef<string | null>(initialReady ? memoCacheKey(userId, toMemoQuery(initialState)) : null);
   const pendingRequestRef = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -126,14 +137,16 @@ export function MemosView({
   const load = useCallback(async (nextView: MemoViewFilter, offset = 0, background = false) => {
     if (offset > 0 && pendingRequestRef.current) return;
     const filters = filtersRef.current;
-    const query = {
-      ...((nextView === "inbox" || nextView === "done") ? { status: nextView } : {}),
-      ...(nextView === "today" ? (dayRangeRef.current ?? memoDayRange()) : filters.date ? memoDayRange(filters.date) : {}),
-      ...(filters.q ? { q: filters.q } : {}),
-      ...(filters.tag ? { tag: filters.tag } : {}),
-    };
-    const key = JSON.stringify(query);
-    const silent = background && loadedQueryRef.current === key;
+    const query = toMemoQuery({ ...filters, view: nextView }, dayRangeRef.current ?? undefined);
+    const key = memoCacheKey(userId, query);
+    const cached = offset === 0 && !background ? getMemoCache(key) : undefined;
+    if (cached) {
+      loadedQueryRef.current = key;
+      loadedPagesRef.current = cached.pages;
+      setItems(cached.items);
+      setTotal(cached.total);
+    }
+    const silent = Boolean(cached) || (background && loadedQueryRef.current === key);
     const pages = silent ? loadedPagesRef.current : 1;
     const requestId = ++requestRef.current;
     pendingRequestRef.current = true;
@@ -149,19 +162,21 @@ export function MemosView({
       setTotal(0);
     }
 
-    let results: Awaited<ReturnType<typeof listMemosAction>>[];
+    let responses: { result: Awaited<ReturnType<typeof listMemosAction>>; epoch: number }[];
     try {
-      results = await Promise.all(Array.from({ length: offset > 0 ? 1 : pages }, (_, index) =>
-        listMemosAction({ ...query, offset: offset > 0 ? offset : index * MEMO_PAGE_SIZE }),
-      ));
+      responses = await Promise.all(Array.from({ length: offset > 0 ? 1 : pages }, (_, index) => {
+        const pageOffset = offset > 0 ? offset : index * MEMO_PAGE_SIZE;
+        return requestMemoPage(key, pageOffset, () => listMemosAction({ ...query, offset: pageOffset }));
+      }));
     } catch {
-      results = [{ ok: false, message: "随记暂时无法加载，请重试" }];
+      responses = [{ result: { ok: false, message: "随记暂时无法加载，请重试" }, epoch: -1 }];
     }
     if (requestId !== requestRef.current) return;
     pendingRequestRef.current = false;
     setLoading(false);
     setLoadingMore(false);
     setRefreshing(false);
+    const results = responses.map((response) => response.result);
     const failure = results.find((result) => !result.ok);
     if (failure && !failure.ok) {
       if (offset === 0 && !silent) setError(failure);
@@ -174,17 +189,39 @@ export function MemosView({
 
     const result = results[0];
     if (!result?.ok) return;
-    const nextItems = results.flatMap((page) => page.ok ? page.items : []);
-    setItems((current) => Array.from(new Map(
-      [...(offset > 0 ? current : []), ...nextItems].map((item) => [item.id, item]),
-    ).values()));
+    const epoch = responses[0].epoch;
+    if (!responses.every((response) => response.epoch === epoch) || !isMemoCacheEpochCurrent(epoch)) return;
+    const nextItems = Array.from(new Map(
+      [...(offset > 0 ? itemsRef.current : []), ...results.flatMap((page) => page.ok ? page.items : [])]
+        .map((item) => [item.id, item]),
+    ).values());
+    setItems(nextItems);
     loadedQueryRef.current = key;
     loadedPagesRef.current = Math.max(1, Math.min(
       offset > 0 ? Math.ceil((offset + MEMO_PAGE_SIZE) / MEMO_PAGE_SIZE) : pages,
       Math.ceil(result.total / MEMO_PAGE_SIZE),
     ));
     setTotal(result.total);
-  }, []);
+    setMemoCache(key, { items: nextItems, total: result.total, pages: loadedPagesRef.current }, epoch);
+  }, [userId]);
+
+  useEffect(() => {
+    const key = memoCacheKey(userId, toMemoQuery({ ...filtersRef.current, view: viewRef.current }));
+    const first = initialPageRef.current;
+    if (!first.ready || getMemoCache(key)) void load(viewRef.current);
+    else setMemoCache(key, { items: first.items, total: first.total, pages: 1 });
+    return () => { requestRef.current += 1; summaryRequestRef.current += 1; };
+  }, [userId, load]);
+
+  useEffect(() => {
+    const key = serializeMemoUrlState(state);
+    if (key === appliedStateRef.current) return;
+    appliedStateRef.current = key;
+    viewRef.current = state.view;
+    filtersRef.current = state;
+    setQuery(state.q);
+    void load(state.view);
+  }, [state, load]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -192,7 +229,7 @@ export function MemosView({
       setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
       dayRangeRef.current = memoDayRange();
       void refreshSummary();
-      if (viewRef.current === "today") void load("today", 0, true);
+      if (viewRef.current === "today" && loadedQueryRef.current !== null) void load("today", 0, true);
       timer = setTimeout(updateDay, Date.parse(dayRangeRef.current.createdBefore) - Date.now() + 50);
     }
     updateDay();
@@ -203,52 +240,33 @@ export function MemosView({
     const timer = setTimeout(() => {
       const next = query.trim();
       if (next === filtersRef.current.q) return;
-      filtersRef.current = { ...filtersRef.current, q: next };
-      setAppliedQuery(next);
-      void load(viewRef.current);
+      update({ q: next }, "replace");
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, load]);
+  }, [query, update]);
 
   function selectTag(name?: string) {
     const next = filtersRef.current.tag === name ? undefined : name;
-    filtersRef.current = { ...filtersRef.current, tag: next };
-    setTag(next);
-    void load(viewRef.current);
+    update({ tag: next }, "push");
   }
 
   function clearFilters() {
-    filtersRef.current = { q: "" };
     setQuery("");
-    setAppliedQuery("");
-    setTag(undefined);
-    setSelectedDate(undefined);
-    void load(viewRef.current);
+    update({ q: "", tag: undefined, date: undefined }, "push");
   }
 
   function selectView(nextView: MemoViewFilter) {
     if (nextView === viewRef.current) return;
-    viewRef.current = nextView;
-    if (nextView === "today") {
-      filtersRef.current = { ...filtersRef.current, date: undefined };
-      setSelectedDate(undefined);
-    }
-    setView(nextView);
-    void load(nextView);
+    update({ view: nextView, ...(nextView === "today" ? { date: undefined } : {}) }, "push");
   }
 
   function selectDate(date?: string) {
-    filtersRef.current = { ...filtersRef.current, date };
-    setSelectedDate(date);
     setCalendarOpen(false);
-    if (date && viewRef.current === "today") {
-      viewRef.current = "all";
-      setView("all");
-    }
-    void load(viewRef.current);
+    update({ date, ...(date && viewRef.current === "today" ? { view: "all" } : {}) }, "push");
   }
 
   function handleSaved(memo: Memo) {
+    clearMemoCache();
     updateTagCounts([], memo.tags);
     setTotals((current) => ({ ...current, inbox: current.inbox + 1 }));
     if (viewRef.current !== "done" && !filtersRef.current.q && !filtersRef.current.tag && !filtersRef.current.date) {
@@ -260,6 +278,7 @@ export function MemosView({
   }
 
   async function handleStatus(memo: Memo, nextStatus: MemoStatus) {
+    clearMemoCache();
     const previousStatus = memo.status;
     const previousView = viewRef.current;
     const previousFilters = filtersRef.current;
@@ -284,6 +303,7 @@ export function MemosView({
     const result = await setMemoStatusAction(memo.id, nextStatus).catch(() => ({
       ok: false as const, message: "处理状态暂时无法保存，请重试",
     }));
+    clearMemoCache();
     if (!result.ok) {
       notifyFailure(result);
       if (viewRef.current === previousView && filtersRef.current === previousFilters) {
@@ -319,6 +339,7 @@ export function MemosView({
       notifyFailure(result);
       return;
     }
+    clearMemoCache();
     setTotals((current) => ({ ...current, inbox: current.inbox + 1, done: Math.max(0, current.done - 1) }));
     void load(viewRef.current, 0, true);
     void refreshSummary();
@@ -328,6 +349,7 @@ export function MemosView({
     if (!editing) return { ok: false as const, message: "没有选中随记" };
     const result = await updateMemoAction(editing.id, input);
     if (!result.ok) return result;
+    clearMemoCache();
     updateTagCounts(editing.tags, result.memo.tags);
     setItems((current) => current.map((item) => (item.id === result.memo.id ? result.memo : item)));
     setEditing(null);
@@ -346,6 +368,7 @@ export function MemosView({
       notifyFailure(result);
       return;
     }
+    clearMemoCache();
     updateTagCounts(deleting.tags, []);
     setItems((current) => current.filter((item) => item.id !== id));
     setTotal((value) => Math.max(0, value - 1));
@@ -355,7 +378,9 @@ export function MemosView({
     void refreshSummary();
   }
 
-  const hasMore = !loading && !error && items.length < total;
+  const changingQuery = serializeMemoUrlState(state) !== appliedStateRef.current;
+  const busy = loading || changingQuery;
+  const hasMore = !busy && !error && items.length < total;
   const hasFilters = Boolean(appliedQuery || tag || selectedDate);
   const dayGroups = groupByCreatedDate(items, timeZone);
   const todayKey = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date());
@@ -371,7 +396,7 @@ export function MemosView({
         },
       }}
       rootLabel="随记" path={[{ id: view, name: viewLabels[view] }]}
-      onRoot={() => { viewRef.current = "inbox"; setView("inbox"); clearFilters(); }}
+      onRoot={() => { setQuery(""); update({ ...DEFAULT_MEMO_URL_STATE, tag: undefined, date: undefined }, "push"); }}
       actions={null} contentClassName="memo-page"
     >
         <div className="memo-heading">
@@ -386,7 +411,7 @@ export function MemosView({
         </div>
 
         <div className="memo-toolbar flex-wrap items-center justify-between gap-y-3 pb-3">
-          <p className="text-[13px] text-muted" aria-live="polite">{loading ? "正在查找…" : error ? "暂时无法读取随记" : `共 ${total} 条随记`}</p>
+          <p className="text-[13px] text-muted" aria-live="polite">{busy ? "正在查找…" : error ? "暂时无法读取随记" : `共 ${total} 条随记`}</p>
           <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(true)}>
             <CalendarIcon size={15} />{selectedDate ?? "选择日期"}
           </button>
@@ -397,6 +422,7 @@ export function MemosView({
               aria-label="搜索随记"
               placeholder="搜索正文或来源链接"
               value={query}
+              maxLength={120}
               onChange={(event) => setQuery(event.target.value)}
               className="field pl-10"
             />
@@ -414,7 +440,7 @@ export function MemosView({
           </div>
         )}
 
-        {loading ? (
+        {busy ? (
           <div className="memo-empty" aria-live="polite">加载中…</div>
         ) : error ? (
           <CollectionLoadError message={error.message} code={error.code ?? null} onRetry={() => void load(viewRef.current)} />

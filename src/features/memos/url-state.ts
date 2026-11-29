@@ -1,0 +1,46 @@
+import { memoDayRange } from "./dates";
+import type { MemoDateRange, MemoStatus, MemoViewFilter } from "./schema";
+
+export type MemoUrlState = { view: MemoViewFilter; q: string; tag?: string; date?: string };
+export type MemoQuery = Partial<MemoDateRange> & { status?: MemoStatus; q?: string; tag?: string };
+export const DEFAULT_MEMO_URL_STATE: MemoUrlState = { view: "inbox", q: "" };
+type Params = { get(name: string): string | null } | Record<string, string | string[] | undefined>;
+
+export function parseMemoUrlState(params: Params): MemoUrlState {
+  function read(name: string): string {
+    if (typeof params.get === "function") return params.get(name) ?? "";
+    const value = (params as Record<string, string | string[] | undefined>)[name];
+    return (Array.isArray(value) ? value[0] : value) ?? "";
+  }
+  const rawView = read("view");
+  const view: MemoViewFilter = rawView === "all" || rawView === "done" || rawView === "today" ? rawView : "inbox";
+  const tag = read("tag").trim();
+  const date = read("date");
+  const validDate = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(`${date}T00:00:00.000Z`)) &&
+    new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) === date;
+  return {
+    view, q: read("q").trim().slice(0, 120),
+    ...(tag && tag.length <= 20 ? { tag } : {}),
+    ...(view !== "today" && validDate ? { date } : {}),
+  };
+}
+
+export function serializeMemoUrlState(state: MemoUrlState): string {
+  const params = new URLSearchParams();
+  if (state.view !== "inbox") params.set("view", state.view);
+  if (state.tag) params.set("tag", state.tag);
+  if (state.q) params.set("q", state.q);
+  if (state.date && state.view !== "today") params.set("date", state.date);
+  const result = params.toString();
+  return result ? `?${result}` : "";
+}
+
+export function toMemoQuery(state: MemoUrlState, dayRange?: MemoDateRange): MemoQuery {
+  return {
+    ...(state.view === "inbox" || state.view === "done" ? { status: state.view } : {}),
+    ...(state.view === "today" ? (dayRange ?? memoDayRange()) : state.date ? memoDayRange(state.date) : {}),
+    ...(state.q ? { q: state.q } : {}),
+    ...(state.tag ? { tag: state.tag } : {}),
+  };
+}

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
     clearCollectionCache: vi.fn(() => {
       order.push("clear");
     }),
+    clearMemoCache: vi.fn(() => { order.push("clear-memos"); }),
   };
 });
 
@@ -23,12 +24,14 @@ vi.mock("@/features/auth/actions", () => ({
 vi.mock("./collection-cache", () => ({
   clearCollectionCache: mocks.clearCollectionCache,
 }));
+vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: mocks.clearMemoCache }));
 
 describe("LogoutButton", () => {
   beforeEach(() => {
     mocks.order.length = 0;
     mocks.logoutAction.mockClear();
     mocks.clearCollectionCache.mockClear();
+    mocks.clearMemoCache.mockClear();
   });
 
   it("clears the collection cache before calling the logout action", async () => {
@@ -37,7 +40,7 @@ describe("LogoutButton", () => {
 
     await user.click(screen.getByRole("button", { name: "退出登录" }));
 
-    await waitFor(() => expect(mocks.order).toEqual(["clear", "logout"]));
+    await waitFor(() => expect(mocks.order).toEqual(["clear", "clear-memos", "logout"]));
     expect(mocks.logoutAction).toHaveBeenCalledTimes(1);
     expect(mocks.logoutAction.mock.calls[0][0]).toBeInstanceOf(FormData);
   });
