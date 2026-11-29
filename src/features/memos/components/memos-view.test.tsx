@@ -73,6 +73,7 @@ describe("MemosView tags", () => {
       ok: true,
       memo: { ...memo, tags: ["临时信息", "阅读"] },
     });
+    vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [{ ...memo, tags: ["临时信息", "阅读"] }], total: 1 });
     render(
       <MemosView
         initialItems={[memo]}
@@ -460,5 +461,203 @@ describe("MemosView filters", () => {
     expect(await screen.findByText(memo.body)).toBeInTheDocument();
     expect(setMemoStatusAction).toHaveBeenLastCalledWith(memo.id, "inbox");
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "inbox", tag: "待办", offset: 0 });
+  });
+});
+
+describe("MemosView recovery", () => {
+  function renderView(items = [memo], total = items.length) {
+    return render(<MemosView initialItems={items} initialInboxTotal={total} initialDoneTotal={0} initialTags={[]} />);
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    window.localStorage.clear();
+    vi.mocked(getMemoSummaryAction).mockReturnValue(new Promise(() => {}));
+    vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [memo], total: 1 });
+    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true });
+  });
+
+  it("shows a failed filter in place without old records and retries the same view", async () => {
+    const user = userEvent.setup();
+    renderView();
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: false, message: "列表暂时无法读取" });
+    await user.click(screen.getByRole("button", { name: "已处理" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("列表暂时无法读取");
+    expect(screen.queryByText(memo.body)).not.toBeInTheDocument();
+    expect(screen.queryByText("还没有已处理的随记")).not.toBeInTheDocument();
+
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: [{ ...memo, status: "done", body: "重试后的已处理记录" }], total: 1 });
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByText("重试后的已处理记录")).toBeInTheDocument();
+    expect(listMemosAction).toHaveBeenLastCalledWith({ status: "done", offset: 0 });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("handles a rejected list request with a safe retryable error", async () => {
+    const user = userEvent.setup();
+    renderView();
+    vi.mocked(listMemosAction).mockRejectedValueOnce(new Error("upstream implementation detail"));
+    await user.click(screen.getByRole("button", { name: "已处理" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请重试");
+    expect(screen.queryByText("upstream implementation detail")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
+  });
+
+  it.each(["failure", "rejection"])("restores a status %s and all counts even if it cannot be reconciled", async (failure) => {
+    const user = userEvent.setup();
+    renderView();
+    if (failure === "rejection") vi.mocked(setMemoStatusAction).mockRejectedValueOnce(new Error("network failure"));
+    else vi.mocked(setMemoStatusAction).mockResolvedValueOnce({ ok: false, message: "处理保存失败" });
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: false, message: "列表重读也失败" });
+    await user.click(screen.getByRole("button", { name: "标记已处理" }));
+    await waitFor(() => expect(listMemosAction).toHaveBeenCalled());
+    expect(await screen.findByText(memo.body)).toBeInTheDocument();
+    expect(screen.getByText("共 1 条随记")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("1");
+    expect(screen.getByRole("button", { name: "已处理" })).toHaveTextContent(/^已处理0$/);
+  });
+
+  it("does not restore an old-view record into a new filter after a status failure", async () => {
+    const user = userEvent.setup();
+    let failWrite!: (result: Awaited<ReturnType<typeof setMemoStatusAction>>) => void;
+    vi.mocked(setMemoStatusAction).mockReturnValueOnce(new Promise((resolve) => { failWrite = resolve; }));
+    renderView();
+    await user.click(screen.getByRole("button", { name: "标记已处理" }));
+    const done = { ...memo, id: "done", status: "done" as const, body: "另一个视图的记录" };
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: [done], total: 1 });
+    await user.click(screen.getByRole("button", { name: "已处理" }));
+    expect(await screen.findByText(done.body)).toBeInTheDocument();
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: false, message: "列表重读失败" });
+    await act(async () => { failWrite({ ok: false, message: "处理保存失败" }); });
+    expect(screen.getByText(done.body)).toBeInTheDocument();
+    expect(screen.queryByText(memo.body)).not.toBeInTheDocument();
+    expect(screen.getByText("共 1 条随记")).toBeInTheDocument();
+  });
+
+  it("keeps loaded records when loading more fails and retries that offset", async () => {
+    const user = userEvent.setup();
+    const first = Array.from({ length: 20 }, (_, index) => ({ ...memo, id: `memo-${index}` }));
+    renderView(first, 21);
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: false, message: "暂时无法加载更多" });
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    expect(screen.getAllByRole("article")).toHaveLength(20);
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: [{ ...memo, id: "last" }], total: 21 });
+    await user.click(screen.getByRole("button", { name: "加载失败，点击重试" }));
+    expect(screen.getAllByRole("article")).toHaveLength(21);
+    expect(listMemosAction).toHaveBeenLastCalledWith({ status: "inbox", offset: 20 });
+  });
+
+  it("invalidates an older background read when an unfiltered edit succeeds", async () => {
+    const user = userEvent.setup();
+    let finishOld!: (result: Awaited<ReturnType<typeof listMemosAction>>) => void;
+    renderView();
+    const added = { ...memo, id: "new", body: "新增的虚构记录" };
+    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo: added });
+    vi.mocked(listMemosAction).mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; }));
+    const capture = screen.getByRole("textbox", { name: "快速记录随记" });
+    fireEvent.change(capture, { target: { value: added.body } });
+    fireEvent.keyDown(capture, { key: "Enter" });
+    await waitFor(() => expect(listMemosAction).toHaveBeenCalledTimes(1));
+
+    await user.click(within(screen.getByText(memo.body).closest("article")!).getByRole("button", { name: "编辑" }));
+    const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
+    const edited = { ...memo, body: "编辑已经保存的新正文", updatedAt: "2026-11-29T01:00:00.000Z" };
+    vi.mocked(updateMemoAction).mockResolvedValueOnce({ ok: true, memo: edited });
+    vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [added, edited], total: 2 });
+    fireEvent.change(dialog.getByRole("textbox", { name: "正文" }), { target: { value: edited.body } });
+    await user.click(dialog.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText(edited.body)).toBeInTheDocument();
+    await act(async () => { finishOld({ ok: true, items: [added, memo], total: 2 }); });
+    expect(screen.getByText(edited.body)).toBeInTheDocument();
+    expect(screen.queryByText(memo.body)).not.toBeInTheDocument();
+  });
+
+  it("keeps every loaded page if one background page fails and blocks overlapping pagination", async () => {
+    const user = userEvent.setup();
+    const records = Array.from({ length: 45 }, (_, index) => ({ ...memo, id: `memo-${index}`, body: `虚构记录-${index}` }));
+    renderView(records.slice(0, 20), records.length);
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: records.slice(20, 40), total: records.length });
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    expect(screen.getAllByRole("article")).toHaveLength(40);
+
+    let failPage!: (result: Awaited<ReturnType<typeof listMemosAction>>) => void;
+    vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: records.slice(0, 20), total: records.length + 1 });
+    vi.mocked(listMemosAction).mockReturnValueOnce(new Promise((resolve) => { failPage = resolve; }));
+    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new", body: "新建记录" } });
+    await user.type(screen.getByRole("textbox", { name: "快速记录随记" }), "新建记录{Enter}");
+    const more = screen.getByRole("button", { name: "加载更多" });
+    expect(more).toBeDisabled();
+    await user.click(more);
+    expect(listMemosAction).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByRole("article")).toHaveLength(41);
+
+    await act(async () => { failPage({ ok: false, message: "第二页暂时无法读取" }); });
+    expect(screen.getAllByRole("article")).toHaveLength(41);
+    expect(screen.getByText("虚构记录-39")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(more).toBeEnabled();
+  });
+
+  it.each(["create", "edit", "status", "undo", "delete"] as const)("preserves two loaded pages after %s", async (operation) => {
+    const user = userEvent.setup();
+    let records = Array.from({ length: 45 }, (_, index) => ({ ...memo, id: `memo-${index}`, body: `虚构记录-${String(index).padStart(2, "0")}` }));
+    vi.mocked(listMemosAction).mockImplementation(async (input) => {
+      const { offset } = input as { offset: number };
+      return { ok: true, items: records.slice(offset, offset + 20), total: records.length };
+    });
+    renderView(records.slice(0, 20), records.length);
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    expect(screen.getAllByRole("article")).toHaveLength(40);
+    const target = records[39];
+    const card = () => within(screen.getByText(target.body).closest("article")!);
+
+    if (operation === "create") {
+      const added = { ...memo, id: "new", body: "新建记录" };
+      vi.mocked(createMemoAction).mockImplementationOnce(async () => {
+        records = [added, ...records];
+        return { ok: true, memo: added };
+      });
+      await user.type(screen.getByRole("textbox", { name: "快速记录随记" }), "新建记录{Enter}");
+    } else if (operation === "edit") {
+      await user.click(card().getByRole("button", { name: "编辑" }));
+      const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
+      vi.mocked(updateMemoAction).mockImplementationOnce(async () => {
+        const edited = { ...target, body: "第二页修改后的正文" };
+        records = records.map((item) => item.id === target.id ? edited : item);
+        return { ok: true, memo: edited };
+      });
+      fireEvent.change(dialog.getByRole("textbox", { name: "正文" }), { target: { value: "第二页修改后的正文" } });
+      await user.click(dialog.getByRole("button", { name: "保存" }));
+    } else if (operation === "delete") {
+      await user.click(card().getByRole("button", { name: "删除" }));
+      vi.mocked(deleteMemoAction).mockImplementationOnce(async () => {
+        records = records.filter((item) => item.id !== target.id);
+        return { ok: true };
+      });
+      await user.click(within(screen.getByRole("dialog", { name: "删除这条随记？" })).getByRole("button", { name: "删除" }));
+    } else {
+      vi.mocked(setMemoStatusAction).mockImplementationOnce(async () => {
+        records = records.filter((item) => item.id !== target.id);
+        return { ok: true };
+      });
+      await user.click(card().getByRole("button", { name: "标记已处理" }));
+      if (operation === "undo") {
+        const action = vi.mocked(toast).mock.calls.at(-1)?.[1]?.action;
+        if (!action || typeof action !== "object" || !("onClick" in action) || typeof action.onClick !== "function") {
+          throw new Error("Expected an undo action");
+        }
+        vi.mocked(setMemoStatusAction).mockImplementationOnce(async () => {
+          records = [...records, target];
+          return { ok: true };
+        });
+        await act(async () => { action.onClick({} as never); });
+      }
+    }
+
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(40));
+    expect(vi.mocked(listMemosAction).mock.calls.slice(-2).map(([input]) => input)).toEqual([
+      { status: "inbox", offset: 0 }, { status: "inbox", offset: 20 },
+    ]);
+    expect(screen.getByText("虚构记录-38")).toBeInTheDocument();
   });
 });
