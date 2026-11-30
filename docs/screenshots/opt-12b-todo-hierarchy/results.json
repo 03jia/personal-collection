@@ -1,0 +1,98 @@
+[
+  {
+    "width": 390,
+    "theme": "light",
+    "todoGroupCount": 20,
+    "todoChildCounts": [
+      13,
+      7
+    ],
+    "indentation": 25.000001907348633,
+    "minimumNavHeight": 44,
+    "originalTaskReopened": true,
+    "editedNoteKeepsPin": true,
+    "editsExcludeStatus": true,
+    "noOverflow": true,
+    "errors": []
+  },
+  {
+    "width": 390,
+    "theme": "dark",
+    "todoGroupCount": 20,
+    "todoChildCounts": [
+      13,
+      7
+    ],
+    "indentation": 29.826255798339844,
+    "minimumNavHeight": 44,
+    "originalTaskReopened": true,
+    "editedNoteKeepsPin": true,
+    "editsExcludeStatus": true,
+    "noOverflow": true,
+    "errors": []
+  },
+  {
+    "width": 1024,
+    "theme": "light",
+    "todoGroupCount": 20,
+    "todoChildCounts": [
+      13,
+      7
+    ],
+    "indentation": 25,
+    "minimumNavHeight": 36,
+    "originalTaskReopened": true,
+    "editedNoteKeepsPin": true,
+    "editsExcludeStatus": true,
+    "noOverflow": true,
+    "errors": []
+  },
+  {
+    "width": 1024,
+    "theme": "dark",
+    "todoGroupCount": 20,
+    "todoChildCounts": [
+      13,
+      7
+    ],
+    "indentation": 25,
+    "minimumNavHeight": 36,
+    "originalTaskReopened": true,
+    "editedNoteKeepsPin": true,
+    "editsExcludeStatus": true,
+    "noOverflow": true,
+    "errors": []
+  },
+  {
+    "width": 1440,
+    "theme": "light",
+    "todoGroupCount": 20,
+    "todoChildCounts": [
+      13,
+      7
+    ],
+    "indentation": 25,
+    "minimumNavHeight": 36,
+    "originalTaskReopened": true,
+    "editedNoteKeepsPin": true,
+    "editsExcludeStatus": true,
+    "noOverflow": true,
+    "errors": []
+  },
+  {
+    "width": 1440,
+    "theme": "dark",
+    "todoGroupCount": 20,
+    "todoChildCounts": [
+      13,
+      7
+    ],
+    "indentation": 25,
+    "minimumNavHeight": 36,
+    "originalTaskReopened": true,
+    "editedNoteKeepsPin": true,
+    "editsExcludeStatus": true,
+    "noOverflow": true,
+    "errors": []
+  }
+]

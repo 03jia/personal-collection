@@ -1138,7 +1138,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 使用 `getSessionUser()` 鉴权；未登录或 Session 失效时 `redirect("/login")`。
 - 数据层调用 `exportCollection(userId)` 读取该账号全部收藏与文件夹；JSON 同时调用 `exportMemos(userId)` 读取全部状态的随记，不分页。HTML 不查询随记；所有读取均按当前 `userId` 隔离。
 - 响应头：`content-type` 为 `application/json` 或 `text/html`（UTF-8），`content-disposition: attachment; filename="collection-YYYY-MM-DD.json|html"`，`cache-control: no-store`。
-- JSON 结构：`{ version: 2, exportedAt, user: { email }, folders: [...], bookmarks: [...], memos: [...] }`。随记每项白名单为 id、body、sourceUrl、tags、status、doneAt、createdAt、updatedAt，无记录时为 `[]`。收藏和随记均**不输出 `userId`**；不含 `ai_accounts`、密钥或 Session。
+- JSON 结构：`{ version: 2, exportedAt, user: { email }, folders: [...], bookmarks: [...], memos: [...] }`。随记每项白名单为 id、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt，无记录时为 `[]`，未置顶的 pinnedAt 为 null。收藏和随记均**不输出 `userId`**；不含 `ai_accounts`、密钥或 Session。
 - HTML 为 `<!DOCTYPE NETSCAPE-Bookmark-file-1>` 格式，`<H3>` 表示文件夹、`<A HREF ADD_DATE>` 表示书签；标题、文件夹名与 URL 做 HTML 转义。
 
 ## 7. 后续接口规划
@@ -1166,32 +1166,38 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 
 | Action | 输入 | 成功返回 |
 | --- | --- | --- |
-| `createMemoAction(input)` | `{ body: string, sourceUrl?: string \| null, tags?: string[] }` | `{ ok: true, memo }` |
-| `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }` |
-| `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"` | `{ ok: true }` |
+| `createMemoAction(input)` | `{ body: string, sourceUrl?: string \| null, tags?: string[], status?: "note" \| "inbox" }`，默认 `note` | `{ ok: true, memo }` |
+| `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }`；只更新内容 |
+| `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"`，目标记录必须原本为待办 | `{ ok: true }` |
+| `setMemoPinnedAction(id, pinned)` | UUID id 与 boolean（运行时严格校验 unknown） | `{ ok: true, memo }`，包含服务端 pinnedAt |
 | `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
-| `listMemosAction(input)` | `{ status?: "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
-| `getMemoSummaryAction(input)` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { inbox, done, today }, tags }`，不受当前列表搜索、标签或分页影响 |
-| `listMemoDaysAction(input)` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，每日待处理/全部数量及当前用户最早现存记录的 ISO 创建时间；无记录日期不返回行，无随记时 firstCreatedAt 为 null |
+| `listMemosAction(input)` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
+| `getMemoSummaryAction(input)` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { note, inbox, done, today }, tags }`，不受当前列表搜索、标签或分页影响 |
+| `listMemoDaysAction(input)` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，每日待办/全部数量及当前用户最早现存记录的 ISO 创建时间；无记录日期不返回行，无随记时 firstCreatedAt 为 null |
 
-`memo` 包含 id、userId、body、sourceUrl、tags、status、doneAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
+`memo` 包含 id、userId、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
 
 - 正文保留原文与换行，不能全为空白，最多 5000 字符；标签最多 8 个，每个 trim 后 1–20 字符。正文中的 `#xxx` 不会转为标签。
 - 创建时只有未传 `sourceUrl` 才从正文提取第一个 http(s) 链接；显式 `null` / 空字符串表示不设来源。来源通过 `normalizeUrl` 规范化，非法来源视为空；不抓取网页。传入来源字符串的长度上限为 2000 字符。
-- 更新只改正文、来源和标签；状态切换写 `updatedAt`，`done` 写 `doneAt`，移回 `inbox` 清空 `doneAt`。删除为硬删除，客户端使用 `Confirm` 确认。
+- 类型独立于主题标签：`note` 为笔记，`inbox` 为待处理待办，`done` 为已完成待办。新建默认 note、可显式传 inbox，拒绝直接创建 done；旧记录不重写。笔记与待办不互转，状态接口拒绝目标 note，SQL 同时限定原记录 status 在 inbox/done 内，不能通过旧请求把笔记改为待办。
+- 更新只保存正文、来源、标签与 `updatedAt`，旧请求附带的 status 作为多余字段忽略，不传入数据层；记录类型、状态、完成时间、置顶时间保持。待办独立切换到 done 时写入完成时间，重新打开/撤销完成为 inbox 时清空 `doneAt`，同时更新 `updatedAt`；保留正文、来源、标签与创建时间。删除为硬删除，客户端使用 `Confirm` 确认。
 - 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
-- 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；挂载和成功写入后由 `getMemoSummaryAction` 更新侧栏统计与标签。该 Action 先鉴权、校验日期区间，并行读取当前用户待处理、已处理、区间内记录数和全部标签；不接受客户端 userId。标签按次数降序、名称升序。
-- 列表省略 `status` 时查询两种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
+- 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；挂载和成功写入后由 `getMemoSummaryAction` 更新侧栏统计与标签。该 Action 先鉴权、校验日期区间，并行读取当前用户笔记、待办、已完成、区间内记录数和全部标签；不接受客户端 userId。标签按次数降序、名称升序。
+- 列表省略 `status` 时查询三种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
 - `q` trim 后在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；不单独转义 `%` / `_`。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合；列表与计数使用相同条件。
-- 两种状态的列表均按创建时间倒序、id 倒序分页，页面以设备本地创建日期分组；处理时间仍照常记录。
+- 列表先按当前用户与全部筛选条件过滤，再按 pinnedAt 倒序且 null 最后、createdAt 倒序、id 倒序分页；页面将置顶笔记单独置于日期组之前，未置顶记录以设备本地创建日期分组。处理时间不参与排序。
+- 置顶接口先鉴权、校验 UUID 和 boolean，仅更新当前用户且状态为 note 的记录；true 使用数据库首次置顶时间，false 清空，返回完整 memo，原状态和内容不改。普通编辑保留 pinnedAt；待办状态接口无法命中笔记，不涉及笔记置顶。客户端禁止重复请求、失效列表缓存并重读已加载页；置顶仅 revalidate `/memos`，不影响侧栏状态计数。新接口与查询依赖 `0010`；已于 2026-12-01 经授权在当前应用连接库执行并核验列表 SQL，真实置顶写入交互仍待验收，其他环境执行前须确认目标及授权。
 - 月历 Action 先鉴权，再校验起止 ISO 时间、先后关系、最大 32 天及有效时区；使用会话 userId，忽略客户端 userId、状态、标签等额外参数。并行调用 `listMemoDays` 按该时区创建日期聚合完整记录、`getFirstMemoCreatedAt(userId)` 读取当前用户最早现存记录时间，均不受列表筛选或分页影响。客户端转换本地日期，将展示和翻月限制在首条记录日至今天；重新打开或切月时更新边界和统计，旧月份迟到响应不覆盖当前月。日期筛选复用列表的半开时间区间，与状态、q、tag 同时生效。
-- 写入成功后 revalidate `/memos`；创建、状态变更和删除还会 revalidate `/sites`、`/skills`，使侧栏待处理计数更新。列表与导出为只读操作，不刷新路径。
+- 写入成功后 revalidate `/memos`；创建、待办状态变更和删除还会 revalidate `/sites`、`/skills`，使侧栏未完成待办计数更新。内容编辑与置顶不改变状态计数，仅刷新 `/memos`。列表与导出为只读操作，不刷新路径。
 
 | 场景 | `message` |
 | --- | --- |
-| 正文、来源长度或标签校验失败 | `正文需为 1–5000 个字符，标签最多 8 个、每个 1–20 个字符` |
+| 创建时正文、来源长度、标签或记录类型校验失败 | `请检查正文、标签与记录类型：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符` |
+| 编辑时正文、来源长度或标签校验失败 | `请检查正文与标签：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符` |
 | id 非法、记录不存在或不属于当前用户 | `这条随记不存在或已删除` |
 | 状态非法 | `随记状态不正确` |
+| 置顶参数非 boolean | `置顶状态不正确` |
+| 合法 id 的置顶记录缺失、属于他人或不是 note | `笔记不存在或已删除，请刷新后重试` |
 | 列表参数非法 | `筛选条件不正确` |
 | 侧栏摘要日期参数非法 | `日期范围不正确` |
 | 月历范围或时区非法 | `日期范围或时区不正确，请重新打开日期选择器` |

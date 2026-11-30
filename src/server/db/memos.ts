@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./client";
 import { memos } from "./schema";
 
-export type MemoStatus = "inbox" | "done";
+export type MemoStatus = "note" | "inbox" | "done";
 
 export type Memo = {
   id: string;
@@ -12,6 +12,7 @@ export type Memo = {
   tags: string[];
   status: MemoStatus;
   doneAt: string | null;
+  pinnedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -24,6 +25,7 @@ function toMemo(row: typeof memos.$inferSelect): Memo {
     ...row,
     status: row.status as MemoStatus,
     doneAt: row.doneAt?.toISOString() ?? null,
+    pinnedAt: row.pinnedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -62,7 +64,7 @@ export async function listMemos(input: ListMemosInput): Promise<Memo[]> {
     .select()
     .from(memos)
     .where(and(...listConditions(input)))
-    .orderBy(desc(memos.createdAt), desc(memos.id));
+    .orderBy(sql`${memos.pinnedAt} desc nulls last`, desc(memos.createdAt), desc(memos.id));
 
   const rows = input.limit
     ? await query.limit(input.limit).offset(input.offset ?? 0)
@@ -128,6 +130,7 @@ export async function createMemo(input: {
   body: string;
   sourceUrl: string | null;
   tags: string[];
+  status: "note" | "inbox";
 }): Promise<Memo> {
   const rows = await getDb().insert(memos).values(input).returning();
   return toMemo(rows[0]);
@@ -140,7 +143,12 @@ export async function updateMemo(
 ): Promise<Memo | null> {
   const rows = await getDb()
     .update(memos)
-    .set({ ...input, updatedAt: new Date() })
+    .set({
+      body: input.body,
+      sourceUrl: input.sourceUrl,
+      tags: input.tags,
+      updatedAt: new Date(),
+    })
     .where(and(eq(memos.id, id), eq(memos.userId, userId)))
     .returning();
   return rows[0] ? toMemo(rows[0]) : null;
@@ -149,7 +157,7 @@ export async function updateMemo(
 export async function setMemoStatus(
   userId: string,
   id: string,
-  status: MemoStatus,
+  status: "inbox" | "done",
 ): Promise<Memo | null> {
   const rows = await getDb()
     .update(memos)
@@ -158,7 +166,7 @@ export async function setMemoStatus(
       doneAt: status === "done" ? new Date() : null,
       updatedAt: new Date(),
     })
-    .where(and(eq(memos.id, id), eq(memos.userId, userId)))
+    .where(and(eq(memos.id, id), eq(memos.userId, userId), inArray(memos.status, ["inbox", "done"])))
     .returning();
   return rows[0] ? toMemo(rows[0]) : null;
 }
@@ -169,4 +177,16 @@ export async function deleteMemo(userId: string, id: string): Promise<boolean> {
     .where(and(eq(memos.id, id), eq(memos.userId, userId)))
     .returning({ id: memos.id });
   return rows.length > 0;
+}
+
+export async function setMemoPinned(userId: string, id: string, pinned: boolean): Promise<Memo | null> {
+  const rows = await getDb()
+    .update(memos)
+    .set({
+      pinnedAt: pinned ? sql`coalesce(${memos.pinnedAt}, now())` : null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(memos.id, id), eq(memos.userId, userId), eq(memos.status, "note")))
+    .returning();
+  return rows[0] ? toMemo(rows[0]) : null;
 }

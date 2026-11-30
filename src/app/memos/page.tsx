@@ -17,13 +17,16 @@ export default async function MemosPage({ searchParams }: {
   const query = initialReady ? toMemoQuery(initialState) : null;
   const inboxCount = countMemos({ userId: user.id, status: "inbox" });
   const doneCount = countMemos({ userId: user.id, status: "done" });
-  const filteredCount = !query ? Promise.resolve(0) : query.status && !query.q && !query.tag
-    ? (query.status === "inbox" ? inboxCount : doneCount)
+  const noteCount = countMemos({ userId: user.id, status: "note" });
+  const filteredCount = !query ? Promise.resolve(0) : !query.q && !query.tag
+    ? (query.status ? { inbox: inboxCount, done: doneCount, note: noteCount }[query.status]
+      : Promise.all([inboxCount, doneCount, noteCount]).then((counts) => counts.reduce((sum, count) => sum + count, 0)))
     : countMemos({ userId: user.id, ...query });
-  const [items, inboxTotal, doneTotal, tags, settings, filteredTotal] = await Promise.all([
+  const [items, inboxTotal, doneTotal, noteTotal, tags, settings, filteredTotal] = await Promise.all([
     query ? listMemos({ userId: user.id, ...query, limit: MEMO_PAGE_SIZE }) : Promise.resolve([]),
     inboxCount,
     doneCount,
+    noteCount,
     listMemoTags(user.id),
     getPublicSettings(user.id),
     filteredCount,
@@ -37,6 +40,7 @@ export default async function MemosPage({ searchParams }: {
       initialItems={items}
       initialInboxTotal={inboxTotal}
       initialDoneTotal={doneTotal}
+      initialNoteTotal={noteTotal}
       initialTags={tags}
       initialState={initialState}
       initialTotal={filteredTotal}

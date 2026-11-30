@@ -2,14 +2,23 @@ import { describe, expect, it } from "vitest";
 import { parseMemoUrlState, serializeMemoUrlState, toMemoQuery } from "./url-state";
 
 describe("memo URL state", () => {
-  it("uses inbox defaults and takes the first array value", () => {
-    expect(parseMemoUrlState({})).toEqual({ view: "inbox", q: "" });
+  it("defaults to all records and round-trips the dedicated notes view", () => {
+    expect(parseMemoUrlState({})).toEqual({ view: "all", q: "" });
+    expect(serializeMemoUrlState({ view: "all", q: "" })).toBe("");
+    const state = { view: "note" as const, q: "灵感", tag: "设计" };
+    expect(parseMemoUrlState(new URLSearchParams(serializeMemoUrlState(state)))).toEqual(state);
+    expect(toMemoQuery(state)).toEqual({ status: "note", q: "灵感", tag: "设计" });
+    expect(parseMemoUrlState({ view: "inbox" }).view).toBe("inbox");
+  });
+
+  it("uses all-record defaults and takes the first array value", () => {
+    expect(parseMemoUrlState({})).toEqual({ view: "all", q: "" });
     expect(parseMemoUrlState({ view: ["done", "all"], tag: [" 待办 ", "阅读"] })).toEqual({ view: "done", q: "", tag: "待办" });
   });
 
   it("drops invalid values, validates leap days and caps URL search length", () => {
     expect(parseMemoUrlState({ view: "other", tag: "字".repeat(21), q: "x".repeat(121), date: "2026-02-29" }))
-      .toEqual({ view: "inbox", q: "x".repeat(120) });
+      .toEqual({ view: "all", q: "x".repeat(120) });
     expect(parseMemoUrlState({ date: "2024-02-29" }).date).toBe("2024-02-29");
     for (const date of ["invalid", "2026-13-01", "2026-04-31", "0000-01-01"]) {
       expect(parseMemoUrlState({ date }).date).toBeUndefined();
@@ -18,8 +27,8 @@ describe("memo URL state", () => {
   });
 
   it("omits defaults, orders parameters and round-trips Chinese and reserved characters", () => {
-    expect(serializeMemoUrlState({ view: "inbox", q: "" })).toBe("");
-    const state = { view: "all" as const, tag: "待办 & 阅读", q: "正文/链接", date: "2026-11-28" };
+    expect(serializeMemoUrlState({ view: "all", q: "" })).toBe("");
+    const state = { view: "note" as const, tag: "待办 & 阅读", q: "正文/链接", date: "2026-11-28" };
     const encoded = serializeMemoUrlState(state);
     expect([...new URLSearchParams(encoded).keys()]).toEqual(["view", "tag", "q", "date"]);
     expect(parseMemoUrlState(new URLSearchParams(encoded))).toEqual(state);

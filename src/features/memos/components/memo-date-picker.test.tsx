@@ -20,7 +20,7 @@ describe("MemoDatePicker", () => {
     const user = userEvent.setup();
     render(<MemoDatePicker value="2026-11-29" onSelect={onSelect} onClose={vi.fn()} />);
     const dialog = within(await screen.findByRole("dialog"));
-    const day = await dialog.findByRole("button", { name: "2026年11月29日，待处理 2 / 总数 25" });
+    const day = await dialog.findByRole("button", { name: "2026年11月29日，待办 2 / 总数 25" });
     expect(day).toHaveTextContent("2 / 25");
     expect(day).toHaveAttribute("aria-pressed", "true");
     expect(dialog.getByText("本月 2 / 25")).toBeInTheDocument();
@@ -29,7 +29,7 @@ describe("MemoDatePicker", () => {
     expect(dialog.getByRole("button", { name: "上一月" })).toBeDisabled();
     expect(dialog.getByRole("button", { name: "下一月" })).toBeDisabled();
     expect(dialog.getAllByRole("button", { name: /2026年11月\d+日/ })).toHaveLength(3);
-    await user.click(dialog.getByRole("button", { name: "2026年11月28日，待处理 0 / 总数 0" }));
+    await user.click(dialog.getByRole("button", { name: "2026年11月28日，待办 0 / 总数 0" }));
     expect(onSelect).toHaveBeenCalledWith("2026-11-28");
   });
 
@@ -42,10 +42,10 @@ describe("MemoDatePicker", () => {
     const onSelect = vi.fn();
     const user = userEvent.setup();
     render(<MemoDatePicker value="2026-11-29" onSelect={onSelect} onClose={vi.fn()} />);
-    await screen.findByRole("button", { name: "2026年11月29日，待处理 0 / 总数 0" });
+    await screen.findByRole("button", { name: "2026年11月29日，待办 0 / 总数 0" });
     await user.click(screen.getByRole("button", { name: "上一月" }));
     await user.click(screen.getByRole("button", { name: "上一月" }));
-    expect(await screen.findByRole("button", { name: "2026年9月13日，待处理 3 / 总数 4" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "2026年9月13日，待办 3 / 总数 4" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /2026年9月12日/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "上一月" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "下一月" })).toBeEnabled();
@@ -66,14 +66,14 @@ describe("MemoDatePicker", () => {
 
   it("returns an old selected month to the earliest remaining memo month", async () => {
     render(<MemoDatePicker value="2026-09-01" onSelect={vi.fn()} onClose={vi.fn()} />);
-    expect(await screen.findByRole("button", { name: "2026年11月27日，待处理 0 / 总数 0" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "2026年11月27日，待办 0 / 总数 0" })).toBeEnabled();
     expect(screen.getByRole("heading", { name: "2026年11月" })).toBeInTheDocument();
     expect(listMemoDaysAction).toHaveBeenCalledTimes(2);
   });
 
   it("opens a future selection in the current month and never exposes future dates", async () => {
     render(<MemoDatePicker value="2027-01-15" onSelect={vi.fn()} onClose={vi.fn()} />);
-    await screen.findByRole("button", { name: "2026年11月29日，待处理 2 / 总数 25" });
+    await screen.findByRole("button", { name: "2026年11月29日，待办 2 / 总数 25" });
     expect(screen.getByRole("heading", { name: "2026年11月" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /2026年11月30日/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "下一月" })).toBeDisabled();
@@ -95,7 +95,7 @@ describe("MemoDatePicker", () => {
     render(<MemoDatePicker value="2026-11-29" onSelect={vi.fn()} onClose={onClose} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("请稍后重试");
     await user.click(screen.getByRole("button", { name: "重试" }));
-    expect(await screen.findByRole("button", { name: "2026年11月29日，待处理 2 / 总数 25" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "2026年11月29日，待办 2 / 总数 25" })).toBeEnabled();
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
   });

@@ -12,6 +12,7 @@ import {
   listMemoTags,
   listMemoDays,
   setMemoStatus,
+  setMemoPinned,
   updateMemo,
   type Memo,
   type MemoTag,
@@ -21,13 +22,11 @@ import { normalizeUrl } from "@/lib/validation";
 import { extractFirstUrl } from "./parse";
 import {
   createMemoSchema,
-  memoStatusSchema,
   memoDateRangeSchema,
   memoCalendarSchema,
   listMemosSchema,
   updateMemoSchema,
   MEMO_PAGE_SIZE,
-  type MemoStatus,
   type MemoTotals,
 } from "./schema";
 import { guard, type Failure } from "@/features/collection/action-guard";
@@ -63,7 +62,7 @@ export async function createMemoAction(
     async () => {
       const user = await requireUser();
       const parsed = createMemoSchema.safeParse(input);
-      if (!parsed.success) return { ok: false as const, message: "正文需为 1–5000 个字符，标签最多 8 个、每个 1–20 个字符" };
+      if (!parsed.success) return { ok: false as const, message: "请检查正文、标签与记录类型：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符" };
 
       const rawSource =
         parsed.data.sourceUrl === undefined
@@ -74,6 +73,7 @@ export async function createMemoAction(
         body: parsed.data.body,
         sourceUrl: normalizeMemoSource(rawSource),
         tags: parsed.data.tags,
+        status: parsed.data.status,
       });
       revalidateMemoPaths(true);
       return { ok: true as const, memo };
@@ -91,7 +91,7 @@ export async function updateMemoAction(
       const user = await requireUser();
       if (!idSchema.safeParse(id).success) return notFound();
       const parsed = updateMemoSchema.safeParse(input);
-      if (!parsed.success) return { ok: false as const, message: "正文需为 1–5000 个字符，标签最多 8 个、每个 1–20 个字符" };
+      if (!parsed.success) return { ok: false as const, message: "请检查正文与标签：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符" };
 
       const memo = await updateMemo(user.id, id, {
         body: parsed.data.body,
@@ -114,9 +114,9 @@ export async function setMemoStatusAction(
     async () => {
       const user = await requireUser();
       if (!idSchema.safeParse(id).success) return notFound();
-      const parsed = memoStatusSchema.safeParse(status);
+      const parsed = z.enum(["inbox", "done"]).safeParse(status);
       if (!parsed.success) return { ok: false as const, message: "随记状态不正确" };
-      const memo = await setMemoStatus(user.id, id, parsed.data as MemoStatus);
+      const memo = await setMemoStatus(user.id, id, parsed.data);
       if (!memo) return notFound();
       revalidateMemoPaths(true);
       return { ok: true as const };
@@ -136,6 +136,19 @@ export async function deleteMemoAction(id: string): Promise<ActionResult> {
     },
     { scope: "memos.delete" },
   );
+}
+
+export async function setMemoPinnedAction(id: string, pinned: unknown): Promise<ActionResult<{ memo: Memo }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    if (!idSchema.safeParse(id).success) return notFound();
+    const parsed = z.boolean().safeParse(pinned);
+    if (!parsed.success) return { ok: false as const, message: "置顶状态不正确" };
+    const memo = await setMemoPinned(user.id, id, parsed.data);
+    if (!memo) return { ok: false as const, message: "笔记不存在或已删除，请刷新后重试" };
+    revalidateMemoPaths();
+    return { ok: true as const, memo };
+  }, { scope: "memos.pin" });
 }
 
 export async function listMemosAction(
@@ -166,13 +179,14 @@ export async function getMemoSummaryAction(
       const user = await requireUser();
       const parsed = memoDateRangeSchema.safeParse(input);
       if (!parsed.success) return { ok: false as const, message: "日期范围不正确" };
-      const [inbox, done, today, tags] = await Promise.all([
+      const [note, inbox, done, today, tags] = await Promise.all([
+        countMemos({ userId: user.id, status: "note" }),
         countMemos({ userId: user.id, status: "inbox" }),
         countMemos({ userId: user.id, status: "done" }),
         countMemos({ userId: user.id, ...parsed.data }),
         listMemoTags(user.id),
       ]);
-      return { ok: true as const, totals: { inbox, done, today }, tags };
+      return { ok: true as const, totals: { note, inbox, done, today }, tags };
     },
     { scope: "memos.summary" },
   );

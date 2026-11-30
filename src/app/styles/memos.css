@@ -15,18 +15,46 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--surface);
-    padding: 16px;
-    box-shadow: var(--shadow-card);
+    padding: 20px;
+    transition: border-color 160ms ease;
+  }
+
+  .memo-capture:focus-within {
+    border-color: color-mix(in srgb, var(--ink) 45%, var(--border));
+  }
+
+  .memo-capture:has(.memo-capture-field:focus-visible) {
+    border-color: var(--ink);
+  }
+
+  .memo-capture-heading,
+  .memo-capture-heading h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 550;
+  }
+
+  .memo-capture-heading {
+    justify-content: space-between;
+    color: var(--muted);
+  }
+
+  .memo-capture-heading h2 {
+    color: var(--ink);
   }
 
   .memo-capture-field {
     display: block;
     width: 100%;
-    min-height: 100px;
-    resize: vertical;
+    min-height: 7rem;
+    max-height: min(45vh, 20rem);
+    resize: none;
+    overflow-y: auto;
     border: 0;
     background: transparent;
-    padding: 12px 0 4px;
+    padding: 16px 0;
     font-size: 17px;
     line-height: 1.7;
     color: var(--ink);
@@ -34,11 +62,7 @@
   }
 
   .memo-capture-field::placeholder {
-    color: color-mix(in srgb, var(--muted) 58%, transparent);
-  }
-
-  .memo-capture-field:focus {
-    box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 46%, transparent);
+    color: var(--muted);
   }
 
   .memo-capture-field:disabled {
@@ -58,9 +82,229 @@
   .memo-capture-hint {
     min-width: 0;
     overflow-wrap: anywhere;
-    font-family: var(--font-mono);
     font-size: 11px;
     color: var(--muted);
+  }
+
+  .memo-capture-hint kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  .memo-capture-source {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 12px;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .memo-tag-index,
+  .memo-tag-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .memo-index-tag,
+  .memo-tag-option {
+    display: flex;
+    min-width: 0;
+    min-height: 36px;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 12px;
+    color: var(--ink);
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  }
+
+  .memo-index-tag:hover,
+  .memo-tag-option:hover:not(:disabled):not(.is-selected) {
+    border-color: color-mix(in srgb, var(--ink) 40%, var(--border));
+    background: var(--subtle);
+  }
+
+  .memo-index-tag.is-selected,
+  .memo-tag-option.is-selected {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--bg);
+  }
+
+  .memo-tag-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .memo-tag-count {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+
+  .is-selected > .memo-tag-count {
+    color: inherit;
+  }
+
+  .memo-tag-picker {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .memo-tag-trigger,
+  .memo-selected-tag {
+    display: inline-flex;
+    max-width: 100%;
+    min-height: 32px;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .memo-tag-trigger {
+    border-style: dashed;
+    color: var(--muted);
+  }
+
+  .memo-tag-trigger:hover:not(:disabled),
+  .memo-tag-trigger.is-open {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+
+  .memo-selected-tag {
+    background: var(--subtle);
+    color: var(--ink);
+  }
+
+  .memo-selected-tag > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .memo-selected-tag button {
+    display: grid;
+    min-width: 24px;
+    min-height: 24px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: var(--radius-control);
+  }
+
+  .memo-selected-tag button:hover:not(:disabled) {
+    background: var(--surface);
+  }
+
+  .memo-tag-panel {
+    flex-basis: 100%;
+    min-width: 0;
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+    padding-top: 16px;
+  }
+
+  .memo-tag-panel-heading,
+  .memo-tag-panel-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .memo-tag-panel-heading {
+    margin-bottom: 12px;
+    font-size: 12px;
+    font-weight: 550;
+  }
+
+  .memo-tag-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--bg);
+    padding-inline: 12px;
+    color: var(--muted);
+  }
+
+  .memo-tag-search:focus-within {
+    border-color: var(--ink);
+  }
+
+  .memo-tag-search input {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    background: transparent;
+    outline: none;
+    font-size: 14px;
+    color: var(--ink);
+  }
+
+  .memo-tag-search input::placeholder {
+    color: var(--muted);
+  }
+
+  .memo-tag-options {
+    margin-top: 12px;
+  }
+
+  .memo-tag-option > svg {
+    flex-shrink: 0;
+  }
+
+  .memo-tag-create {
+    display: flex;
+    width: 100%;
+    min-height: 40px;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    border-radius: var(--radius-control);
+    padding: 8px 12px;
+    font-size: 13px;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .memo-tag-create:hover:not(:disabled) {
+    background: var(--subtle);
+  }
+
+  .memo-tag-panel-footer {
+    margin-top: 12px;
+  }
+
+  .memo-tag-hint {
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+
+  .memo-tag-picker button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
 
   .memo-toolbar {
@@ -157,6 +401,18 @@
     gap: 8px;
     color: var(--muted);
     font-size: 12px;
+  }
+
+  .memo-pin-button[aria-pressed="true"] {
+    background: var(--subtle);
+    color: var(--ink);
+  }
+
+  @media (max-width: 640px), (pointer: coarse) {
+    .memo-pin-button {
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
 
   .memo-body {
@@ -369,6 +625,14 @@
       gap: 10px;
     }
 
+    .memo-capture {
+      padding: 16px;
+    }
+
+    .memo-capture-field {
+      font-size: 16px;
+    }
+
     .memo-item {
       gap: 12px;
       padding: 12px;
@@ -387,7 +651,22 @@
     }
   }
 
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (max-width: 639px) {
+    .memo-capture-entries > button,
+    .memo-index-tag,
+    .memo-tag-option,
+    .memo-tag-create,
+    .memo-tag-trigger,
+    .memo-selected-tag button,
+    .memo-tag-panel-footer .btn,
+    .memo-capture-footer .btn {
+      min-height: 44px;
+    }
+
+    .memo-selected-tag button {
+      min-width: 44px;
+    }
+
     .memo-item-actions .btn,
     .memo-item-actions .icon-button {
       min-height: 44px;

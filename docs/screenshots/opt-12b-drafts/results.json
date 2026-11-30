@@ -1,0 +1,96 @@
+[
+  {
+    "width": 390,
+    "theme": "light",
+    "refresh": true,
+    "reopen": true,
+    "independentTags": true,
+    "failedSaveRetains": true,
+    "successfulSaveClearsOnlyNote": true,
+    "keyboard": true,
+    "geometry": {
+      "overflow": false,
+      "hintFits": true
+    }
+  },
+  {
+    "width": 390,
+    "theme": "dark",
+    "refresh": true,
+    "reopen": true,
+    "independentTags": true,
+    "failedSaveRetains": true,
+    "successfulSaveClearsOnlyNote": true,
+    "keyboard": true,
+    "geometry": {
+      "overflow": false,
+      "hintFits": true
+    }
+  },
+  {
+    "width": 1024,
+    "theme": "light",
+    "refresh": true,
+    "reopen": true,
+    "independentTags": true,
+    "failedSaveRetains": true,
+    "successfulSaveClearsOnlyNote": true,
+    "keyboard": true,
+    "geometry": {
+      "overflow": false,
+      "hintFits": true
+    }
+  },
+  {
+    "width": 1024,
+    "theme": "dark",
+    "refresh": true,
+    "reopen": true,
+    "independentTags": true,
+    "failedSaveRetains": true,
+    "successfulSaveClearsOnlyNote": true,
+    "keyboard": true,
+    "geometry": {
+      "overflow": false,
+      "hintFits": true
+    }
+  },
+  {
+    "width": 1440,
+    "theme": "light",
+    "refresh": true,
+    "reopen": true,
+    "independentTags": true,
+    "failedSaveRetains": true,
+    "successfulSaveClearsOnlyNote": true,
+    "keyboard": true,
+    "geometry": {
+      "overflow": false,
+      "hintFits": true
+    }
+  },
+  {
+    "width": 1440,
+    "theme": "dark",
+    "refresh": true,
+    "reopen": true,
+    "independentTags": true,
+    "failedSaveRetains": true,
+    "successfulSaveClearsOnlyNote": true,
+    "keyboard": true,
+    "geometry": {
+      "overflow": false,
+      "hintFits": true
+    }
+  },
+  {
+    "width": 390,
+    "theme": "light",
+    "blockedStorageStillSaves": true
+  },
+  {
+    "width": 1440,
+    "theme": "dark",
+    "blockedStorageStillSaves": true
+  }
+]

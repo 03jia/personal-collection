@@ -277,8 +277,9 @@ create index auth_tokens_user_type_idx on auth_tokens (user_id, type);
 | `body` | `text` | NOT NULL | 非空纯文本，应用层限制最多 5000 字符 |
 | `source_url` | `text` | 可空 | 规范化 http(s) 来源，最多 2000 字符 |
 | `tags` | `text[]` | NOT NULL，默认 `{}` | 最多 8 个，每个 trim 后 1–20 字符 |
-| `status` | `text` | NOT NULL，默认 `'inbox'` | 应用层限定 `inbox` / `done` |
-| `done_at` | `timestamptz` | 可空 | 已处理时间；移回待处理时置空 |
+| `status` | `text` | NOT NULL，数据库默认仍为 `'inbox'` | 应用层限定 `note`（笔记）/ `inbox`（待办）/ `done`（已完成）；应用创建显式传入，默认 `note` |
+| `done_at` | `timestamptz` | 可空 | 完成时间；重新打开或撤销完成时置空，普通编辑已完成记录保留 |
+| `pinned_at` | `timestamptz` | 可空，无默认值 | 笔记置顶时间；`0010` 新增，旧记录默认 null |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
 | `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 编辑与状态变更时更新 |
 
@@ -287,10 +288,12 @@ create index memos_user_status_created_idx on memos (user_id, status, created_at
 ```
 
 - 所有读取和统计带 `user_id`；更新、状态切换和删除同时匹配 `(id, user_id)`，命中 0 行视为不存在。
-- 待处理与已处理均按 `created_at desc, id desc` 分页，每页 20 条；页面按设备本地创建日期分组，翻页后同一天合组。`done_at` 记录处理时间，不用于列表排序。
+- 列表先筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，每页 20 条；置顶笔记独立展示，其余按设备本地创建日期分组，翻页后同一天合组。`done_at` 不参与排序。状态取值扩展未改 schema；后续置顶由 `0010` 新增一列，不新增索引，不重写历史记录。
 - 列表与计数共用当前用户、可选状态、创建时间区间、关键词和标签条件：关键词 trim 后在 `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
 - `exportMemos(userId)` 按用户读取全部状态的随记，不分页；仅 JSON 导出调用，HTML 不查询随记。阶段 B 未修改 schema、索引或迁移，0009 执行记录保持不变。
-- 省略状态时读取全部状态；今日使用 `created_at >= createdFrom AND created_at < createdBefore` 的设备本地日历半开区间，不在客户端筛首屏数据。侧栏待处理、已处理、今日数量分别调用不分页的 `countMemos`，不附加页面的关键词和标签。
+- 省略状态时读取全部三种状态；今日使用 `created_at >= createdFrom AND created_at < createdBefore` 的设备本地日历半开区间，不在客户端筛首屏数据。侧栏笔记、待办、已完成、今日数量分别调用不分页的 `countMemos`，不附加页面的关键词和标签；月历 `inbox` 分子只统计未完成待办，`total` 包含三种状态。
+- 创建必须显式传入 `note` / `inbox`；笔记与待办不互相转换。`updateMemo` 显式只更新正文、来源、标签和 updated_at，忽略多余属性，不写 status、done_at 或 pinned_at。`setMemoStatus(userId, id, status)` 的目标仅为 inbox/done，WHERE 同时匹配 `(id, user_id)` 与原 status 在 inbox/done 内，笔记不能被命中；完成时写入当前完成时间，重新打开/撤销完成时清空，保留正文、来源、标签与创建时间。没有新增字段、迁移或历史记录重写。
+- `setMemoPinned(userId, id, pinned)` 只匹配 `(id, user_id, status=note)`，命中 0 行返回 null；置顶写 `coalesce(pinned_at, now())`，重复请求保留首次时间，取消写 null，均更新 updated_at。普通编辑保留 pinned_at，待办状态更新不能命中笔记；不依赖客户端类型限制，不改正文、来源、标签或 created_at。
 - `listMemoTags(userId)` 从当前用户全部随记展开 `tags`，按使用次数降序、名称升序返回；标签与收藏标签相互独立。
 - `listMemoDays({ userId, timeZone, createdFrom, createdBefore })` 在指定月半开时间范围内，以参数化 `created_at AT TIME ZONE timeZone` 的本地日期聚合每日 `inbox` / `total`，按日期升序返回；无记录日期由月历补零。不带页面状态、标签、关键词或分页条件，不读取正文，不新增表、索引或迁移。
 - `getFirstMemoCreatedAt(userId)` 仅按当前用户筛选、以 `created_at ASC LIMIT 1` 读取最早现存记录的创建时间并返回 ISO 字符串，无记录返回 `null`；不附加月份或状态条件。月历以此限定日期下界，删除最早记录后重开会取得新边界。该只读查询不涉及结构或迁移变更。
@@ -397,7 +400,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 
 迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
 
-当前有十个迁移文件，必须按顺序执行；`0009` 执行前须确认目标数据库并取得用户同意：
+当前有十一个迁移文件，新库必须按顺序执行；现有库只执行尚未应用的迁移。执行前须确认目标数据库并取得用户同意；`0010` 已于 2026-12-01 在当前应用连接的生产库执行，具体核验范围见下方记录：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -411,12 +414,15 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0007_same_masked_marvel.sql` | 创建 `auth_tokens` 表与索引，为 `users` 增加 `email_verified_at`，并把存量账号标记为已验证 |
 | `drizzle/0008_fixed_kate_bishop.sql` | 新增根级文件夹部分唯一索引 `folders_user_root_name_unique` |
 | `drizzle/0009_worried_garia.sql` | 创建 `memos`、用户外键和 `memos_user_status_created_idx`；2026-11-28 已在生产库执行并核验 |
+| `drizzle/0010_memo_pins.sql` | 仅 ADD COLUMN memos.pinned_at timestamptz，可空无默认值；2026-12-01 已经授权在当前应用连接的生产库执行并只读核验 |
 
-`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。`0000`–`0009` 已在生产库执行完毕；新库部署时先确认目标数据库，再按文件名顺序运行。
+`0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。`0000`–`0009` 的既有生产执行记录保持，本轮未重跑或全面复验。`0010` 缺列会使新代码的随记查询失败；当前应用连接库的迁移与只读查询核验已完成，其他环境仍须单独确认授权和迁移状态。新库部署时先确认目标数据库，再按文件名顺序运行，现有库不要重跑旧迁移。
 
 `0007` 里的 `UPDATE "users" SET "email_verified_at" = now()` 是刻意的：存量账号都是邮箱主人自己注册的，不补这一句会让所有人在上线后都无法登录。之后再注册的账号必须完成邮件验证。
 
 `0009` 仅包含 `memos` 建表、用户外键和索引，不修改已有表或数据；记录框标签选择不改变表结构，无需重新生成迁移。经用户确认目标生产库 `aws-1-ap-northeast-1.pooler.supabase.com` 并授权后，已于 2026-11-28 12:08–12:10 CST（执行与核验窗口）运行 `npm run db:migrate -- drizzle/0009_worried_garia.sql`，一次成功。执行前 `users` 为 2 行；执行后通过 `information_schema.tables` 确认 `public.memos` 存在，通过 `pg_indexes` 确认 `memos_user_status_created_idx` 存在，`indexdef` 为 `CREATE INDEX memos_user_status_created_idx ON public.memos USING btree (user_id, status, created_at)`；`pg_constraint` 确认用户外键含 `ON DELETE CASCADE`；`users` 仍为 2 行。回滚方式是 `drop table if exists memos;`，会删除全部随记及其索引，执行前须另行确认并备份随记数据。迁移不会随部署自动运行。
+
+`0010` 已于 2026-12-01 05:23（Asia/Shanghai）经本轮用户授权，在当前应用使用的上述生产主机完成执行与只读核验。执行前 `public.memos` 缺少 `pinned_at`，原列表 SQL 的 EXPLAIN 返回 `42703`，确认缺列。应用与迁移脚本的连接变量回退顺序不同，本轮在进程内将应用实际选择的连接固定为迁移脚本的 `DATABASE_URL`，未修改环境文件或持久配置；复核默认 schema 为 public 后，通过现有事务脚本仅执行 `drizzle/0010_memo_pins.sql`，设置 5 秒锁等待、15 秒语句超时，返回 `migrated` 且退出码为 0。执行后确认新列为 `timestamp with time zone`、允许 null、无默认值；按报错账号过滤的随记数执行前后均为 3，现有 3 条的 `pinned_at` 均为空；原列表 SQL 在只读事务中执行并仅返回聚合计数，既有 `memos_user_status_created_idx` 与关联 users 的级联外键仍存在。未创建、修改或删除真实随记，没有测试记录需清理；未验收真实页面的置顶/取消、转换清理或跨账号交互。已应用该迁移的库不要重复运行。
 
 ## 6. 维护脚本
 

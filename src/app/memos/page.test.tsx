@@ -22,11 +22,20 @@ describe("memos server page", () => {
     const page = await MemosPage({ searchParams: Promise.resolve(params) });
     expect(listMemos).not.toHaveBeenCalled();
     expect(page.props).toMatchObject({ initialReady: false, initialItems: [], initialTotal: 0 });
-    expect(countMemos).toHaveBeenCalledTimes(2);
+    expect(countMemos).toHaveBeenCalledTimes(3);
   });
 
-  it("reuses the unfiltered status count for the default first page", async () => {
-    await MemosPage({ searchParams: Promise.resolve({}) });
-    expect(countMemos).toHaveBeenCalledTimes(2);
+  it("includes notes in the default all-record first page", async () => {
+    const page = await MemosPage({ searchParams: Promise.resolve({}) });
+    expect(listMemos).toHaveBeenCalledWith({ userId: "user-a", limit: 20 });
+    expect(page.props).toMatchObject({ initialState: { view: "all", q: "" }, initialNoteTotal: 9, initialTotal: 27 });
+    expect(countMemos).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["note", "inbox", "done"])("reuses the unfiltered count for the %s view", async (view) => {
+    const page = await MemosPage({ searchParams: Promise.resolve({ view }) });
+    expect(listMemos).toHaveBeenCalledWith({ userId: "user-a", status: view, limit: 20 });
+    expect(page.props).toMatchObject({ initialTotal: 9, initialState: { view, q: "" } });
+    expect(countMemos).toHaveBeenCalledTimes(3);
   });
 });

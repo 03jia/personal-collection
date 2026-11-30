@@ -23,8 +23,8 @@ describe("GET /api/export", () => {
     mocks.getSessionUser.mockResolvedValue({ id: "u1", email: "me@example.com" });
     mocks.exportCollection.mockResolvedValue({ folders: [], bookmarks: [] });
     mocks.exportMemos.mockResolvedValue([
-      { id: "memo-1", userId: "u1", body: "周一交水费", sourceUrl: "https://memo.example/info", tags: ["待办"], status: "inbox", doneAt: null, createdAt: "2026-11-28T01:00:00.000Z", updatedAt: "2026-11-28T01:00:00.000Z" },
-      { id: "memo-2", userId: "u1", body: "处理完了", sourceUrl: null, tags: [], status: "done", doneAt: "2026-11-28T02:00:00.000Z", createdAt: "2026-11-28T01:00:00.000Z", updatedAt: "2026-11-28T02:00:00.000Z" },
+      { id: "memo-1", userId: "u1", body: "周一交水费", sourceUrl: "https://memo.example/info", tags: ["待办"], status: "inbox", doneAt: null, pinnedAt: null, createdAt: "2026-11-28T01:00:00.000Z", updatedAt: "2026-11-28T01:00:00.000Z" },
+      { id: "memo-2", userId: "u1", body: "处理完了", sourceUrl: null, tags: [], status: "done", doneAt: "2026-11-28T02:00:00.000Z", pinnedAt: null, createdAt: "2026-11-28T01:00:00.000Z", updatedAt: "2026-11-28T02:00:00.000Z" },
     ]);
   });
 
@@ -50,7 +50,7 @@ describe("GET /api/export", () => {
     expect(data.version).toBe(2);
     expect(data.memos).toHaveLength(2);
     expect(data.memos.map((memo: { status: string }) => memo.status)).toEqual(["inbox", "done"]);
-    expect(Object.keys(data.memos[0])).toEqual(["id", "body", "sourceUrl", "tags", "status", "doneAt", "createdAt", "updatedAt"]);
+    expect(Object.keys(data.memos[0])).toEqual(["id", "body", "sourceUrl", "tags", "status", "doneAt", "pinnedAt", "createdAt", "updatedAt"]);
     expect(JSON.stringify(data)).not.toContain("userId");
     expect(mocks.exportMemos).toHaveBeenCalledWith("u1");
     expect(mocks.exportCollection).toHaveBeenCalledWith("u1");

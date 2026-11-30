@@ -209,29 +209,44 @@ export function CollectionSidebar(props: SidebarProps) {
         {props.kind === "memos" ? (!collapsed && <>
           <nav aria-label="随记视图" className="space-y-1">
             {([
-              ["all", "全部随记", props.memoTotals.inbox + props.memoTotals.done, <ListIcon key="all" size={16} />],
-              ["inbox", "待处理", props.memoTotals.inbox, <InboxIcon key="inbox" size={16} />],
-              ["done", "已处理", props.memoTotals.done, <CheckIcon key="done" size={16} />],
-              ["today", "今日记录", props.memoTotals.today, <CalendarIcon key="today" size={16} />],
+              ["all", "全部随记", props.memoTotals.note + props.memoTotals.inbox + props.memoTotals.done, <ListIcon key="all" size={16} />],
+              ["note", "笔记", props.memoTotals.note, <PenIcon key="note" size={16} />],
             ] as const).map(([view, label, count, icon]) => <RailButton
               key={view} active={props.memoView === view} label={label} count={count} icon={icon}
               onClick={() => { props.onMemoView(view); props.onNavigate?.(); }}
             />)}
+            <div role="group" aria-label="待办" className="space-y-1">
+              <div className="side-group mb-0 min-h-9 text-[13px] text-muted">
+                <span className="flex items-center gap-2"><InboxIcon size={16} />待办</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-55">{props.memoTotals.inbox + props.memoTotals.done}</span>
+              </div>
+              <div className="ml-4 space-y-1 border-l border-border pl-2">
+                {([
+                  ["inbox", "待处理", props.memoTotals.inbox, <InboxIcon key="inbox" size={16} />],
+                  ["done", "已完成", props.memoTotals.done, <CheckIcon key="done" size={16} />],
+                ] as const).map(([view, label, count, icon]) => <RailButton
+                  key={view} active={props.memoView === view} label={label} count={count} icon={icon}
+                  onClick={() => { props.onMemoView(view); props.onNavigate?.(); }}
+                />)}
+              </div>
+            </div>
+            <RailButton active={props.memoView === "today"} label="今日记录" count={props.memoTotals.today} icon={<CalendarIcon size={16} />}
+              onClick={() => { props.onMemoView("today"); props.onNavigate?.(); }} />
           </nav>
           <div className="mt-4 border-t border-border pt-3">
             <button type="button" className="side-group min-h-9 w-full" aria-expanded={tagsExpanded}
               aria-label={tagsExpanded ? "收起随记标签" : "展开随记标签"}
               onClick={() => setTagsExpanded((value) => !value)}>
-              <span className="section-label">标签</span>
+              <span className="section-label">标签 <span className="memo-tag-count ml-1">{tags.length}</span></span>
               <ChevronIcon size={12} className={cn("transition-transform", tagsExpanded && "rotate-90")} />
             </button>
-            <div role="group" aria-label="按标签筛选" className="flex flex-wrap gap-2 px-1">
+            <div role="group" aria-label="按标签筛选" className="memo-tag-index">
               {(tagsExpanded ? memoTags : memoTags.filter((item) => item.name === tag)).map((item) => <button
-                key={item.name} type="button" className={cn("chip h-8 max-w-full gap-1.5 px-2.5 text-[12px]", tag === item.name && "chip-active")}
+                key={item.name} type="button" className={cn("memo-index-tag", tag === item.name && "is-selected")}
                 aria-label={`筛选随记标签 ${item.name}`} aria-pressed={tag === item.name} title={item.name}
                 onClick={() => { props.onTag(tag === item.name ? null : item.name); props.onNavigate?.(); }}>
-                <span className="min-w-0 truncate text-left">{item.name}</span>
-                <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-55">{item.count}</span>
+                <span className="memo-tag-name">{item.name}</span>
+                <span className="memo-tag-count">{item.count}</span>
               </button>)}
             </div>
             {tagsExpanded && (tags.length > 0 ? <button type="button" onClick={() => setTagsOpen(true)}

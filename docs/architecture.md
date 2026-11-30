@@ -130,6 +130,7 @@ src/features/memos
   components/
     memos-view.tsx        # 状态、300ms 搜索、标签筛选、列表、编辑与删除确认
     memo-capture.tsx      # 回车记录正文、来源预览与已选标签
+    use-memo-draft.ts     # 按账号/笔记或待办隔离的本机草稿恢复与退出清理
     memo-tag-picker.tsx   # 记录框与编辑弹窗共用的标签选择/新建
     memo-item.tsx         # 正文、来源、标签与行操作
 
@@ -568,13 +569,17 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 ## 7. 渲染与状态
 
 - `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。
-- 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取待处理数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；不新增全局状态。
-- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、两种状态总数、全部标签和公开设置快照，无额外筛选时复用状态总数查询。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。三个功能入口横向切换，目录仅渲染当前功能内容，共用折叠记忆和移动抽屉。
-- 随记以 URL 的 `view`、`tag`、`q`、`date` 维护四视图、单标签、已提交关键词与指定日期，默认 inbox 不写参数。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
+- 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取未完成待办数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；笔记不计入提醒，不新增全局状态。
+- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。三个功能入口横向切换，目录仅渲染当前功能内容，共用折叠记忆和移动抽屉。
+- 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；侧栏将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
+- 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，仅可见入口聚焦。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。侧栏以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
 - 独立 `memo-cache.ts` 使用当前标签页模块级 Map，最多 50 组、按 LRU 淘汰；键为当前用户 id 和 `toMemoQuery` 构造的完整查询（含实际 ISO 日期区间），值为 items / total / pages。同键同 offset 的请求通过 Promise 去重；`clearMemoCache()` 清 Map、在途表并递增 epoch，使写入前响应无法重新填缓存。初次 SSR 保留服务端快照，挂载后恢复缓存并后台重校验；全部成功才写缓存，后台失败保留已有内容。创建、编辑、处理、撤销、删除成功后清空缓存，乐观处理开始时也清空，结束再次失效；退出表单同时清空收藏和随记缓存，不改服务端退出 Action。
+- `useMemoDraft(userId, entry)` 只持久化两个新建入口的正文和已选标签，键为 `pc.memos.draft.v1:<userId>:<note|todo>`。SSR 和首次 hydration 保持空稿，挂载后用 zod 校验并恢复；编辑事件立即写入，不依赖离页计时器。空稿移除，成功只清除对应快照，不删除其他页面更新后的草稿。退出表单调用 `clearMemoDrafts()` 清理此站点全部随记草稿，保留主题等其他键；同页自定义事件与跨页 `pc.memos.draft-reset` 存储事件清空已挂载草稿并停止后续写回。存储异常只影响本机保护提示，不阻止正式创建或退出。草稿不加密、不跨设备、不进入导出、URL 或数据库；同账号多页并行编辑以最后一次编辑写入为准，不提供合并或历史版本。
 - 随记列表在成功读取时记录查询键与已加载页数；写后按同一查询的已加载页数并行重读（每页 20 条），全部成功才去重、整体替换，后台刷新期间暂禁加载更多。未命中的新查询从第一页开始，失败复用 `CollectionLoadError` 原位重试；分页/后台失败保留现有内容，传输异常映射为可读提示。处理开始时使旧读取失效，失败只恢复原筛选内的本地条目及数量；编辑成功后也重新对账，使先前读取无法覆盖新正文。侧栏状态总数以独立摘要及本地写入反馈维护，列表结果只更新当前筛选总数。
-- 设备挂载后以本地零点和下一日零点生成 ISO 半开区间，今日列表查询两种状态；定时器在跨午夜时刷新区间、摘要和当前今日列表。只读 `getMemoSummaryAction` 对当前用户统计 inbox、done、today 与全部标签，不受搜索/分页影响；成功写入后重新读取，并以独立请求序号丢弃旧摘要。
-- 随记列表在两个状态下都按创建时间倒序分页，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
+- 设备挂载后以本地零点和下一日零点生成 ISO 半开区间，今日列表查询全部三种状态；定时器在跨午夜时刷新区间、摘要和当前今日列表。只读 `getMemoSummaryAction` 对当前用户统计 note、inbox、done、today 与全部标签，不受搜索/分页影响；成功写入后重新读取，并以独立请求序号丢弃旧摘要。
+- 置顶使用 `memos.pinned_at` 可空时间（`0010_memo_pins.sql` 已于 2026-12-01 在当前应用连接的生产库执行并只读核验，详见 database 迁移记录）。`setMemoPinned` 原子限定 `(id, userId, status=note)`，置顶用 `coalesce(pinned_at, now())` 保留首次时间、取消置空；普通编辑保留，待办状态更新不能命中笔记。列表先应用完整筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，避免只排序首屏；JSON 白名单包含 pinnedAt。其他环境仍须先应用新列再部署对应查询代码；真实置顶写入交互未在本轮验收。
+- 客户端只在置顶成功后应用服务端时间，按笔记/置顶时间形成独立区，其余按设备本地创建日期合组；开始与结束失效缓存，成功或失败均后台对账全部已加载页，失败保留内容。同条置顶和状态请求互斥，置顶不改状态总数。
+- 随记的未置顶记录按创建时间倒序，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
 - `MemoDatePicker` 复用 `Modal`，打开或切月时通过 `listMemoDaysAction` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
 - `settings` 快照从页面经 `CollectionView` / `SkillsView` / `MemosView` 和 `CollectionShell` 传到侧栏；底部齿轮直接打开现有设置模态框，保存资料后 `router.refresh()` 重新取数。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。

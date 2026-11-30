@@ -12,17 +12,53 @@ const memo: Memo = {
   tags: ["阅读", "临时信息"],
   status: "inbox",
   doneAt: null,
+  pinnedAt: null,
   createdAt: "2026-11-29T01:00:00.000Z",
   updatedAt: "2026-11-29T01:00:00.000Z",
 };
 
 function renderMemo(value: Memo = memo) {
-  const callbacks = { onStatus: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onTag: vi.fn() };
+  const callbacks = { onPin: vi.fn(), onStatus: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onTag: vi.fn() };
   render(<MemoItem memo={value} activeTag="阅读" {...callbacks} />);
   return callbacks;
 }
 
 describe("MemoItem card", () => {
+  it("offers a labelled pin toggle only for notes and exposes its pressed state", async () => {
+    const value = { ...memo, status: "note" as const, pinnedAt: "2026-12-01T01:00:00Z" };
+    const callbacks = renderMemo(value);
+    const pin = screen.getByRole("button", { name: "取消置顶笔记" });
+    expect(pin).toHaveAttribute("aria-pressed", "true");
+    await pin.focus();
+    await userEvent.setup().keyboard("{Enter}");
+    expect(callbacks.onPin).toHaveBeenCalledWith(value);
+    expect(screen.getByText("笔记", { exact: true })).toBeInTheDocument();
+  });
+
+  it.each(["inbox", "done"] as const)("does not offer pinning for %s records", (status) => {
+    renderMemo({ ...memo, status });
+    expect(screen.queryByRole("button", { name: /置顶笔记/ })).not.toBeInTheDocument();
+  });
+
+  it("blocks pinning while a status change is pending", async () => {
+    const onPin = vi.fn();
+    render(<MemoItem memo={{ ...memo, status: "note" }} onPin={onPin} onStatus={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
+    const pin = screen.getByRole("button", { name: "置顶笔记" });
+    expect(pin).toBeDisabled();
+    await userEvent.setup().click(pin);
+    expect(onPin).not.toHaveBeenCalled();
+  });
+  it("keeps notes independent without completion or conversion actions", () => {
+    const callbacks = renderMemo({ ...memo, status: "note" });
+    expect(screen.getByText("笔记", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记完成" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "加入待办" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "转回待处理" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "置顶笔记" })).toBeInTheDocument();
+    expect(callbacks.onStatus).not.toHaveBeenCalled();
+    expect(screen.getByText(/保留正文换行/)).toBeInTheDocument();
+  });
+
   it("shows creation time, source and selectable tags on each record", async () => {
     const callbacks = renderMemo();
     const card = within(screen.getByRole("article"));
@@ -38,7 +74,7 @@ describe("MemoItem card", () => {
   it("keeps compact edit, save and delete actions labelled and keyboard accessible", async () => {
     const callbacks = renderMemo();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "标记已处理" }));
+    await user.click(screen.getByRole("button", { name: "标记完成" }));
     expect(callbacks.onStatus).toHaveBeenCalledWith(memo.id, "done");
     await user.click(screen.getByRole("button", { name: "编辑" }));
     expect(callbacks.onEdit).toHaveBeenCalledWith(memo);
@@ -56,9 +92,25 @@ describe("MemoItem card", () => {
   it("identifies completed records in mixed views and can move them back", async () => {
     const done = { ...memo, status: "done" as const, doneAt: memo.createdAt, sourceUrl: null, tags: [] };
     const callbacks = renderMemo(done);
-    expect(screen.getByText("已处理", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("已完成", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "转成网站收藏" })).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "移回待处理" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "转回待处理" }));
     expect(callbacks.onStatus).toHaveBeenCalledWith(memo.id, "inbox");
+  });
+
+  it.each(["inbox", "done"] as const)("does not offer conversion to a note for %s records", (status) => {
+    const callbacks = renderMemo({ ...memo, status });
+    expect(screen.queryByRole("button", { name: "转为笔记" })).not.toBeInTheDocument();
+    expect(callbacks.onStatus).not.toHaveBeenCalled();
+  });
+
+  it("disables completion during a pending change", async () => {
+    const onStatus = vi.fn();
+    render(<MemoItem memo={memo} onPin={vi.fn()} onStatus={onStatus} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
+    const user = userEvent.setup();
+    const complete = screen.getByRole("button", { name: "标记完成" });
+    expect(complete).toBeDisabled();
+    await user.click(complete);
+    expect(onStatus).not.toHaveBeenCalled();
   });
 });

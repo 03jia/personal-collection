@@ -57,6 +57,7 @@ export function buildJsonExport(input: ExportInput): string {
         tags: item.tags,
         status: item.status,
         doneAt: item.doneAt,
+        pinnedAt: item.pinnedAt,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
       })),

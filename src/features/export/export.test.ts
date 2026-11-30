@@ -38,11 +38,24 @@ function folder(overrides: Partial<ExportedFolder> = {}): ExportedFolder {
 const exportedAt = new Date("2026-11-13T02:00:00.000Z");
 const memo: Memo = {
   id: "memo-1", userId: "internal-user", body: "周一交水费", sourceUrl: "https://memo.example/info",
-  tags: ["待办"], status: "inbox", doneAt: null,
+  tags: ["待办"], status: "inbox", doneAt: null, pinnedAt: null,
   createdAt: "2026-11-13T01:00:00.000Z", updatedAt: "2026-11-13T01:00:00.000Z",
 };
 
 describe("buildJsonExport", () => {
+  it("preserves pin timestamps in the memo whitelist without leaking ownership", () => {
+    const pinnedAt = "2026-12-01T01:00:00.000Z";
+    const data = JSON.parse(buildJsonExport({ email: "me@example.com", folders: [], bookmarks: [], memos: [{ ...memo, status: "note", pinnedAt }], exportedAt }));
+    expect(data.memos[0]).toMatchObject({ pinnedAt, body: memo.body });
+    expect(data.memos[0]).not.toHaveProperty("userId");
+  });
+  it("exports plain notes and their original content alongside actionable records", () => {
+    const note = { ...memo, status: "note" as const, body: "永久保留的灵感", doneAt: null };
+    const data = JSON.parse(buildJsonExport({ email: "me@example.com", folders: [], bookmarks: [], memos: [note], exportedAt }));
+    expect(data.memos[0]).toMatchObject({ body: note.body, status: "note", doneAt: null });
+    expect(data.memos[0]).not.toHaveProperty("userId");
+  });
+
   it("包含版本、导出时间、邮箱与两类收藏，且不包含内部 userId", () => {
     const raw = buildJsonExport({
       email: "me@example.com",
@@ -64,8 +77,8 @@ describe("buildJsonExport", () => {
     expect(data.bookmarks[0].tags).toEqual(["工具"]);
     expect(data.bookmarks[1].externalId).toBe("mattpocock/skills");
     expect(data.memos).toEqual([
-      { id: memo.id, body: memo.body, sourceUrl: memo.sourceUrl, tags: memo.tags, status: "inbox", doneAt: null, createdAt: memo.createdAt, updatedAt: memo.updatedAt },
-      { id: "memo-2", body: memo.body, sourceUrl: memo.sourceUrl, tags: memo.tags, status: "done", doneAt: "2026-11-13T02:00:00.000Z", createdAt: memo.createdAt, updatedAt: memo.updatedAt },
+      { id: memo.id, body: memo.body, sourceUrl: memo.sourceUrl, tags: memo.tags, status: "inbox", doneAt: null, pinnedAt: null, createdAt: memo.createdAt, updatedAt: memo.updatedAt },
+      { id: "memo-2", body: memo.body, sourceUrl: memo.sourceUrl, tags: memo.tags, status: "done", doneAt: "2026-11-13T02:00:00.000Z", pinnedAt: null, createdAt: memo.createdAt, updatedAt: memo.updatedAt },
     ]);
     expect(raw).not.toContain("userId");
     expect(raw).not.toContain("internal-user");

@@ -6,6 +6,7 @@ const {
   createMemoMock,
   updateMemoMock,
   setMemoStatusMock,
+  setMemoPinnedMock,
   deleteMemoMock,
   listMemosMock,
   countMemosMock,
@@ -18,6 +19,7 @@ const {
   createMemoMock: vi.fn(),
   updateMemoMock: vi.fn(),
   setMemoStatusMock: vi.fn(),
+  setMemoPinnedMock: vi.fn(),
   deleteMemoMock: vi.fn(),
   listMemosMock: vi.fn(),
   countMemosMock: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock("@/server/db/memos", () => ({
   createMemo: createMemoMock,
   updateMemo: updateMemoMock,
   setMemoStatus: setMemoStatusMock,
+  setMemoPinned: setMemoPinnedMock,
   deleteMemo: deleteMemoMock,
   listMemos: listMemosMock,
   countMemos: countMemosMock,
@@ -47,6 +50,7 @@ import {
   getMemoSummaryAction,
   listMemoDaysAction,
   setMemoStatusAction,
+  setMemoPinnedAction,
   updateMemoAction,
 } from "./actions";
 
@@ -60,11 +64,63 @@ const memo = {
   tags: [],
   status: "inbox" as const,
   doneAt: null,
+  pinnedAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
 describe("memos actions", () => {
+  it("pins a note for the authenticated user and returns the canonical pin timestamp", async () => {
+    const pinned = { ...memo, status: "note", pinnedAt: "2026-12-01T01:00:00.000Z" };
+    setMemoPinnedMock.mockResolvedValue(pinned);
+    await expect(setMemoPinnedAction(memoId, true)).resolves.toEqual({ ok: true, memo: pinned });
+    expect(setMemoPinnedMock).toHaveBeenCalledWith(userId, memoId, true);
+    expect(revalidatePathMock.mock.calls).toEqual([["/memos"]]);
+  });
+
+  it("validates pin actions and handles missing, foreign or no-longer-note records without mutation", async () => {
+    for (const value of ["true", 1, null, undefined, {}]) {
+      await expect(setMemoPinnedAction(memoId, value)).resolves.toMatchObject({ ok: false });
+    }
+    await expect(setMemoPinnedAction("invalid", true)).resolves.toMatchObject({ ok: false });
+    expect(setMemoPinnedMock).not.toHaveBeenCalled();
+    setMemoPinnedMock.mockResolvedValue(null);
+    await expect(setMemoPinnedAction(memoId, false)).resolves.toMatchObject({ ok: false });
+    expect(setMemoPinnedMock).toHaveBeenCalledWith(userId, memoId, false);
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+
+  it("requires a live session for pin actions", async () => {
+    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
+    await expect(setMemoPinnedAction(memoId, true)).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+    expect(setMemoPinnedMock).not.toHaveBeenCalled();
+  });
+  it("creates ordinary notes by default and accepts an explicit pending action", async () => {
+    await createMemoAction({ body: "一个值得留下的想法" });
+    expect(createMemoMock).toHaveBeenLastCalledWith(expect.objectContaining({ userId, status: "note" }));
+    await createMemoAction({ body: "试试这个想法", status: "inbox" });
+    expect(createMemoMock).toHaveBeenLastCalledWith(expect.objectContaining({ userId, status: "inbox" }));
+    createMemoMock.mockClear();
+    for (const status of ["done", "other", 1]) {
+      await expect(createMemoAction({ body: "想法", status })).resolves.toMatchObject({ ok: false });
+    }
+    expect(createMemoMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects conversion to a note while keeping note queries available", async () => {
+    await expect(setMemoStatusAction(memoId, "note")).resolves.toMatchObject({ ok: false });
+    expect(setMemoStatusMock).not.toHaveBeenCalled();
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+    await listMemosAction({ status: "note", offset: 0 });
+    expect(listMemosMock).toHaveBeenCalledWith({ userId, status: "note", offset: 0, limit: 20 });
+  });
+
+  it.each(["note", "inbox", "done", "other"])("does not forward a stale edit status of %s to the database", async (status) => {
+    await expect(updateMemoAction(memoId, { body: "保留原始内容", tags: [], status })).resolves.toMatchObject({ ok: true });
+    expect(updateMemoMock).toHaveBeenCalledWith(userId, memoId, { body: "保留原始内容", sourceUrl: null, tags: [] });
+    expect(revalidatePathMock.mock.calls).toEqual([["/memos"]]);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     requireUserMock.mockResolvedValue({ id: userId });
@@ -140,6 +196,7 @@ describe("memos actions", () => {
       body: "周一交水费 #待办",
       sourceUrl: null,
       tags: ["临时信息"],
+      status: "note",
     });
   });
 
@@ -152,6 +209,7 @@ describe("memos actions", () => {
       body: "看这篇 https://www.example.com/a/",
       sourceUrl: "https://example.com/a",
       tags: [],
+      status: "note",
     });
   });
 
@@ -236,18 +294,18 @@ describe("memos actions", () => {
 
   it("returns unfiltered sidebar counts and tags for only the authenticated user", async () => {
     const range = { createdFrom: "2026-11-28T16:00:00.000Z", createdBefore: "2026-11-29T16:00:00.000Z" };
-    countMemosMock.mockResolvedValueOnce(4).mockResolvedValueOnce(7).mockResolvedValueOnce(3);
+    countMemosMock.mockResolvedValueOnce(6).mockResolvedValueOnce(4).mockResolvedValueOnce(7).mockResolvedValueOnce(3);
     await expect(getMemoSummaryAction({ ...range, userId: "another-user", tag: "ignored" })).resolves.toEqual({
-      ok: true, totals: { inbox: 4, done: 7, today: 3 }, tags: [{ name: "待办", count: 4 }],
+      ok: true, totals: { note: 6, inbox: 4, done: 7, today: 3 }, tags: [{ name: "待办", count: 4 }],
     });
     expect(countMemosMock.mock.calls.map(([input]) => input)).toEqual([
-      { userId, status: "inbox" }, { userId, status: "done" }, { userId, ...range },
+      { userId, status: "note" }, { userId, status: "inbox" }, { userId, status: "done" }, { userId, ...range },
     ]);
     expect(listMemoTagsMock).toHaveBeenCalledWith(userId);
     expect(listMemosMock).not.toHaveBeenCalled();
     requireUserMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
     await expect(getMemoSummaryAction(range)).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
-    expect(countMemosMock).toHaveBeenCalledTimes(3);
+    expect(countMemosMock).toHaveBeenCalledTimes(4);
   });
 
   it("treats a missing row as a user-safe not-found result", async () => {

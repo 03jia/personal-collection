@@ -124,6 +124,7 @@ export const memos = pgTable(
     tags: text("tags").array().notNull().default([]),
     status: text("status").notNull().default("inbox"),
     doneAt: timestamp("done_at", { withTimezone: true }),
+    pinnedAt: timestamp("pinned_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

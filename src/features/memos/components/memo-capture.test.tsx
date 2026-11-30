@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memo } from "@/server/db/memos";
 import { createMemoAction } from "@/features/memos/actions";
-import { MemoCapture } from "./memo-capture";
+import { NoteCapture } from "./note-capture";
+import { TodoCapture } from "./todo-capture";
 
 const memo: Memo = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -13,6 +14,7 @@ const memo: Memo = {
   tags: [],
   status: "inbox",
   doneAt: null,
+  pinnedAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
@@ -21,17 +23,63 @@ vi.mock("@/features/memos/actions", () => ({
   createMemoAction: vi.fn(async () => ({ ok: true, memo })),
 }));
 
-describe("MemoCapture", () => {
+describe.each([
+  { name: "NoteCapture", Capture: NoteCapture, status: "note", inputName: "笔记正文", saveName: "保存笔记", countName: "笔记字数" },
+  { name: "TodoCapture", Capture: TodoCapture, status: "inbox", inputName: "待办事项", saveName: "添加待办", countName: "待办字数" },
+] as const)("$name", ({ Capture, status, inputName, saveName, countName }) => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    localStorage.clear();
+    vi.resetAllMocks();
+    vi.mocked(createMemoAction).mockResolvedValue({ ok: true, memo });
+  });
+
+  it("creates its own record type without an action checkbox", async () => {
+    const user = userEvent.setup();
+    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    expect(screen.queryByRole("checkbox", { name: "需要行动" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: inputName }), "留下内容{Enter}");
+    expect(createMemoAction).toHaveBeenLastCalledWith({ body: "留下内容", tags: [], status });
+  });
+
+  it("restores this entry after remounting and clears its local draft only on successful save", async () => {
+    const user = userEvent.setup();
+    const first = render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    await user.type(screen.getByRole("textbox", { name: inputName }), "刷新前的记录");
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "恢复标签{Enter}");
+    first.unmount();
+    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    expect(screen.getByRole("textbox", { name: inputName })).toHaveValue("刷新前的记录");
+    expect(screen.getByRole("button", { name: "移除标签 恢复标签" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("已恢复此设备上的草稿");
+    const key = `pc.memos.draft.v1:${memo.userId}:${status === "note" ? "note" : "todo"}`;
+    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: false, message: "请重试" });
+    await user.click(screen.getByRole("button", { name: saveName }));
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ body: "刷新前的记录", tags: ["恢复标签"] });
+    await user.click(screen.getByRole("button", { name: saveName }));
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(screen.getByRole("textbox", { name: inputName })).toHaveValue("");
+  });
+
+  it("retains the draft and can retry after a rejected request", async () => {
+    vi.mocked(createMemoAction).mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    const input = screen.getByRole("textbox", { name: inputName });
+    await user.type(input, "失败也要保留{Enter}");
+    expect(input).toHaveValue("失败也要保留");
+    expect(input).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(createMemoAction).toHaveBeenLastCalledWith({ body: "失败也要保留", tags: [], status });
+    expect(input).toHaveValue("");
   });
 
   it("submits on Enter and keeps focus after clearing", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    render(<MemoCapture onSaved={onSaved} />);
+    render(<Capture userId={memo.userId} onSaved={onSaved} />);
 
-    const input = screen.getByRole("textbox", { name: "快速记录随记" });
+    const input = screen.getByRole("textbox", { name: inputName });
     await user.type(input, "测试");
     await user.keyboard("{Enter}");
 
@@ -43,8 +91,8 @@ describe("MemoCapture", () => {
   it("uses Shift+Enter for a newline", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    render(<MemoCapture onSaved={onSaved} />);
-    const input = screen.getByRole("textbox", { name: "快速记录随记" });
+    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    const input = screen.getByRole("textbox", { name: inputName });
 
     await user.type(input, "第一行");
     await user.keyboard("{Shift>}{Enter}{/Shift}");
@@ -57,22 +105,22 @@ describe("MemoCapture", () => {
   it("saves using the visible button and disables it for an empty draft", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    render(<MemoCapture onSaved={onSaved} />);
-    const save = screen.getByRole("button", { name: "记下" });
+    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    const save = screen.getByRole("button", { name: saveName });
     expect(save).toBeDisabled();
 
-    await user.type(screen.getByRole("textbox", { name: "快速记录随记" }), "用按钮记录");
+    await user.type(screen.getByRole("textbox", { name: inputName }), "用按钮记录");
     await user.click(save);
 
-    expect(createMemoAction).toHaveBeenCalledWith({ body: "用按钮记录", tags: [] });
+    expect(createMemoAction).toHaveBeenCalledWith({ body: "用按钮记录", tags: [], status });
     expect(onSaved).toHaveBeenCalledWith(memo);
     expect(save).toBeDisabled();
   });
 
   it("does not submit while an input method is composing", async () => {
     const onSaved = vi.fn();
-    render(<MemoCapture onSaved={onSaved} />);
-    const input = screen.getByRole("textbox", { name: "快速记录随记" });
+    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    const input = screen.getByRole("textbox", { name: inputName });
     await userEvent.setup().type(input, "测试");
 
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
@@ -85,8 +133,8 @@ describe("MemoCapture", () => {
     const onSaved = vi.fn();
     const action = vi.mocked(createMemoAction);
     action.mockReturnValueOnce(new Promise(() => {}) as never);
-    render(<MemoCapture onSaved={onSaved} />);
-    const input = screen.getByRole("textbox", { name: "快速记录随记" });
+    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    const input = screen.getByRole("textbox", { name: inputName });
     await user.type(input, "测试");
     await user.keyboard("{Enter}{Enter}{Enter}");
 
@@ -101,29 +149,30 @@ describe("MemoCapture", () => {
     const action = vi.mocked(createMemoAction);
     action.mockResolvedValueOnce({ ok: true, memo: { ...memo, tags: ["临时信息", "待办"] } });
     render(
-      <MemoCapture
+      <Capture
+        userId={memo.userId}
         onSaved={onSaved}
         tagSuggestions={[{ name: "待办", count: 3 }]}
         onTagCreated={onTagCreated}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "+ 标签" }));
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
     const tagInput = screen.getByRole("textbox", { name: "添加随记标签" });
     await user.type(tagInput, "临时信息");
     await user.keyboard("{Enter}");
     expect(action).not.toHaveBeenCalled();
     expect(onTagCreated).toHaveBeenCalledWith("临时信息");
-    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+    expect(tagInput).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "移除标签 临时信息" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "+ 标签" }));
-    await user.click(screen.getByRole("button", { name: "+ 待办" }));
-    const bodyInput = screen.getByRole("textbox", { name: "快速记录随记" });
+    await user.click(screen.getByRole("button", { name: "选择标签 待办" }));
+    await user.click(screen.getByRole("button", { name: "完成标签选择" }));
+    const bodyInput = screen.getByRole("textbox", { name: inputName });
     await user.type(bodyInput, "周一交水费");
     await user.keyboard("{Enter}");
 
-    expect(action).toHaveBeenCalledWith({ body: "周一交水费", tags: ["临时信息", "待办"] });
+    expect(action).toHaveBeenCalledWith({ body: "周一交水费", tags: ["临时信息", "待办"], status });
     expect(onSaved).toHaveBeenCalledWith({ ...memo, tags: ["临时信息", "待办"] });
     expect(bodyInput).toHaveValue("");
     expect(bodyInput).toHaveFocus();
@@ -135,15 +184,27 @@ describe("MemoCapture", () => {
     const user = userEvent.setup();
     const action = vi.mocked(createMemoAction);
     action.mockResolvedValueOnce({ ok: false, message: "请稍后重试" });
-    render(<MemoCapture onSaved={vi.fn()} />);
+    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: "+ 标签" }));
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "待办{Enter}");
-    const bodyInput = screen.getByRole("textbox", { name: "快速记录随记" });
+    const bodyInput = screen.getByRole("textbox", { name: inputName });
     await user.type(bodyInput, "周一交水费{Enter}");
 
     expect(bodyInput).toHaveValue("周一交水费");
     expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
     expect(bodyInput).toHaveFocus();
+  });
+
+  it("shows the draft length and keeps save instructions alongside a recognized source", async () => {
+    const user = userEvent.setup();
+    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    const input = screen.getByRole("textbox", { name: inputName });
+    const body = "读 https://example.com/article";
+    await user.type(input, body);
+    expect(input).toHaveAttribute("maxLength", "5000");
+    expect(screen.getByLabelText(countName)).toHaveTextContent(`${body.length} / 5000`);
+    expect(screen.getByText("来源：example.com")).toBeInTheDocument();
+    expect(input).toHaveAccessibleDescription(/Enter 保存/);
   });
 });

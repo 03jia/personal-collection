@@ -65,7 +65,7 @@ export function MemoDatePicker({ value, onSelect, onClose }: {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="memo-calendar-title" className="modal-title">按日期查看</h2>
-            <p className="modal-hint">待处理 / 总数 · 全部随记，不受其他筛选影响</p>
+            <p className="modal-hint">待办 / 总数 · 全部随记，不受其他筛选影响</p>
           </div>
           <button type="button" className="icon-button shrink-0" aria-label="关闭日期选择器" onClick={onClose}><CloseIcon size={16} /></button>
         </div>
@@ -84,7 +84,7 @@ export function MemoDatePicker({ value, onSelect, onClose }: {
             return <button
               type="button" key={date} disabled={loading || Boolean(error)}
               className={`memo-calendar-day ${count.total ? "has-memos" : ""}`}
-              aria-label={`${month.getFullYear()}年${month.getMonth() + 1}月${day}日，待处理 ${count.inbox} / 总数 ${count.total}`}
+              aria-label={`${month.getFullYear()}年${month.getMonth() + 1}月${day}日，待办 ${count.inbox} / 总数 ${count.total}`}
               aria-pressed={value === date} aria-current={today === date ? "date" : undefined}
               onClick={() => onSelect(date)}
             >

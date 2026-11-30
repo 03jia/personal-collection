@@ -79,11 +79,12 @@ describe("CollectionSidebar memos", () => {
       kind="memos" email={baseProps.email} settings={baseProps.settings}
       onCreate={vi.fn()} onTag={onTag} onNavigate={onNavigate}
       memoView="inbox" onMemoView={onMemoView}
-      memoTotals={{ inbox: 2, done: 3, today: 4 }} tag="标签9"
+      memoTotals={{ note: 7, inbox: 2, done: 3, today: 4 }} tag="标签9"
       tags={Array.from({ length: 10 }, (_, i) => ({ name: `标签${i}`, count: 10 - i }))}
     />);
     const navigation = within(screen.getByRole("navigation", { name: "随记视图" }));
-    expect(navigation.getByRole("button", { name: "全部随记" })).toHaveTextContent("5");
+    expect(navigation.getByRole("button", { name: "全部随记" })).toHaveTextContent("12");
+    expect(navigation.getByRole("button", { name: "笔记" })).toHaveTextContent("7");
     expect(navigation.getByRole("button", { name: "待处理" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "随记" })).toHaveAttribute("aria-current", "page");
     const user = userEvent.setup();
@@ -102,5 +103,30 @@ describe("CollectionSidebar memos", () => {
     await user.click(screen.getByRole("button", { name: "展开随记标签" }));
     await user.click(screen.getByRole("button", { name: "查看全部 10 个标签" }));
     expect(screen.getByRole("dialog", { name: "全部标签" })).toBeInTheDocument();
+  });
+
+  it.each(["inbox", "done"] as const)("groups todo states under a non-interactive label and keeps %s selected", async (memoView) => {
+    const onMemoView = vi.fn();
+    const onNavigate = vi.fn();
+    render(<CollectionSidebar kind="memos" email={baseProps.email} settings={baseProps.settings}
+      memoView={memoView} memoTotals={{ note: 7, inbox: 2, done: 3 }} onMemoView={onMemoView}
+      onCreate={vi.fn()} onTag={vi.fn()} onNavigate={onNavigate} tags={[]} tag={null} />);
+    const navigation = within(screen.getByRole("navigation", { name: "随记视图" }));
+    const todos = within(navigation.getByRole("group", { name: "待办" }));
+    expect(todos.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["待处理", "已完成"]);
+    expect(todos.getByText("5", { exact: true })).toBeInTheDocument();
+    expect(todos.getByRole("button", { name: "待处理" })).toHaveTextContent("2");
+    expect(todos.getByRole("button", { name: "已完成" })).toHaveTextContent("3");
+    expect(todos.getByRole("button", { name: memoView === "inbox" ? "待处理" : "已完成" })).toHaveAttribute("aria-current", "page");
+    expect(navigation.queryByRole("button", { name: "待办" })).not.toBeInTheDocument();
+    expect(todos.queryByRole("button", { name: "笔记" })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    todos.getByRole("button", { name: "待处理" }).focus();
+    await user.keyboard("{Enter}");
+    expect(onMemoView).toHaveBeenLastCalledWith("inbox");
+    todos.getByRole("button", { name: "已完成" }).focus();
+    await user.keyboard("{Enter}");
+    expect(onMemoView).toHaveBeenLastCalledWith("done");
+    expect(onNavigate).toHaveBeenCalledTimes(2);
   });
 });

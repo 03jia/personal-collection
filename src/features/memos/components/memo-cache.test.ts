@@ -11,7 +11,7 @@ import {
 } from "./memo-cache";
 
 function memo(id: string): Memo {
-  return { id, userId: "user-a", body: id, sourceUrl: null, tags: [], status: "inbox", doneAt: null,
+  return { id, userId: "user-a", body: id, sourceUrl: null, tags: [], status: "inbox", doneAt: null, pinnedAt: null,
     createdAt: "2026-11-29T00:00:00.000Z", updatedAt: "2026-11-29T00:00:00.000Z" };
 }
 
@@ -109,7 +109,7 @@ it("isolates users and every effective filter in cache keys", () => {
   const key = memoCacheKey("user-a", query);
   setMemoCache(key, entry("private"));
   expect(getMemoCache(memoCacheKey("user-b", query))).toBeUndefined();
-  for (const patch of [{ status: "done" }, { q: "阅读" }, { tag: "收藏" }, { createdBefore: "2026-11-30T16:00:00.000Z" }]) {
+  for (const patch of [{ status: "note" }, { status: "done" }, { q: "阅读" }, { tag: "收藏" }, { createdBefore: "2026-11-30T16:00:00.000Z" }]) {
     expect(getMemoCache(memoCacheKey("user-a", { ...query, ...patch }))).toBeUndefined();
   }
 });

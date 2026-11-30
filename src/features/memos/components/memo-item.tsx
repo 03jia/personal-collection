@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, PenIcon, TrashIcon } from "@/components/icons";
+import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
 import type { Memo } from "@/server/db/memos";
-import type { MemoStatus } from "@/features/memos/schema";
 import { formatRelativeTime } from "@/lib/format";
 import { siteDomain, safeHttpUrl } from "@/lib/validation";
 
@@ -13,15 +12,21 @@ export function MemoItem({
   onStatus,
   onEdit,
   onDelete,
+  onPin,
   activeTag,
   onTag,
+  statusPending = false,
+  pinPending = false,
 }: {
   memo: Memo;
-  onStatus: (id: string, status: MemoStatus) => void;
+  onStatus: (id: string, status: "inbox" | "done") => void;
   onEdit: (memo: Memo) => void;
   onDelete: (memo: Memo) => void;
+  onPin: (memo: Memo) => void;
   activeTag?: string;
   onTag: (tag: string) => void;
+  statusPending?: boolean;
+  pinPending?: boolean;
 }) {
   const source = safeHttpUrl(memo.sourceUrl);
   const domain = siteDomain(source);
@@ -47,9 +52,17 @@ export function MemoItem({
     <article className="memo-item">
       <div className="memo-item-meta">
         <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
-        {memo.status === "done" && (
-          <span className="inline-flex items-center gap-1"><CheckIcon size={12} />已处理</span>
-        )}
+        <span className="inline-flex items-center gap-1">
+          {memo.status === "done" && <CheckIcon size={12} />}
+          {{ note: "笔记", inbox: "待办", done: "已完成" }[memo.status]}
+          {memo.status === "note" && (
+            <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
+              title={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"} aria-pressed={Boolean(memo.pinnedAt)} aria-busy={pinPending}
+              disabled={statusPending || pinPending} onClick={() => onPin(memo)}>
+              <PinIcon size={14} />
+            </button>
+          )}
+        </span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <p ref={bodyRef} className={`memo-body whitespace-pre-wrap ${expanded ? "" : "is-collapsed"}`}>
@@ -94,14 +107,15 @@ export function MemoItem({
       </div>
 
       <div className="memo-item-actions">
-        <button
+        {memo.status !== "note" && <button
           type="button"
           className="btn btn-sm btn-secondary memo-status-button"
-          onClick={() => onStatus(memo.id, memo.status === "done" ? "inbox" : "done")}
+          disabled={statusPending || pinPending}
+          onClick={() => onStatus(memo.id, memo.status === "inbox" ? "done" : "inbox")}
         >
           <CheckIcon size={13} />
-          {memo.status === "done" ? "移回待处理" : "标记已处理"}
-        </button>
+          {memo.status === "done" ? "转回待处理" : "标记完成"}
+        </button>}
         <button type="button" className="icon-button ml-auto" aria-label="编辑" title="编辑" onClick={() => onEdit(memo)}>
           <PenIcon size={15} />
         </button>

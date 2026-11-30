@@ -4,11 +4,12 @@ export const MEMO_PAGE_SIZE = 20;
 export const MEMO_BODY_MAX = 5000;
 export const MEMO_SOURCE_MAX = 2000;
 
-export const memoStatuses = ["inbox", "done"] as const;
+export const memoStatuses = ["note", "inbox", "done"] as const;
 export type MemoStatus = (typeof memoStatuses)[number];
 export type MemoViewFilter = MemoStatus | "all" | "today";
 export type MemoDateRange = { createdFrom: string; createdBefore: string };
-export type MemoTotals = { inbox: number; done: number; today?: number };
+export type MemoTotals = { note: number; inbox: number; done: number; today?: number };
+export const memoStatusSchema = z.enum(memoStatuses);
 
 const bodySchema = z
   .string()
@@ -22,6 +23,7 @@ export const createMemoSchema = z.object({
   body: bodySchema,
   sourceUrl: sourceUrlSchema,
   tags: tagsSchema,
+  status: z.enum(["note", "inbox"]).default("note"),
 });
 
 export const updateMemoSchema = z.object({
@@ -29,8 +31,6 @@ export const updateMemoSchema = z.object({
   sourceUrl: sourceUrlSchema,
   tags: tagsSchema,
 });
-
-export const memoStatusSchema = z.enum(memoStatuses);
 
 const dateTimeSchema = z.string().datetime({ offset: true });
 function validDateRange(input: Partial<MemoDateRange>) {

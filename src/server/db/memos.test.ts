@@ -7,12 +7,64 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countMemos, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, setMemoStatus, updateMemo } from "./memos";
+import { countMemos, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, setMemoPinned, setMemoStatus, updateMemo } from "./memos";
 
 const userB = "11111111-1111-4111-8111-111111111111";
 const memoA = "22222222-2222-4222-8222-222222222222";
 
 describe("memo queries", () => {
+  it("sorts pinned notes before ordinary records in SQL, before applying pagination", async () => {
+    await listMemos({ userId: userB, status: "note", q: "灵感", tag: "阅读", limit: 20, offset: 20 });
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).toContain('order by "memos"."pinned_at" desc nulls last, "memos"."created_at" desc, "memos"."id" desc limit');
+    expect(query.text).toContain('"memos"."user_id" = $1');
+    expect(params).toEqual([userB, "note", "阅读", "%灵感%", "%灵感%", 20, 20]);
+  });
+
+  it("pins only a current user's note and preserves its first pin time on repeated requests", async () => {
+    expect(await setMemoPinned(userB, memoA, true)).toBeNull();
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).toContain('coalesce("memos"."pinned_at", now())');
+    expect(query.text).toMatch(/where \("memos"\."id" = \$\d+ and "memos"\."user_id" = \$\d+ and "memos"\."status" = \$\d+\)/);
+    expect(params.slice(-3)).toEqual([memoA, userB, "note"]);
+    expect(query.text).not.toContain('"body" =');
+    expect(query.text).not.toContain('"created_at" =');
+    await setMemoPinned(userB, memoA, false);
+    expect(queryMock.mock.calls[1][1]).toEqual(expect.arrayContaining([null, memoA, userB, "note"]));
+  });
+
+  it("serializes pin timestamps and retains them when editing a note", async () => {
+    const pin = "2026-12-01T01:00:00.000Z";
+    queryMock.mockResolvedValueOnce({ rows: [[memoA, userB, "灵感", null, [], "note", null, pin, pin, pin]] });
+    expect(await setMemoPinned(userB, memoA, true)).toMatchObject({ pinnedAt: pin, status: "note" });
+    await updateMemo(userB, memoA, { body: "补充灵感", sourceUrl: null, tags: [] });
+    expect(queryMock.mock.calls[1][0].text).not.toContain('"pinned_at" =');
+    await updateMemo(userB, memoA, { body: "普通编辑", sourceUrl: null, tags: [] });
+    expect(queryMock.mock.calls[2][0].text).not.toContain('"pinned_at" =');
+  });
+
+  it.each(["inbox", "done"] as const)("changes %s only for an existing todo, never for a note", async (status) => {
+    await setMemoStatus(userB, memoA, status);
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).toMatch(/where \("memos"\."id" = \$\d+ and "memos"\."user_id" = \$\d+ and "memos"\."status" in \(\$\d+, \$\d+\)\)/);
+    expect(params.slice(-4)).toEqual([memoA, userB, "inbox", "done"]);
+    expect(query.text).not.toContain('"body" =');
+    expect(query.text).not.toContain('"pinned_at" =');
+  });
+  it("filters plain notes without changing or classifying legacy records", async () => {
+    await listMemos({ userId: userB, status: "note", limit: 20 });
+    expect(queryMock.mock.calls[0][1]).toEqual([userB, "note", 20]);
+  });
+
+  it("edits only content and preserves type, completion and pinning even with stale extra properties", async () => {
+    await updateMemo(userB, memoA, { body: "原始内容", sourceUrl: null, tags: ["设计"], status: "done" } as never);
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).not.toContain('"status" =');
+    expect(query.text).not.toContain('"done_at" =');
+    expect(query.text).not.toContain('"pinned_at" =');
+    expect(params).toEqual(expect.arrayContaining(["原始内容", memoA, userB]));
+  });
+
   beforeEach(() => {
     queryMock.mockReset();
     queryMock.mockResolvedValue({ rows: [] });
@@ -65,8 +117,8 @@ describe("memo queries", () => {
     expect(await deleteMemo(userB, memoA)).toBe(false);
 
     for (const [query, params] of queryMock.mock.calls) {
-      expect(query.text).toMatch(/where \("memos"\."id" = \$\d+ and "memos"\."user_id" = \$\d+\)/);
-      expect(params.slice(-2)).toEqual([memoA, userB]);
+      expect(query.text).toMatch(/where \("memos"\."id" = \$\d+ and "memos"\."user_id" = \$\d+/);
+      expect(params).toEqual(expect.arrayContaining([memoA, userB]));
     }
   });
 
@@ -75,7 +127,7 @@ describe("memo queries", () => {
     await listMemos({ userId: userB, status: "done", limit: 20 });
 
     for (const [query, params] of queryMock.mock.calls) {
-      expect(query.text).toContain('order by "memos"."created_at" desc, "memos"."id" desc');
+      expect(query.text).toContain('order by "memos"."pinned_at" desc nulls last, "memos"."created_at" desc, "memos"."id" desc');
       expect(query.text).not.toContain('"memos"."done_at" desc');
       expect(query.text).toContain('"memos"."user_id" = $1');
       expect(params[0]).toBe(userB);
