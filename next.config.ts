@@ -33,9 +33,23 @@ if (!isDev) {
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["pg", "undici"],
+  // Next 15 流式 metadata 会把 manifest 放入 body，Chrome 无法识别安装。
+  // 当前 metadata 均为静态声明；让 manifest 与 Apple 标签在初始 head 中输出。
+  htmlLimitedBots: /.*/,
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'",
+          },
+        ],
+      },
       {
         // 导出文件按下载处理：沙箱 CSP 覆盖全站策略，且不进入共享缓存。
         source: "/api/export",

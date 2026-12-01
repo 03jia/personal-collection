@@ -1,6 +1,7 @@
 "use client";
 
 import type { ThemePreference } from "@/lib/theme";
+import { PwaInstallSection } from "@/features/pwa/pwa-install-section";
 import { FIELD, LABEL } from "./settings-fields";
 import { UserAvatar } from "./user-avatar";
 
@@ -117,6 +118,7 @@ export function SettingsProfileTab({
           跟随系统会随设备外观自动切换；选择只保存在本机。
         </p>
       </div>
+      <PwaInstallSection />
     </div>
   );
 }

@@ -59,7 +59,8 @@ Supabase Postgres                    api.deepseek.com
 
 ```text
 src/app
-  layout.tsx              # 根布局、Toaster
+  layout.tsx              # 根布局、PWA 元数据/Provider、Toaster
+  manifest.ts             # 公开 PWA 元数据，统一从 /memos 启动
   globals.css             # 只含 Tailwind 与本地样式 @import
   styles/                 # 按段落拆分的全局样式，见下
   page.tsx                # 重定向到 /sites
@@ -142,12 +143,21 @@ src/features/settings
   types.ts                # 客户端可见的设置快照类型
   components/
     settings-dialog.tsx   # 设置弹窗容器、Tab 切换与账户删除确认
-    settings-profile-tab.tsx  # 个人资料与外观
+    settings-profile-tab.tsx  # 个人资料、外观与 PWA 安装入口
     settings-ai-tab.tsx   # DeepSeek 账户与 Prompt
     settings-security-tab.tsx # 修改密码
     settings-data-tab.tsx # 导出数据
     settings-fields.ts    # 表单共享类名
     user-avatar.tsx       # 头像链接与失败回退
+
+src/features/pwa
+  pwa-provider.tsx         # 全局安装事件、独立运行检测与生产 Service Worker 注册
+  pwa-install-section.tsx  # 设置内安装按钮、状态及浏览器指引
+
+public
+  sw.js                   # 仅公开资源预缓存与文档导航失败回退
+  offline.html            # 不含账号信息的独立离线提示页
+  icons/                  # 192/512 PNG、maskable 与 Apple 图标
 
 src/server/ai
   deepseek.ts             # DeepSeek 请求、超时与错误映射
@@ -603,6 +613,17 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 客户端处理 Action 失败统一调用 `src/lib/action-feedback.ts` 的 `notifyFailure()`：`UNAUTHENTICATED` 使用固定 id 的持续提示与登录回跳，其他错误显示原可读文案。登录地址由同文件的 `loginHref()` 统一生成，保留当前路径与查询参数。
 - 数据导出是唯一的 Route Handler（`/api/export`）：下载需要文件响应头，不适合走 Server Action；鉴权用 `getSessionUser()`，未登录跳转 `/login`。
 - 列表、计数、排序、标签与文件夹条件全部在 SQL 中执行，客户端不再持有全量收藏。
+
+### 7.1 PWA 安装与公开离线回退
+
+- 使用 Next.js 15 内置 `MetadataRoute.Manifest`，无需 PWA 依赖。应用 ID `/`、scope `/`、启动页 `/memos`，根布局声明 manifest、图标、Apple Web App 与浅深色 theme-color。图标由现有 `public/icon.svg` 派生；maskable 的原标识缩至 384px 后置于 512px 不透明白底中央，主体位于中心安全区。
+- 实际生产浏览器验收发现 Next.js 15 的流式 metadata 把 manifest 放入 body，Chrome 报 `no-manifest`；使用官方 `htmlLimitedBots: /.*/` 配置关闭 metadata 流式输出，使 manifest 与 Apple 标签位于初始 head。当前页面 metadata 均为静态声明，没有新增取数；今后引入异步 `generateMetadata` 时需同时评估其阻塞首字节的代价。
+- 根布局的客户端 `PwaProvider` 在设置未打开时也接收 `beforeinstallprompt`，只在用户点击后使用一次安装事件；处理取消、失败、`appinstalled`、`display-mode: standalone` 和 iOS `navigator.standalone`，卸载时移除监听。支持情况不影响页面取数、认证或原同步。
+- 只在 production 且支持 Service Worker 时注册 `/sw.js`，scope 为 `/`，`updateViaCache: none`；注册失败不阻断原功能。`/sw.js` 下发 JavaScript 内容类型、`no-cache, no-store, must-revalidate` 和局部 worker CSP，其他安全头保留。
+- `pc.pwa.public.v1` 只预缓存 `/offline.html` 与四个专用 PNG 图标。导航先网络，响应只透传不缓存；连接失败才读取本版本公开离线页。非 GET、跨域、RSC / `_rsc`、Next-Action、API 和导出请求不被离线回退接管。没有缓存受保护 HTML、登录/token 响应或动态数据，也没有运行时缓存任意资源。
+- 修改离线页或图标时同步递增 `sw.js` 缓存版本。升级不调用 `skipWaiting`，等待旧页面退出后激活，只删除 `pc.pwa.public.` 前缀的其他版本；不修改 IndexedDB、localStorage、内存列表或待上传协议，不强制 reload。开发环境不新注册，也不擅自注销已有 worker；开发/生产预览使用独立来源避免互相控制。
+- 公开离线页为自包含 HTML，复用现有主题配色和字体栈，仅读取 `pc.theme`。它不含账号、列表或编辑器；「重新连接」重载原地址，「进入随记」走正常受保护路由。恢复联网后仍由原服务端鉴权决定页面，不以离线缓存代替认证。
+- 不提供离线冷启动录入、关页后台同步、推送或完整离线镜像；已打开随记页的 IndexedDB 队列行为保持不变。没有新增 Action、数据库字段、迁移、权限或环境变量。
 
 ## 8. 数据库连接
 
