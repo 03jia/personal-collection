@@ -192,7 +192,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
 
         <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:overflow-hidden">
           {/* 移动端先显示可填写项，桌面端固定在右栏。 */}
-          <div className="flex flex-col border-b border-border px-6 py-6 sm:px-8 lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-l lg:px-5 lg:py-6">
+          <div className="flex flex-col border-b border-border px-6 pt-6 sm:px-8 lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-l lg:px-5 lg:pt-6">
             <div className="grid gap-4 sm:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-1">
               <div className="flex flex-col gap-2">
                 <span className="form-label mb-0">文件夹</span>

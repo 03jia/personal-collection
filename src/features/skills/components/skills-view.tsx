@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { InboxIcon, SparklesIcon } from "@/components/icons";
+import { InboxIcon, ToolCaseIcon } from "@/components/icons";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
@@ -229,7 +229,7 @@ export function SkillsView(props: Props) {
           onClick={openDiscover}
           className="btn btn-primary btn-sm sm:h-10 sm:px-4 sm:text-[13.5px]"
         >
-          <SparklesIcon size={14} />
+          <ToolCaseIcon size={14} />
           搜索 Skills
         </button>
       }
@@ -294,7 +294,7 @@ export function SkillsView(props: Props) {
             data-active={tab === "discover"}
             className="skill-tab"
           >
-            <SparklesIcon size={14} />
+            <ToolCaseIcon size={14} />
             搜索 Skills
           </button>
           <button

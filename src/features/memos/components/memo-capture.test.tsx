@@ -194,6 +194,7 @@ describe.each([
     expect(bodyInput).toHaveValue("周一交水费");
     expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
     expect(bodyInput).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
   });
 
   it("shows the draft length and keeps save instructions alongside a recognized source", async () => {
@@ -206,5 +207,30 @@ describe.each([
     expect(screen.getByLabelText(countName)).toHaveTextContent(`${body.length} / 5000`);
     expect(screen.getByText("来源：example.com")).toBeInTheDocument();
     expect(input).toHaveAccessibleDescription(/Enter 保存/);
+  });
+
+  it("collapses the tag panel after a successful save", async () => {
+    const user = userEvent.setup();
+    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "待办{Enter}");
+    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
+
+    const bodyInput = screen.getByRole("textbox", { name: inputName });
+    await user.type(bodyInput, "保存后收起标签面板{Enter}");
+
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+  });
+
+  it("collapses the tag panel when the capture is switched away", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Capture userId={memo.userId} onSaved={vi.fn()} active />);
+
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
+
+    rerender(<Capture userId={memo.userId} onSaved={vi.fn()} active={false} />);
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
   });
 });

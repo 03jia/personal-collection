@@ -1,14 +1,14 @@
 # AGENTS.md
 
-本文件是本仓库的开发约定。修改代码、文档或部署配置前先阅读；更深层目录中的 `AGENTS.md` 若有补充，以其为准。
+本文件是本仓库的开发约定。默认遵循用户全局 AGENTS.md 中的沟通风格、简单优先、外科手术式修改、验证闭环与安全/Git 红线等通用约定，本文件不重复，只写本项目专属规则；两者冲突时以本文件为准。修改代码、文档或部署配置前先阅读；更深层目录中的 `AGENTS.md` 若有补充，以其为准。
 
 ## 1. 项目与文档
 
-这是一个部署在 Vercel 的私人收藏夹网站：Next.js App Router、Supabase Postgres、自建邮箱密码认证。收藏分为“网站”和“Skills”两个分类，每个用户只能访问自己的数据。
+这是一个部署在 Vercel 的私人收藏夹网站：Next.js App Router、Supabase Postgres、自建邮箱密码认证。收藏分为“网站”和“Skills”两个分类，随记（memos）是独立的第三类记录，每个用户只能访问自己的数据。
 
 | 文档 | 内容 |
 | --- | --- |
-| `README.md` | 项目入口、本地运行、环境变量、部署与已知限制 |
+| `README.md` | 项目入口、本地运行、技术栈版本、环境变量、部署与已知限制 |
 | `docs/PRD.md` | 产品范围、功能规则、验收标准与路线图 |
 | `docs/architecture.md` | 架构、技术选型、认证、抓取、数据库连接与决策 |
 | `docs/database.md` | 表结构、约束、索引、迁移与维护 |
@@ -21,106 +21,45 @@
 
 ## 2. 技术栈与运行约束
 
-- Next.js `15.5.29` App Router、React `19.1.0`、TypeScript strict。
+- 具体版本号见 `README.md`「技术栈」一节，不在此重复维护。
 - Tailwind CSS v4；样式 token 以 `src/app/styles/tokens.css` 和 `docs/design.md` 为准。
-- Drizzle ORM `0.45.4` + `pg`；数据库为 Supabase Postgres。
-- 输入校验使用 zod；抓取使用原生 `fetch` + cheerio。
 - 页面、Server Actions 与数据库访问均运行在 Node runtime，不使用 Edge runtime。
 - 不使用 Supabase Auth、Supabase JS 客户端或 RLS 作为隔离手段；隔离由应用层 `userId` 条件保证。
 - 不引入新的 UI 组件库、状态管理库或 ORM，除非用户明确要求且说明理由。
 
-## 3. 基本原则
+## 3. 开发流程
 
-1. **简单优先**：解决问题所需的最少代码，不做投机性抽象、配置项或错误处理。
-2. **外科手术式修改**：只改与任务直接相关的代码，不顺手重构、格式化或删除无关代码。
-3. **先读后写**：修改前阅读相关页面、Action、数据访问与文档，匹配现有风格。
-4. **不编造**：不确定的 API、字段、命令或线上状态要明确说明，不猜测。
-5. **验证闭环**：先明确“怎样算完成”，再实现，再运行与改动范围匹配的检查。
-
-### 3.1 先计划、后实现、逐项勾选
-
-任何新增功能、行为修改、重构或跨文件修复开始前，必须先写计划清单，再按清单一步步实现：
-
-1. 在 `docs/plans/` 新建 `plan-YYYY-MM-DD-HHmm.md`（模板见 `docs/plans/README.md`）；同一任务的后续修改沿用原文件，不重复新建。
-2. 计划至少包含：目标、范围与非目标、验收标准、任务清单（Markdown 复选框）、验证方式、风险或待确认项。
-3. 清单按可独立验证的步骤拆分，每项以动词开头，避免“优化一下”这类无法验收的描述。
-4. 实现过程中每完成一项，立即把 `- [ ]` 改为 `- [x]`；未运行验证的项不得勾选。
-5. 任务结束时清单必须全部勾选；确需保留的未完成项要写明原因和下一步，不能删除或谎报。
-6. 计划发生变化时直接更新原计划文件，并在任务清单中体现增减。
-7. 计划文件随对应实现一起提交；纯文档任务同样遵守本流程。
+- 简单优先、外科手术式修改、不编造、验证闭环等通用原则见全局 AGENTS.md，本文件不重复；项目专属补充一条：**先读后写**——修改前阅读相关页面、Action、数据访问与文档，匹配现有风格。
+- 任何新增功能、行为修改、重构或跨文件修复开始前，先在 `docs/plans/` 按模板写计划清单（模板、命名规则与流程细节见 `docs/plans/README.md`），再逐项实现并勾选；同一任务的后续修改沿用原计划文件，不重复新建。
 
 ## 4. 代码地图与依赖方向
 
 ```text
-src/app/                    路由、根布局；/login、/forgot、/reset、/verify、/save、/sites、/skills
-src/app/styles/             按段落拆分的全局样式：tokens（token 与主题）、base（基础元素、动画）、layout（外壳、顶栏、侧栏）、controls（按钮、表单控件、提示）、collection（文件夹带、卡片、列表）、overlays（弹窗、抽屉）、skills、auth
-src/app/api/export/         数据导出下载路由（JSON / 浏览器书签 HTML）
-src/features/auth/          注册、登录、退出、页面鉴权
-src/features/collection/    两个分类共用的列表查询 Actions（分页、计数、全选 ID）、文件夹树纯函数与共享组件；components/ 含侧栏、外壳、文件夹、标签、搜索组件与列表 hooks
-src/features/sites/         网站收藏/文件夹 Server Actions、抓取、书签导入与网站专属组件
-src/features/skills/        Skills 搜索、详情抓取、保存/刷新 Actions 与组件
-src/features/settings/      个人资料、AI 设置与生成备注的 Server Actions 与组件
-src/features/export/        导出数据的序列化
-src/server/ai/              DeepSeek 调用、Prompt 构建、API Key 加解密
-src/server/auth/            scrypt 密码哈希、Session、一次性 token、限流
-src/server/mail/            发信入口：生产用 Resend HTTP API，开发环境打印日志
-src/server/db/              Drizzle schema、连接池与数据访问：bookmarks.ts（收藏）、bookmark-import.ts（批量导入）、folders.ts（文件夹）、tags.ts（标签）、stats.ts（统计）
+src/app/                    路由、根布局；/login、/forgot、/reset、/verify、/save、/sites、/skills、/memos
+src/features/               按功能垂直切分：auth、collection（两分类共用）、sites、skills、memos、settings、export
+src/server/                 ai、auth、mail、db（Drizzle schema 与数据访问，不对外暴露）
 src/lib/                    分类定义、URL 归一化、私有地址判断、格式化与通用工具
-src/components/             跨功能共享的基础组件（Modal、Confirm、Topbar、密码框、骨架屏）与图标
-scripts/                    迁移与用户维护脚本
-drizzle/                    SQL 迁移与 Drizzle 元数据
+src/components/             跨功能共享的基础组件与图标
+scripts/ drizzle/           迁移与用户维护脚本、SQL 迁移与元数据
 ```
 
-依赖方向：
+详细的模块职责与文件清单见 `docs/architecture.md` §3。依赖方向：
 
-- `app` → `features` → `server` / `lib`。
-- `server` 不依赖 `app` 或客户端组件。
-- 客户端组件不直接导入数据库代码或密钥。
-- 数据访问集中在 `src/server/db`，页面与 Action 不拼装 SQL。
-- 认证逻辑集中在 `src/server/auth`，不在页面内重复实现。
+- `app` → `features` → `server` / `lib`；`server` 不依赖 `app` 或客户端组件；客户端组件不直接导入数据库代码或密钥。
+- 数据访问集中在 `src/server/db`，页面与 Action 不拼装 SQL；认证逻辑集中在 `src/server/auth`，不在页面内重复实现。
 
-## 5. 安全规则
+## 5. 安全红线
 
-- 所有收藏、文件夹、标签查询与写入必须带当前用户的 `userId`；更新和删除同时使用 `(id, userId)`。
-- 收藏与文件夹查询必须同时带 `kind`；文件夹父级、标签、统计与去重都按 `(userId, kind)` 隔离。
-- 新增受保护的 Server Action 必须先调用 `requireUser()`，并通过 `guard()`（`src/features/collection/action-guard.ts`）统一转换异常。
-- 页面取数前调用 `requirePageUser()`；未登录跳转 `/login`。
-- 不信任客户端输入：所有 Action 入参用 zod 校验，URL 必须经过 `normalizeUrl`。
-- 抓取 URL 必须经过现有 SSRF 校验：仅 `http/https`、限制超时与响应体、重定向逐跳校验、拒绝私有地址。
-- 不把数据库错误、连接串、堆栈或密钥返回给客户端。
-- 一次性 token 只存 SHA-256，明文不得写库或写日志；邮件正文只含链接，不含密码或其它凭证。
-- 找回密码的响应不得区分邮箱是否存在；验证与重置都必须在服务端重新校验 token 类型与过期时间。
-- 不读取、输出、提交 `.env.local`、数据库连接串、Supabase 密钥或其他凭证。
-- 涉及生产数据库、删除数据、修改 Vercel/Supabase 配置的操作，先征得用户明确同意。
-- 所有外部抓取入口（`previewSiteAction`、Skills 搜索与详情、书签导入元数据）都必须先鉴权并消耗每用户抓取配额（600 次 / 小时）；新增抓取入口时须复用同一配额。
-- 网页抓取必须按响应头 `charset` → `<meta charset>` → UTF-8 解码，并把上游状态与网络错误映射成可读文案；不伪造浏览器指纹、不使用代理或反爬绕过。
-- 用户手动粘贴正文生成备注时不发起抓取、不扣 `fetch-user` 配额，只把粘贴内容发给模型。
-- Skills 抓取只允许固定的 skills.sh 与 raw.githubusercontent.com 地址，不接受客户端传入任意 URL；`source` 与 `skillId` 必须先通过格式校验。
-- Skills 外部请求必须保留超时、缓存上限与失败降级：详情失败返回 `partial`，刷新失败保留旧快照。
-- 用户 DeepSeek API Key 必须用 `AI_KEY_SECRET` 做 AES-256-GCM 加密后存入 `ai_accounts`；客户端只能拿到末 4 位，明文 Key 不返回、不记录日志、不写入 `bookmarks` 或其它字段。
-- AI 生成只允许调用固定的 `https://api.deepseek.com`，不接受客户端传入提供方或地址；模型只能从该账户 `/models` 返回的列表中选择，默认 `deepseek-chat`。
-- 新增账户前必须先用 `/models` 校验 Key，校验失败不得写入；账户的删除、切换与模型更新都必须带 `(id, userId)`。
-- 所有 AI 生成入口都必须先 `requireUser()`、扣减 `ai-user` 配额（30 次 / 小时），涉及抓取时再扣 `fetch-user` 配额；内容不足或抓取失败时直接报错，不调用模型、不把「信息不足」写入备注。
+项目专属的安全要求（全局 AGENTS.md 已覆盖“不读取/输出/提交凭证”“涉及生产数据库/线上部署先征得同意”等通用红线，不再重复）：
 
-## 6. 数据与认证约束
+- 所有收藏、文件夹、标签、随记查询与写入必须带当前用户的 `userId`；更新和删除同时使用 `(id, userId)`；收藏/文件夹查询必须同时带 `kind`。
+- 新增受保护的 Server Action 必须先调用 `requireUser()`，并通过 `guard()`（`src/features/collection/action-guard.ts`）统一转换异常；页面取数前调用 `requirePageUser()`。
+- 所有 Action 入参用 zod 校验，URL 必须经过 `normalizeUrl`；抓取 URL 必须经过现有 SSRF 校验（仅 `http/https`、限制超时与响应体、重定向逐跳校验、拒绝私有地址，细节见 `docs/architecture.md` §4.8、§5.4）。
+- 所有外部抓取入口共用每用户抓取配额，AI 生成共用每用户生成配额；新增入口必须复用同一套配额与鉴权（配额数值见 `docs/architecture.md` §4.8）。
+- 用户 DeepSeek API Key 必须加密存库，明文不返回、不记录日志、不写入 `bookmarks` 或其它字段；AI 生成只允许调用固定上游地址（细节见 `docs/architecture.md` §4.8、§5.8）。
+- 认证、Session、一次性 token、密码哈希的具体实现与约束见 `docs/architecture.md` §4 与 `docs/database.md`，不在本文件重复。
 
-- 表：`users`、`sessions`、`auth_tokens`、`user_settings`、`ai_accounts`、`folders`、`bookmarks`、`rate_limits`。
-- `bookmarks` 与 `folders` 使用 `kind` 区分分类，目前为 `site` / `skill`；新增分类时先扩展 `src/lib/kinds.ts`。
-- 密码使用 scrypt 加盐哈希，格式 `scrypt$16384$salt$hash`；校验使用 `timingSafeEqual`。
-- Session token 为 32 字节随机值，数据库只保存 SHA-256；Cookie 名 `collection_session`，30 天，`httpOnly`、`SameSite=Lax`、生产环境 `secure`。
-- 邀请码来自 `SIGNUP_INVITE_CODE`，所有受邀用户共用一个码；未配置时关闭注册，登录仍可用。
-- 注册写入的账号 `email_verified_at` 为空，验证邮箱后才能登录；登录、重置成功或迁移都会写该字段。存量账号由 `0007` 迁移统一标记为已验证。
-- 邮箱验证与重置密码使用 `auth_tokens`：数据库只存 token 的 SHA-256，明文只出现在邮件链接里；验证 24 小时、重置 1 小时，同类型只保留最新一条，消费使用 `DELETE … RETURNING` 保证一次性。
-- 验证链接必须先落到 `/verify` 页面、点按钮才消费 token，不能在 GET 请求里直接验证，否则邮件安全扫描会把链接提前用掉。
-- 发信只经由 `src/server/mail/mailer.ts` 的 `sendMail`，生产实现是 Resend HTTP API；`mailEnabled()` 在缺少 `RESEND_API_KEY` / `MAIL_FROM` 的生产环境返回 `false` 时，注册与找回密码直接返回“邮件服务未配置”，不得绕过该检查发信。上游状态与响应体只写服务端日志，不返回客户端。
-- 修改密码需要当前密码（设置 → 安全）；重置密码成功后必须删除该账号所有 Session。改密码不重新发邮件验证。
-- 同一用户、同一分类下 URL 唯一；Skills 另以 `(userId, kind, externalId)` 去重。URL 创建后不可修改。
-- 非根级文件夹由唯一索引保证同分类、同级不同名；根级文件夹在迁移 `0008` 执行后由部分唯一索引保证同分类不重名。`createFolder` / `renameFolder` 的应用层检查用于提前提示，不能替代数据库索引。
-- 删除文件夹会删除整棵子树，树内收藏 `folder_id` 置空，不删除收藏。
-- 修改 schema 后运行 `npm run db:generate` 生成迁移；迁移需人工审阅，不自动对生产库执行。
-- `user_settings` 以 `user_id` 为主键，所有读写只针对当前用户；`ai_accounts` 每个账户一行，按 `user_id` 隔离。公开快照不包含 `key_encrypted`。`AI_KEY_SECRET` 缺失或更换后旧密文不可解密，需要用户重新添加账户。
-
-## 7. UI 与交互
+## 6. UI 与交互
 
 - UI 改动先读 `docs/design.md`，沿用现有 token、圆角、字体与组件风格。
 - 参考 `design-taste-frontend` 的视觉与交互原则，但只采纳适合工具型应用的部分：信息密度优先，不做营销页式大区块、装饰性动画、WebGL 或静态导出。
@@ -137,7 +76,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 - 不为了视觉效果牺牲列表可读性、筛选效率或触屏操作面积。
 - Skills 的搜索、列表与详情抽屉沿用同一套 token 与侧栏，不单独引入第二套视觉体系。
 
-### 7.1 新增收藏分类
+### 6.1 新增收藏分类
 
 新增分类（例如后续的第三种分类）时必须同步：
 
@@ -149,7 +88,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 
 不要为每个分类复制表结构或数据访问层；分类差异放在 `kind`、`external_id` 与 `meta` 中。
 
-## 8. 验证
+## 7. 验证
 
 自动化测试使用 Vitest + jsdom + Testing Library，测试文件与被测组件同目录，命名为 `*.test.tsx`。覆盖交互边界（如重复提交、弹窗挂载位置）；认证、数据隔离与抓取仍需手工验证。不要声称跑过不存在的测试。
 
@@ -169,7 +108,7 @@ drizzle/                    SQL 迁移与 Drizzle 元数据
 
 GitHub Actions（`.github/workflows/ci.yml`）会在每个 PR 和推送到 `master` 时运行 `npm ci`、`npm run check`、`npm test`、`npm run build`。CI 是兜底，不代替本地检查：提交前仍按上表在本地运行，汇报里只写本地实际跑过的结果；CI 结果要等用户推送后在 GitHub 上查看。
 
-## 9. 文档同步
+## 8. 文档同步
 
 | 改动 | 必须更新 |
 | --- | --- |
@@ -182,7 +121,9 @@ GitHub Actions（`.github/workflows/ci.yml`）会在每个 PR 和推送到 `mast
 
 只改实现细节且不影响上述内容时，可不改文档；不确定时宁可补一句准确说明。
 
-## 10. Git
+## 9. Git
+
+破坏性/历史改写操作（`git reset --hard`、`git clean -fd`、强制推送、自动 push/merge/删除分支等）的授权要求见全局 AGENTS.md，本文件不重复。项目专属补充：
 
 - 开始任务前运行 `git status` 和 `git branch --show-current`。
 - 工作区有不属于本任务的未提交改动时，不要暂存、覆盖或还原它们；在计划的“风险与待确认”里记下，并在汇报中提醒用户。
@@ -192,22 +133,18 @@ GitHub Actions（`.github/workflows/ci.yml`）会在每个 PR 和推送到 `mast
 - 提交前检查 `git diff`，按文件暂存，不使用 `git add .` 混入无关改动。
 - 提交信息使用 Conventional Commits，例如 `docs: add project documentation`、`fix: enforce bookmark ownership`。
 - 不提交 `.env.local`、密钥、凭证或构建产物。
-- 未经用户明确同意，不执行 `git reset --hard`、`git clean -fd`、`git checkout -- .`、`git restore .`、`git commit --amend`、强制推送、自动 push、merge 或删除分支。
 
-## 11. 完成标准
+## 10. 完成标准
 
-任务完成需同时满足：
+任务完成需同时满足（通用汇报格式见全局 AGENTS.md，本文件不重复）：
 
 - 行为符合需求，未扩大范围。
 - 对应 `docs/plans/plan-*.md` 的清单已逐项勾选；未完成项已写明原因。
-- 相关文档已同步。
-- 已运行与改动匹配的检查，并记录结果。
-- `git diff` 只包含本任务改动。
-- 没有新增密钥、调试输出或无关依赖。
+- 相关文档已同步（见 §8）。
+- 已运行与改动匹配的检查，并记录结果（见 §7）。
+- `git diff` 只包含本任务改动，没有新增密钥、调试输出或无关依赖。
 
-最终汇报简短说明：做了什么、改了哪些文件、如何验证、还有什么遗留或需要用户决定。未执行的操作不得说成已完成。
-
-## 12. 多执行者协作
+## 11. 多执行者协作
 
 本仓库会把任务分配给多个 AI 执行者并行或接力完成，额外遵守：
 

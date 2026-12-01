@@ -89,7 +89,7 @@ export function MemoItem({
               <ArrowUpRightIcon size={12} className="shrink-0" />
             </a>
         )}
-        {memo.tags.length > 0 && <div className="flex flex-wrap gap-1.5">
+        {memo.tags.length > 0 && <div className="mt-auto flex flex-wrap gap-1.5">
           {memo.tags.map((tag) => (
             <button
               key={tag}
@@ -114,7 +114,7 @@ export function MemoItem({
           onClick={() => onStatus(memo.id, memo.status === "inbox" ? "done" : "inbox")}
         >
           <CheckIcon size={13} />
-          {memo.status === "done" ? "转回待处理" : "标记完成"}
+          {memo.status === "done" ? "转回待处理" : "标记已完成"}
         </button>}
         <button type="button" className="icon-button ml-auto" aria-label="编辑" title="编辑" onClick={() => onEdit(memo)}>
           <PenIcon size={15} />

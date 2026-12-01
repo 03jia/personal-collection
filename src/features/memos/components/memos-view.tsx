@@ -295,6 +295,7 @@ export function MemosView({
     if (!matchesView) toast(memo.status === "note" ? "笔记已保存" : "已加入待办", {
       action: { label: "查看", onClick: () => update({ view: memo.status, q: "", tag: undefined, date: undefined }, "push") },
     });
+
     void load(viewRef.current, 0, true);
     void refreshSummary();
   }
@@ -476,7 +477,7 @@ export function MemosView({
           {(view === "all" || view === "today") && (
             <div role="group" aria-label="记录入口" className="segmented memo-capture-entries mt-5">
               <button type="button" className="px-4 text-[13px]" aria-pressed={activeCapture === "note"} data-active={activeCapture === "note"} onClick={() => setCaptureEntry("note")}>写笔记</button>
-              <button type="button" className="px-4 text-[13px]" aria-pressed={activeCapture === "inbox"} data-active={activeCapture === "inbox"} onClick={() => setCaptureEntry("inbox")}>添加待办</button>
+              <button type="button" className="px-4 text-[13px]" aria-pressed={activeCapture === "inbox"} data-active={activeCapture === "inbox"} onClick={() => { setCaptureEntry("inbox");}}>添加待办</button>
             </div>
           )}
           <div hidden={activeCapture !== "note"}>

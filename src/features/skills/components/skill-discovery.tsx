@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { SearchIcon, SparklesIcon } from "@/components/icons";
+import {
+  CornerDownLeftIcon,
+  SearchIcon,
+  ToolCaseIcon,
+} from "@/components/icons";
 import { formatCount } from "@/lib/format";
 import { notifyFailure } from "@/lib/action-feedback";
 import {
@@ -21,7 +25,10 @@ function readHistory(): string[] {
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+      .filter(
+        (value): value is string =>
+          typeof value === "string" && value.trim().length > 0,
+      )
       .slice(0, HISTORY_LIMIT);
   } catch {
     return [];
@@ -73,10 +80,10 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
       setError(response.message);
     }
 
-    const next = [keyword, ...readHistory().filter((item) => item !== keyword)].slice(
-      0,
-      HISTORY_LIMIT,
-    );
+    const next = [
+      keyword,
+      ...readHistory().filter((item) => item !== keyword),
+    ].slice(0, HISTORY_LIMIT);
     setHistory(next);
     writeHistory(next);
   }
@@ -124,7 +131,7 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
     <section className="discovery-panel enter">
       <div className="discovery-intro">
         <span className="empty-plate size-12 rounded-[15px]">
-          <SparklesIcon size={21} />
+          <ToolCaseIcon size={21} />
         </span>
         <div className="min-w-0">
           <p className="section-label">skills.sh registry</p>
@@ -155,20 +162,26 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
             aria-label="搜索 skills.sh"
             className="discovery-input"
           />
+          <span
+            aria-label="搜索"
+            className="absolute flex gap-2 items-center right-4 top-1/2 -translate-y-1/2 text-muted transition-colors"
+          >
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted/55">
+              Press Enter
+            </span>
+            <CornerDownLeftIcon size={18} />
+          </span>
         </div>
       </form>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12.5px] leading-relaxed text-muted/80">
           {loading
-            ? "正在请求 skills.sh…"
+            ? "Searching, please wait..."
             : query.trim().length === 1
               ? "至少输入 2 个字符。"
-              : "回车或点击放大镜后才会请求 skills.sh，输入过程中不会重复请求。"}
+              : ""}
         </p>
-        <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted/55">
-          Press Enter
-        </span>
       </div>
 
       {history.length > 0 && (
@@ -213,7 +226,9 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
         <div className="mt-8 flex items-end justify-between gap-4 border-b border-border pb-3">
           <div>
             <p className="section-label">Results</p>
-            <p className="mt-1 truncate text-[15px] text-muted">「{searchedKeyword}」的结果</p>
+            <p className="mt-1 truncate text-[15px] text-muted">
+              「{searchedKeyword}」的结果
+            </p>
           </div>
           <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted/60">
             {results.length} 条
@@ -224,7 +239,9 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
       {!loading && searchedKeyword && !error && results.length === 0 && (
         <div className="discovery-empty">
           <p className="text-[16px] font-medium">没有找到相关技能</p>
-          <p className="mt-1.5 text-[13.5px] text-muted">换一个更短或更常见的英文关键词试试。</p>
+          <p className="mt-1.5 text-[13.5px] text-muted">
+            换一个更短或更常见的英文关键词试试。
+          </p>
         </div>
       )}
 
@@ -235,7 +252,9 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
             const saved = savedIds.has(key);
             return (
               <li key={result.id} className="discovery-row group">
-                <span className="discovery-index">{String(index + 1).padStart(2, "0")}</span>
+                <span className="discovery-index">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2">
                     <p className="truncate text-[15px] font-medium tracking-[-0.01em]">
@@ -247,7 +266,9 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 truncate font-mono text-[11px] text-muted">{result.source}</p>
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                    {result.source}
+                  </p>
                 </div>
                 <span className="hidden w-16 shrink-0 text-right font-mono text-[11.5px] tabular-nums text-muted sm:block">
                   {formatCount(result.installs)}

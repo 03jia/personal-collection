@@ -44,6 +44,7 @@ export function MemoCapture({
 }) {
   const { body, tags, setBody, setTags, clearDraft, storageStatus, ready } = useMemoDraft(userId, draftEntry);
   const [saving, setSaving] = useState(false);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
   const titleId = useId();
@@ -61,6 +62,10 @@ export function MemoCapture({
     field.style.height = `${field.scrollHeight}px`;
   }, [active, body]);
 
+  useEffect(() => {
+    setTagPickerOpen(false);
+  }, [active]);
+
   async function submit() {
     if (submittingRef.current || !body.trim()) return;
     submittingRef.current = true;
@@ -73,6 +78,7 @@ export function MemoCapture({
       }
       onSaved(result.memo);
       clearDraft();
+      setTagPickerOpen(false);
     } catch {
       notifyFailure({ message: "随记暂时无法保存，请重试" });
     } finally {
@@ -114,13 +120,12 @@ export function MemoCapture({
         onChange={setTags}
         onTagCreated={onTagCreated}
         disabled={saving || !ready}
+        draftHintId={draftHintId}
+        storageStatus={storageStatus}
+        open={tagPickerOpen}
+        onOpenChange={setTagPickerOpen}
       />
-      <p id={draftHintId} role="status" className="memo-capture-hint mt-2">
-        {storageStatus === "restored" ? "已恢复此设备上的草稿；退出登录会清除"
-          : storageStatus === "saved" ? "草稿已保存在此设备；退出登录会清除"
-          : storageStatus === "unavailable" ? "本机草稿暂不可用，请先保存随记，避免刷新后丢失"
-          : "草稿仅保存在此设备，退出登录会清除"}
-      </p>
+
       <div className="memo-capture-footer">
         <p id={hintId} className="memo-capture-hint">
           <kbd>Enter</kbd> 保存 <span aria-hidden>·</span> <kbd>Shift+Enter</kbd> 换行

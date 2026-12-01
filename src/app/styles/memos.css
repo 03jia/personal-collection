@@ -101,8 +101,7 @@
     font-size: 12px;
   }
 
-  .memo-tag-index,
-  .memo-tag-options {
+  .memo-tag-index {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -155,11 +154,17 @@
     color: var(--muted);
   }
 
-  .is-selected > .memo-tag-count {
+  .is-selected>.memo-tag-count {
     color: inherit;
   }
 
   .memo-tag-picker {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  .memo-tag-picker-line {
     display: flex;
     min-width: 0;
     flex-wrap: wrap;
@@ -196,7 +201,7 @@
     color: var(--ink);
   }
 
-  .memo-selected-tag > span {
+  .memo-selected-tag>span {
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -215,10 +220,28 @@
   }
 
   .memo-tag-panel {
-    flex-basis: 100%;
+    display: grid;
+    grid-template-rows: 0fr;
     min-width: 0;
+    opacity: 0;
+    transition:
+      grid-template-rows 240ms var(--ease-out-soft),
+      opacity 180ms ease;
+  }
+
+  .memo-tag-panel.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .memo-tag-panel-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .memo-tag-panel-content {
     border-top: 1px solid var(--border);
-    margin-top: 4px;
+    margin-top: 12px;
     padding-top: 16px;
   }
 
@@ -268,9 +291,12 @@
 
   .memo-tag-options {
     margin-top: 12px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
   }
 
-  .memo-tag-option > svg {
+  .memo-tag-option>svg {
     flex-shrink: 0;
   }
 
@@ -372,7 +398,7 @@
     font-size: 11px;
   }
 
-  .memo-day-detail > :first-child {
+  .memo-day-detail> :first-child {
     font-size: 13px;
     color: var(--ink);
   }
@@ -408,7 +434,8 @@
     color: var(--ink);
   }
 
-  @media (max-width: 640px), (pointer: coarse) {
+  @media (max-width: 640px),
+  (pointer: coarse) {
     .memo-pin-button {
       min-width: 44px;
       min-height: 44px;
@@ -518,7 +545,7 @@
     color: var(--ink);
   }
 
-  .memo-calendar-day[aria-current="date"] > :first-child {
+  .memo-calendar-day[aria-current="date"]> :first-child {
     font-weight: 700;
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -651,8 +678,10 @@
     }
   }
 
-  @media (pointer: coarse), (max-width: 639px) {
-    .memo-capture-entries > button,
+  @media (pointer: coarse),
+  (max-width: 639px) {
+
+    .memo-capture-entries>button,
     .memo-index-tag,
     .memo-tag-option,
     .memo-tag-create,

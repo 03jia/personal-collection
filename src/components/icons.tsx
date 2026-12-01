@@ -1,18 +1,24 @@
+// 从 Lucide 图标库按需导入图标
 import {
   ArrowUpRight,
   Bookmark,
   CalendarDays,
   Check,
   ChevronRight,
+  CircleCheckBig,
   Copy,
+  CornerDownLeft,
   Eye,
   EyeOff,
   Folder,
   Globe,
+  Hash,
   Inbox,
   LayoutGrid,
   List,
+  ListTodo,
   LogOut,
+  NotebookPen,
   Menu,
   Moon,
   PanelLeftClose,
@@ -26,6 +32,9 @@ import {
   Sparkles,
   Sun,
   Tag,
+  Tags,
+  ToolCase,
+  TagPlus,
   TriangleAlert,
   Trash2,
   Upload,
@@ -37,10 +46,13 @@ type IconProps = { size?: number; className?: string };
 
 function createIcon(Icon: LucideIcon, defaultSize: number) {
   return function IconComponent({ size = defaultSize, className }: IconProps) {
-    return <Icon size={size} strokeWidth={1.6} className={className} aria-hidden />;
+    return (
+      <Icon size={size} strokeWidth={1.6} className={className} aria-hidden />
+    );
   };
 }
 
+// 注册图标组件
 export const PlusIcon = createIcon(Plus, 14);
 export const BookmarkIcon = createIcon(Bookmark, 14);
 export const SearchIcon = createIcon(Search, 14);
@@ -72,3 +84,11 @@ export const CalendarIcon = createIcon(CalendarDays, 14);
 export const TagIcon = createIcon(Tag, 14);
 export const MoonIcon = createIcon(Moon, 14);
 export const SunIcon = createIcon(Sun, 14);
+export const NotebookPenIcon = createIcon(NotebookPen, 14);
+export const ListTodoIcon = createIcon(ListTodo, 14);
+export const CircleCheckBigIcon = createIcon(CircleCheckBig, 14);
+export const TagPlusIcon = createIcon(TagPlus, 14);
+export const CornerDownLeftIcon = createIcon(CornerDownLeft, 14);
+export const TagsIcon = createIcon(Tags, 14);
+export const HashIcon = createIcon(Hash, 14);
+export const ToolCaseIcon = createIcon(ToolCase, 14);

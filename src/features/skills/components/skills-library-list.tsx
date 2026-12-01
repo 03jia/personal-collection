@@ -4,7 +4,7 @@ import {
   ArrowUpRightIcon,
   CopyIcon,
   RefreshIcon,
-  SparklesIcon,
+  ToolCaseIcon,
   TrashIcon,
 } from "@/components/icons";
 import { formatCount, formatRelativeTime } from "@/lib/format";
@@ -78,7 +78,7 @@ export function SkillsLibraryList({
       ) : items.length === 0 ? (
         <EmptyState
           className="mt-8"
-          icon={<SparklesIcon size={22} />}
+          icon={<ToolCaseIcon size={22} />}
           title={total === 0 ? "我的 Skills 还是空的" : "没有匹配的 Skills"}
           description={
             total === 0
@@ -93,7 +93,7 @@ export function SkillsLibraryList({
                     onClick={openDiscover}
                     className="btn btn-primary w-full sm:w-auto"
                   >
-                    <SparklesIcon size={14} />
+                    <ToolCaseIcon size={14} />
                     去搜索 Skills
                   </button>
                 )

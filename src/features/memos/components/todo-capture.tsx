@@ -9,5 +9,5 @@ function createTodo({ body, tags }: MemoCaptureInput) {
 
 export function TodoCapture(props: MemoCaptureProps) {
   return <MemoCapture {...props} title="添加待办" inputLabel="待办事项" countLabel="待办字数"
-    placeholder="接下来需要做什么？" submitLabel="添加待办" onSubmit={createTodo} draftEntry="todo" />;
+    placeholder="有什么担心遗忘的事情吗？记下来提醒一下自己" submitLabel="添加待办" onSubmit={createTodo} draftEntry="todo" />;
 }
