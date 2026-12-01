@@ -186,7 +186,10 @@ describe.each([
     expect(bodyInput).toHaveValue("周一交水费");
     expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
     expect(bodyInput).toHaveFocus();
-    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
   });
 
   it("shows the draft length and keeps save instructions alongside a recognized source", async () => {

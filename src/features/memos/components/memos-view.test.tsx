@@ -429,7 +429,7 @@ describe("MemosView filters", () => {
     vi.mocked(listMemosAction).mockResolvedValueOnce({
       ok: true, items: [{ ...memo, status: "done" }], total: 1,
     });
-    await user.click(screen.getByRole("button", { name: "标记完成" }));
+    await user.click(screen.getByRole("button", { name: "标记已完成" }));
     expect(await screen.findByRole("button", { name: "转回待处理" })).toBeInTheDocument();
     expect(screen.getByText(memo.body)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: label })).toHaveAttribute("aria-current", "page");
@@ -456,7 +456,7 @@ describe("MemosView filters", () => {
     const user = userEvent.setup();
     renderView();
     vi.mocked(setMemoStatusAction).mockResolvedValueOnce({ ok: false, message: "保存失败，请重试" });
-    await user.click(screen.getByRole("button", { name: "标记完成" }));
+    await user.click(screen.getByRole("button", { name: "标记已完成" }));
     expect(await screen.findByText(memo.body)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "已完成" })).toHaveTextContent("2");
@@ -538,7 +538,7 @@ describe("MemosView filters", () => {
     renderView();
     await user.click(screen.getByRole("button", { name: "筛选标签 待办" }));
     vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: [], total: 0 });
-    await user.click(screen.getByRole("button", { name: "标记完成" }));
+    await user.click(screen.getByRole("button", { name: "标记已完成" }));
     expect(await screen.findByText("没有匹配的随记")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("0");
     const action = vi.mocked(toast).mock.calls[0][1]?.action;
@@ -597,7 +597,7 @@ describe("MemosView recovery", () => {
     if (failure === "rejection") vi.mocked(setMemoStatusAction).mockRejectedValueOnce(new Error("network failure"));
     else vi.mocked(setMemoStatusAction).mockResolvedValueOnce({ ok: false, message: "处理保存失败" });
     vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: false, message: "列表重读也失败" });
-    await user.click(screen.getByRole("button", { name: "标记完成" }));
+    await user.click(screen.getByRole("button", { name: "标记已完成" }));
     await waitFor(() => expect(listMemosAction).toHaveBeenCalled());
     expect(await screen.findByText(memo.body)).toBeInTheDocument();
     expect(screen.getByText("共 1 条随记")).toBeInTheDocument();
@@ -610,7 +610,7 @@ describe("MemosView recovery", () => {
     let failWrite!: (result: Awaited<ReturnType<typeof setMemoStatusAction>>) => void;
     vi.mocked(setMemoStatusAction).mockReturnValueOnce(new Promise((resolve) => { failWrite = resolve; }));
     renderView();
-    await user.click(screen.getByRole("button", { name: "标记完成" }));
+    await user.click(screen.getByRole("button", { name: "标记已完成" }));
     const done = { ...memo, id: "done", status: "done" as const, body: "另一个视图的记录" };
     vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: [done], total: 1 });
     await user.click(screen.getByRole("button", { name: "已完成" }));
@@ -731,7 +731,7 @@ describe("MemosView recovery", () => {
         records = records.filter((item) => item.id !== target.id);
         return { ok: true };
       });
-      await user.click(card().getByRole("button", { name: "标记完成" }));
+      await user.click(card().getByRole("button", { name: "标记已完成" }));
       if (operation === "undo") {
         const action = vi.mocked(toast).mock.calls.at(-1)?.[1]?.action;
         if (!action || typeof action !== "object" || !("onClick" in action) || typeof action.onClick !== "function") {
@@ -961,7 +961,7 @@ describe("MemosView notes and actions", () => {
     const user = userEvent.setup();
     const card = () => within(screen.getByText(memo.body).closest("article")!);
     expect(screen.getByRole("heading", { name: "全部随记", level: 1 })).toBeInTheDocument();
-    await user.click(card().getByRole("button", { name: "标记完成" }));
+    await user.click(card().getByRole("button", { name: "标记已完成" }));
     await waitFor(() => expect(card().getByRole("button", { name: "转回待处理" })).toBeEnabled());
     expect(screen.getByRole("button", { name: "已完成" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("0");
@@ -969,11 +969,11 @@ describe("MemosView notes and actions", () => {
     expect(screen.getByRole("group", { name: "待办" })).toHaveTextContent(/^待办1待处理0已完成1$/);
     expect(screen.getByRole("button", { name: "全部随记" })).toHaveTextContent("2");
     await user.click(card().getByRole("button", { name: "转回待处理" }));
-    await waitFor(() => expect(card().getByRole("button", { name: "标记完成" })).toBeEnabled());
+    await waitFor(() => expect(card().getByRole("button", { name: "标记已完成" })).toBeEnabled());
     expect(current).toMatchObject({ body: memo.body, tags: memo.tags, createdAt: memo.createdAt, status: "inbox" });
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("1");
     const noteCard = within(screen.getByText(note.body).closest("article")!);
-    expect(noteCard.queryByRole("button", { name: /加入待办|标记完成|转回待处理|转为笔记/ })).not.toBeInTheDocument();
+    expect(noteCard.queryByRole("button", { name: /加入待办|标记已完成|转回待处理|转为笔记/ })).not.toBeInTheDocument();
   });
 
   it("keeps ordinary notes out of the pending list and counts after capture", async () => {
@@ -1088,7 +1088,7 @@ describe("MemosView notes and actions", () => {
     vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: false, message: "待办状态未保存，请重试" });
     vi.mocked(listMemosAction).mockResolvedValue({ ok: false, message: "读取失败" });
     render(<MemosView initialItems={[record]} initialInboxTotal={status === "inbox" ? 1 : 0} initialDoneTotal={status === "done" ? 1 : 0} initialTags={[]} />);
-    await userEvent.setup().click(screen.getByRole("button", { name: status === "inbox" ? "标记完成" : "转回待处理" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: status === "inbox" ? "标记已完成" : "转回待处理" }));
     expect(await screen.findByText(note.body)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: status === "inbox" ? "待处理" : "已完成" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "笔记" })).toHaveTextContent("0");

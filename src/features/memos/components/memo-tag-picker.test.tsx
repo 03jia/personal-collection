@@ -85,6 +85,38 @@ describe("MemoTagPicker", () => {
     expect(onChange).toHaveBeenCalledWith([]);
   });
 
+  it("keeps the picker open while tabbing to and selecting an internal suggestion", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<MemoTagPicker tags={[]} suggestions={suggestions} onChange={onChange} />);
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    const input = screen.getByRole("textbox", { name: "添加随记标签" });
+    await user.type(input, "阅读");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "选择标签 阅读" })).toHaveFocus();
+    expect(input).toHaveValue("阅读");
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledWith(["阅读"]);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("");
+  });
+
+  it("closes and clears an unconfirmed draft when focus leaves without a related target", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<MemoTagPicker tags={[]} suggestions={suggestions} onChange={onChange} />);
+    const trigger = screen.getByRole("button", { name: "添加标签" });
+    await user.click(trigger);
+    const input = screen.getByRole("textbox", { name: "添加随记标签" });
+    await user.type(input, "未确认");
+    fireEvent.blur(input, { relatedTarget: null });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+    await user.click(trigger);
+    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toHaveValue("");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("filters suggestions and marks selected tags without hiding them", async () => {
     const user = userEvent.setup();
     render(

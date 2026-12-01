@@ -76,7 +76,10 @@ export function MemoTagPicker({
     .slice(0, 8);
 
   return (
-    <div className="memo-tag-picker" role="group" aria-label="随记标签">
+    <div className="memo-tag-picker" role="group" aria-label="随记标签"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) closePicker();
+      }}>
       <div className="memo-tag-picker-line">
         {tags.map((tag) => (
           <span key={tag} className="memo-selected-tag" title={tag}>

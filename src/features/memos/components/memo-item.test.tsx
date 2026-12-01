@@ -79,7 +79,7 @@ describe("MemoItem card", () => {
   it("keeps notes independent without completion or conversion actions", () => {
     const callbacks = renderMemo({ ...memo, status: "note" });
     expect(screen.getByText("笔记", { exact: true })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "标记完成" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标记已完成" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "加入待办" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "转回待处理" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "置顶笔记" })).toBeInTheDocument();
@@ -102,7 +102,7 @@ describe("MemoItem card", () => {
   it("keeps compact edit, save and delete actions labelled and keyboard accessible", async () => {
     const callbacks = renderMemo();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "标记完成" }));
+    await user.click(screen.getByRole("button", { name: "标记已完成" }));
     expect(callbacks.onStatus).toHaveBeenCalledWith(memo.id, "done");
     await user.click(screen.getByRole("button", { name: "编辑" }));
     expect(callbacks.onEdit).toHaveBeenCalledWith(memo);
@@ -136,7 +136,7 @@ describe("MemoItem card", () => {
     const onStatus = vi.fn();
     render(<MemoItem memo={memo} onPin={vi.fn()} onStatus={onStatus} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
     const user = userEvent.setup();
-    const complete = screen.getByRole("button", { name: "标记完成" });
+    const complete = screen.getByRole("button", { name: "标记已完成" });
     expect(complete).toBeDisabled();
     await user.click(complete);
     expect(onStatus).not.toHaveBeenCalled();
