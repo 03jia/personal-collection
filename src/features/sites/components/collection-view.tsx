@@ -45,6 +45,7 @@ import { useBookmarkSelection, useFolderNavigation } from "@/features/collection
 import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
 
 type Props = {
+  userId: string;
   kind: CollectionKind;
   email: string;
   settings: PublicSettings;
@@ -68,6 +69,7 @@ const SITE_URL_FALLBACK: CollectionUrlState = {
 
 export function CollectionView(props: Props) {
   const {
+    userId,
     kind,
     email,
     settings,
@@ -156,6 +158,7 @@ export function CollectionView(props: Props) {
     loadAllIds,
     reload,
   } = usePagedBookmarks({
+    userId,
     initialItems,
     initialTotal,
     initialKey,
@@ -498,6 +501,7 @@ export function CollectionView(props: Props) {
         ) : (
           <div className="list-panel enter enter-2 mt-9">
             <CollectionFolderTree
+              userId={userId}
               kind={kind}
               folders={visibleFolders}
               parentId={null}
@@ -548,6 +552,7 @@ export function CollectionView(props: Props) {
                 </div>
               </div>
               <CollectionFolderTree
+                userId={userId}
                 kind={kind}
                 folders={visibleFolders}
                 parentId={folder}

@@ -158,7 +158,15 @@ export async function listMemosAction(
     async () => {
       const user = await requireUser();
       const parsed = listMemosSchema.safeParse(input);
-      if (!parsed.success) return { ok: false as const, message: "筛选条件不正确" };
+      if (!parsed.success) {
+        const overLimit = parsed.error.issues.find((issue) => issue.code === "too_big");
+        const message = overLimit?.path[0] === "q"
+          ? "搜索内容最多 120 字符，请缩短后重试"
+          : overLimit?.path[0] === "offset"
+            ? "已达到列表浏览上限，请按日期、标签或关键词缩小范围后重试"
+            : "筛选条件不正确";
+        return { ok: false as const, message };
+      }
 
       const query = { ...parsed.data, userId: user.id };
       const [items, total] = await Promise.all([

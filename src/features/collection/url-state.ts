@@ -12,6 +12,10 @@ export type CollectionQuery = {
   partialOnly?: boolean;
 };
 
+export function collectionCacheKey(userId: string, query: CollectionQuery): string {
+  return JSON.stringify([userId, query]);
+}
+
 export type CollectionUrlState = {
   folder: string | null;
   tag: string | null;

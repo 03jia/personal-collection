@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { toCollectionQuery } from "@/features/collection/url-state";
+import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { CollectionFolderTree } from "./collection-folder-tree";
 import {
@@ -60,11 +60,13 @@ const folders: Folder[] = [
 ];
 
 const state = { folder: null, tag: null, q: "", sort: "recent" as const };
-const cacheKey = JSON.stringify(toCollectionQuery({ ...state, folder: "f1" }, folders, "site"));
+const userId = "11111111-1111-4111-8111-111111111111";
+const cacheKey = collectionCacheKey(userId, toCollectionQuery({ ...state, folder: "f1" }, folders, "site"));
 
 function renderTree(onOpen = vi.fn()) {
   render(
     <CollectionFolderTree
+      userId={userId}
       kind="site"
       folders={folders}
       parentId={null}
@@ -143,6 +145,30 @@ describe("CollectionFolderTree", () => {
     expect(screen.getByText("条目 1")).toBeInTheDocument();
     expect(screen.getByText("条目 30")).toBeInTheDocument();
     expect(mocks.listBookmarksAction).not.toHaveBeenCalled();
+  });
+
+  it("does not use another account's preview cache", async () => {
+    const user = userEvent.setup();
+    const otherKey = collectionCacheKey("other-user", toCollectionQuery({ ...state, folder: "f1" }, folders, "site"));
+    setCollectionCache(otherKey, { items: [bookmark("private", "其他账号的私人收藏")], total: 1, pages: 1 });
+    mocks.listBookmarksAction.mockResolvedValue({ ok: false, code: "UNKNOWN", message: "加载失败" });
+    renderTree();
+    await user.click(screen.getByRole("button", { name: "展开 项目" }));
+    expect(await screen.findByText("加载失败")).toBeInTheDocument();
+    expect(screen.queryByText("其他账号的私人收藏")).not.toBeInTheDocument();
+    expect(mocks.listBookmarksAction).toHaveBeenCalledWith(expect.objectContaining({ expectedUserId: userId }));
+  });
+
+  it("discards the first preview page when the session expires while loading the second", async () => {
+    const user = userEvent.setup();
+    mocks.listBookmarksAction
+      .mockResolvedValueOnce(page(1, 15, 40))
+      .mockResolvedValueOnce({ ok: false, code: "UNAUTHENTICATED", message: "账号已切换" });
+    renderTree();
+    await user.click(screen.getByRole("button", { name: "展开 项目" }));
+    expect(await screen.findByText("账号已切换")).toBeInTheDocument();
+    expect(screen.queryByText("条目 1")).not.toBeInTheDocument();
+    expect(getCollectionCache(cacheKey)).toBeUndefined();
   });
 
   it("loads one more page at a time and updates the cache", async () => {

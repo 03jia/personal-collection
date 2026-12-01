@@ -44,6 +44,9 @@ function bookmark(id: string): Bookmark {
   };
 }
 
+const userId = "11111111-1111-4111-8111-111111111111";
+const cacheKey = (query: CollectionQuery, owner = userId) => JSON.stringify([owner, query]);
+
 const initialQuery: CollectionQuery = {
   kind: "site",
   folderIds: null,
@@ -64,9 +67,10 @@ describe("usePagedBookmarks", () => {
   it("keeps the server-provided first page until filters change", () => {
     const { result } = renderHook(() =>
       usePagedBookmarks({
+        userId,
         initialItems: [bookmark("initial")],
         initialTotal: 1,
-        initialKey: JSON.stringify(initialQuery),
+        initialKey: cacheKey(initialQuery),
         query: initialQuery,
       }),
     );
@@ -74,10 +78,80 @@ describe("usePagedBookmarks", () => {
     expect(result.current.items.map((item) => item.id)).toEqual(["initial"]);
     expect(result.current.total).toBe(1);
     expect(listBookmarksAction).not.toHaveBeenCalled();
-    expect(getCollectionCache(JSON.stringify(initialQuery))).toMatchObject({
+    expect(getCollectionCache(cacheKey(initialQuery))).toMatchObject({
       total: 1,
       pages: 1,
     });
+  });
+
+  it("never shows another user's cache even when background refresh fails", async () => {
+    setCollectionCache(cacheKey(initialQuery, "other-user"), {
+      items: [bookmark("private-old-account")], total: 1, pages: 1,
+    });
+    listBookmarksAction.mockResolvedValue({ ok: false, code: "UNKNOWN", message: "刷新失败" });
+    const { result } = renderHook(() => usePagedBookmarks({
+      userId,
+      initialItems: [bookmark("current-ssr")],
+      initialTotal: 1,
+      initialKey: cacheKey(initialQuery),
+      query: initialQuery,
+    }));
+    await act(async () => { await result.current.reload(); });
+    expect(result.current.items.map((item) => item.id)).toEqual(["current-ssr"]);
+    expect(listBookmarksAction).toHaveBeenCalledWith(expect.objectContaining({ expectedUserId: userId }));
+  });
+
+  it("clears cached data and displayed items when the session expires during refresh", async () => {
+    const key = cacheKey(initialQuery);
+    setCollectionCache(key, { items: [bookmark("cached-private")], total: 1, pages: 1 });
+    listBookmarksAction.mockResolvedValue({ ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" });
+    const { result } = renderHook(() => usePagedBookmarks({
+      userId, initialItems: [], initialTotal: 0, initialKey: key, query: initialQuery,
+    }));
+    await waitFor(() => expect(result.current.errorCode).toBe("UNAUTHENTICATED"));
+    expect(result.current.items).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(getCollectionCache(key)).toBeUndefined();
+  });
+
+  it("prioritizes session expiry over another page's ordinary refresh failure", async () => {
+    const key = cacheKey(initialQuery);
+    setCollectionCache(key, { items: [bookmark("cached-private")], total: 30, pages: 2 });
+    listBookmarksAction
+      .mockResolvedValueOnce({ ok: false, code: "UNKNOWN", message: "加载失败" })
+      .mockResolvedValueOnce({ ok: false, code: "UNAUTHENTICATED", message: "账号已切换" });
+    const { result } = renderHook(() => usePagedBookmarks({
+      userId, initialItems: [], initialTotal: 0, initialKey: key, query: initialQuery,
+    }));
+    await waitFor(() => expect(result.current.errorCode).toBe("UNAUTHENTICATED"));
+    expect(result.current.items).toEqual([]);
+    expect(getCollectionCache(key)).toBeUndefined();
+  });
+
+  it.each(["loadMore", "loadAllIds"] as const)("clears old items when %s reports a changed account", async (operation) => {
+    const failure = { ok: false, code: "UNAUTHENTICATED", message: "账号已切换" };
+    listBookmarksAction.mockResolvedValue(failure);
+    listBookmarkIdsAction.mockResolvedValue(failure);
+    const { result } = renderHook(() => usePagedBookmarks({
+      userId, initialItems: [bookmark("old-private")], initialTotal: 30,
+      initialKey: cacheKey(initialQuery), query: initialQuery,
+    }));
+    await act(async () => { await result.current[operation](); });
+    expect(result.current.items).toEqual([]);
+    expect(result.current.errorCode).toBe("UNAUTHENTICATED");
+    expect(getCollectionCache(cacheKey(initialQuery))).toBeUndefined();
+  });
+
+  it("discards a response that arrives after the old account view unmounts", async () => {
+    let resolve!: (value: object) => void;
+    setCollectionCache(cacheKey(initialQuery), { items: [bookmark("old")], total: 1, pages: 1 });
+    listBookmarksAction.mockImplementation(() => new Promise((done) => { resolve = done; }));
+    const { unmount } = renderHook(() => usePagedBookmarks({
+      userId, initialItems: [], initialTotal: 0, initialKey: cacheKey(initialQuery), query: initialQuery,
+    }));
+    unmount();
+    await act(async () => { resolve({ ok: true, items: [bookmark("late")], total: 1 }); });
+    expect(getCollectionCache(cacheKey(initialQuery))?.items.map((item) => item.id)).toEqual(["old"]);
   });
 
   it("loads the first page again when filters change", async () => {
@@ -92,9 +166,10 @@ describe("usePagedBookmarks", () => {
     const { result, rerender } = renderHook(
       ({ query }) =>
         usePagedBookmarks({
+        userId,
           initialItems: [bookmark("initial")],
           initialTotal: 1,
-          initialKey: JSON.stringify(initialQuery),
+          initialKey: cacheKey(initialQuery),
           query,
         }),
       { initialProps: { query: initialQuery } },
@@ -123,9 +198,10 @@ describe("usePagedBookmarks", () => {
     const { result, rerender } = renderHook(
       ({ query }) =>
         usePagedBookmarks({
+        userId,
           initialItems: [bookmark("initial")],
           initialTotal: 419,
-          initialKey: JSON.stringify(initialQuery),
+          initialKey: cacheKey(initialQuery),
           query,
         }),
       { initialProps: { query: initialQuery } },
@@ -151,8 +227,8 @@ describe("usePagedBookmarks", () => {
 
     expect(result.current.total).toBe(0);
     expect(result.current.items).toEqual([]);
-    expect(getCollectionCache(JSON.stringify({ ...initialQuery, tag: "old" }))).toBeUndefined();
-    expect(getCollectionCache(JSON.stringify({ ...initialQuery, unfiled: true }))).toMatchObject({
+    expect(getCollectionCache(cacheKey({ ...initialQuery, tag: "old" }))).toBeUndefined();
+    expect(getCollectionCache(cacheKey({ ...initialQuery, unfiled: true }))).toMatchObject({
       total: 0,
       pages: 1,
     });
@@ -179,9 +255,10 @@ describe("usePagedBookmarks", () => {
     const { result, rerender } = renderHook(
       ({ query }) =>
         usePagedBookmarks({
+        userId,
           initialItems: [],
           initialTotal: 0,
-          initialKey: JSON.stringify(initialQuery),
+          initialKey: cacheKey(initialQuery),
           query,
         }),
       { initialProps: { query: initialQuery } },
@@ -197,7 +274,7 @@ describe("usePagedBookmarks", () => {
 
     expect(result.current.items.map((item) => item.id)).toEqual(["first", "second"]);
     expect(result.current.hasMore).toBe(false);
-    expect(getCollectionCache(JSON.stringify(nextQuery))).toMatchObject({
+    expect(getCollectionCache(cacheKey(nextQuery))).toMatchObject({
       total: 2,
       pages: 2,
     });
@@ -213,9 +290,10 @@ describe("usePagedBookmarks", () => {
     const { result, rerender } = renderHook(
       ({ query }) =>
         usePagedBookmarks({
+        userId,
           initialItems: [bookmark("initial")],
           initialTotal: 1,
-          initialKey: JSON.stringify(initialQuery),
+          initialKey: cacheKey(initialQuery),
           query,
         }),
       { initialProps: { query: initialQuery } },
@@ -248,9 +326,10 @@ describe("usePagedBookmarks", () => {
     const { result, rerender } = renderHook(
       ({ query }) =>
         usePagedBookmarks({
+        userId,
           initialItems: [],
           initialTotal: 0,
-          initialKey: JSON.stringify(initialQuery),
+          initialKey: cacheKey(initialQuery),
           query,
         }),
       { initialProps: { query: initialQuery } },
@@ -277,9 +356,10 @@ describe("usePagedBookmarks", () => {
 
     const { result } = renderHook(() =>
       usePagedBookmarks({
+        userId,
         initialItems: [bookmark("existing")],
         initialTotal: 2,
-        initialKey: JSON.stringify(initialQuery),
+        initialKey: cacheKey(initialQuery),
         query: initialQuery,
       }),
     );
@@ -294,7 +374,7 @@ describe("usePagedBookmarks", () => {
   });
 
   it("hydrates from cache and silently revalidates every cached page", async () => {
-    const key = JSON.stringify(initialQuery);
+    const key = cacheKey(initialQuery);
     setCollectionCache(key, {
       items: [bookmark("cached-1"), bookmark("cached-2")],
       total: 30,
@@ -310,6 +390,7 @@ describe("usePagedBookmarks", () => {
 
     const { result } = renderHook(() =>
       usePagedBookmarks({
+        userId,
         initialItems: [bookmark("ssr")],
         initialTotal: 30,
         initialKey: key,
@@ -329,7 +410,7 @@ describe("usePagedBookmarks", () => {
   });
 
   it("keeps cached items when silent revalidation fails", async () => {
-    const key = JSON.stringify(initialQuery);
+    const key = cacheKey(initialQuery);
     setCollectionCache(key, {
       items: [bookmark("cached")],
       total: 1,
@@ -343,6 +424,7 @@ describe("usePagedBookmarks", () => {
 
     const { result } = renderHook(() =>
       usePagedBookmarks({
+        userId,
         initialItems: [],
         initialTotal: 0,
         initialKey: key,
@@ -358,7 +440,7 @@ describe("usePagedBookmarks", () => {
 
   it("shows a cached key immediately when filters change", async () => {
     const cachedQuery = { ...initialQuery, q: "cached" };
-    const key = JSON.stringify(cachedQuery);
+    const key = cacheKey(cachedQuery);
     setCollectionCache(key, {
       items: [bookmark("cached")],
       total: 1,
@@ -375,9 +457,10 @@ describe("usePagedBookmarks", () => {
     const { result, rerender } = renderHook(
       ({ query }) =>
         usePagedBookmarks({
+        userId,
           initialItems: [bookmark("initial")],
           initialTotal: 1,
-          initialKey: JSON.stringify(initialQuery),
+          initialKey: cacheKey(initialQuery),
           query,
         }),
       { initialProps: { query: initialQuery } },

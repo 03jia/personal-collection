@@ -31,7 +31,7 @@ export async function guard<T>(run: () => Promise<T>, options: Options): Promise
     if (typeof mapped === "string") {
       return { ok: false, message: mapped };
     }
-    console.error(`[${options.scope}]`, error);
+    console.error(`[${options.scope}]`, { code: "UNKNOWN" });
     return {
       ok: false,
       code: "UNKNOWN",

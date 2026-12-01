@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
 import { notifyFailure } from "@/lib/action-feedback";
 import { listBookmarkIdsAction, listBookmarksAction } from "@/features/collection/actions";
-import type { CollectionQuery } from "@/features/collection/url-state";
+import type { Failure } from "@/features/collection/action-guard";
+import { collectionCacheKey, type CollectionQuery } from "@/features/collection/url-state";
 import type { Bookmark } from "@/server/db/bookmarks";
 import {
+  clearCollectionCache,
   getCollectionCache,
   isCollectionCacheEpochCurrent,
   requestCollectionPage,
@@ -17,11 +19,13 @@ import {
 export type { CollectionQuery };
 
 export function usePagedBookmarks({
+  userId,
   initialItems,
   initialTotal,
   initialKey,
   query,
 }: {
+  userId: string;
   initialItems: Bookmark[];
   initialTotal: number;
   initialKey: string;
@@ -50,7 +54,29 @@ export function usePagedBookmarks({
   const keyRef = useRef(initialKey);
   const revalidatingRef = useRef(false);
   const didInitRef = useRef(false);
-  const key = JSON.stringify(query);
+  const activeRef = useRef(true);
+  const key = collectionCacheKey(userId, query);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
+
+  const expireSession = useCallback((failure: Failure) => {
+    if (failure.code !== "UNAUTHENTICATED") return;
+    clearCollectionCache();
+    requestRef.current += 1;
+    itemsRef.current = [];
+    pageRef.current = 1;
+    revalidatingRef.current = false;
+    setItems([]);
+    setTotal(0);
+    setLoading(false);
+    setLoadingMore(false);
+    setSelectingAll(false);
+    setError(failure.message);
+    setErrorCode(failure.code);
+  }, []);
 
   const loadFirstPage = useCallback(async () => {
     const token = ++requestRef.current;
@@ -68,17 +94,19 @@ export function usePagedBookmarks({
 
     const response = await requestCollectionPage(cacheKey, 1, () =>
       listBookmarksAction({
+        expectedUserId: userId,
         ...queryRef.current,
         page: 1,
         pageSize: COLLECTION_PAGE_SIZE,
       }),
     );
-    if (token !== requestRef.current) return;
+    if (!activeRef.current || token !== requestRef.current) return;
     setLoading(false);
     if (!isCollectionCacheEpochCurrent(response.epoch)) return;
 
     const result = response.result;
     if (!result.ok) {
+      expireSession(result);
       setError(result.message);
       setErrorCode(result.code ?? null);
       return;
@@ -89,7 +117,7 @@ export function usePagedBookmarks({
     itemsRef.current = result.items;
     setItems(result.items);
     setTotal(result.total);
-  }, []);
+  }, [userId, expireSession]);
 
   const refreshPages = useCallback(async (pages: number, silent: boolean) => {
     const token = ++requestRef.current;
@@ -104,6 +132,7 @@ export function usePagedBookmarks({
       Array.from({ length: pages }, (_, index) =>
         requestCollectionPage(cacheKey, index + 1, () =>
           listBookmarksAction({
+            expectedUserId: userId,
             ...queryRef.current,
             page: index + 1,
             pageSize: COLLECTION_PAGE_SIZE,
@@ -111,15 +140,17 @@ export function usePagedBookmarks({
         ),
       ),
     );
-    if (token !== requestRef.current) return;
+    if (!activeRef.current || token !== requestRef.current) return;
     revalidatingRef.current = false;
     if (!silent) setLoading(false);
+    if (!responses.every((response) => isCollectionCacheEpochCurrent(response.epoch))) return;
 
-    for (const response of responses) {
-      if (!response.result.ok) {
-        notifyFailure(response.result);
-        return;
-      }
+    const failed = responses.find(({ result }) => !result.ok && result.code === "UNAUTHENTICATED")
+      ?? responses.find(({ result }) => !result.ok);
+    if (failed && !failed.result.ok) {
+      expireSession(failed.result);
+      notifyFailure(failed.result);
+      return;
     }
 
     const first = responses[0];
@@ -149,7 +180,7 @@ export function usePagedBookmarks({
     setItems(nextItems);
     setTotal(first.result.total);
     pageRef.current = pages;
-  }, []);
+  }, [userId, expireSession]);
 
   useEffect(() => {
     if (didInitRef.current) return;
@@ -195,12 +226,13 @@ export function usePagedBookmarks({
     setLoadMoreError(false);
     const response = await requestCollectionPage(cacheKey, next, () =>
       listBookmarksAction({
+        expectedUserId: userId,
         ...queryRef.current,
         page: next,
         pageSize: COLLECTION_PAGE_SIZE,
       }),
     );
-    if (token !== requestRef.current) {
+    if (!activeRef.current || token !== requestRef.current) {
       setLoadingMore(false);
       return;
     }
@@ -209,6 +241,7 @@ export function usePagedBookmarks({
 
     const result = response.result;
     if (!result.ok) {
+      expireSession(result);
       notifyFailure(result);
       setLoadMoreError(true);
       return;
@@ -226,18 +259,22 @@ export function usePagedBookmarks({
     pageRef.current = next;
     setItems(merged);
     setTotal(result.total);
-  }, [loading, loadingMore]);
+  }, [loading, loadingMore, userId, expireSession]);
 
   const loadAllIds = useCallback(async () => {
+    const token = requestRef.current;
     setSelectingAll(true);
-    const result = await listBookmarkIdsAction(queryRef.current);
+    const result = await listBookmarkIdsAction({ ...queryRef.current, expectedUserId: userId });
+    if (!activeRef.current) return null;
     setSelectingAll(false);
+    if (token !== requestRef.current) return null;
     if (!result.ok) {
+      expireSession(result);
       notifyFailure(result);
       return null;
     }
     return result;
-  }, []);
+  }, [userId, expireSession]);
 
   const reload = useCallback(async () => {
     await refreshPages(Math.max(1, pageRef.current), false);

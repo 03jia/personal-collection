@@ -3,6 +3,8 @@ import { z } from "zod";
 export const MEMO_PAGE_SIZE = 20;
 export const MEMO_BODY_MAX = 5000;
 export const MEMO_SOURCE_MAX = 2000;
+export const MEMO_SEARCH_MAX = 120;
+export const MEMO_OFFSET_MAX = 100000;
 
 export const memoStatuses = ["note", "inbox", "done"] as const;
 export type MemoStatus = (typeof memoStatuses)[number];
@@ -58,7 +60,7 @@ export const listMemosSchema = z.object({
   status: memoStatusSchema.optional(),
   createdFrom: dateTimeSchema.optional(),
   createdBefore: dateTimeSchema.optional(),
-  q: z.string().trim().optional(),
+  q: z.string().trim().max(MEMO_SEARCH_MAX).optional(),
   tag: z.string().trim().min(1).max(20).optional(),
-  offset: z.number().int().min(0),
+  offset: z.number().int().min(0).max(MEMO_OFFSET_MAX),
 }).refine(validDateRange);

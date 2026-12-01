@@ -81,7 +81,7 @@ type AuthState = {
 
 失败结构为 `{ ok: false; message: string; code?: FailureCode }`，`code` 取 `"UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN"`；它是给客户端判断用的可选字段，展示文案仍以 `message` 为准。Action 内部手动返回的校验失败不带 `code`。
 
-`guard()` 会捕获所有未处理异常并返回通用提示；未知错误只在服务端记 `[scope]` 日志，不拼接入参，也不会把数据库错误细节返回给客户端。
+`guard()` 会捕获所有未处理异常并返回通用提示；未知错误日志仅包含代码内的 `[scope]` 和固定 `{ code: "UNKNOWN" }`，不传递原始异常对象、message、SQL、params 或 cause。客户端同样不接收数据库错误细节。已知鉴权、文件夹重名和受控错误映射保持原有返回规则。
 
 ## 2. 认证接口
 
@@ -646,6 +646,7 @@ readLocalBookmarksAction(id: string): Promise<ActionResult<{ name: string; text:
 
 ```ts
 listBookmarksAction(raw: CollectionQuery & {
+  expectedUserId: string;
   page: number;
   pageSize: number;
 }): Promise<
@@ -666,7 +667,8 @@ listBookmarksAction(raw: CollectionQuery & {
 | `sort` | `recent` / `oldest` / `title` / `updated` / `installs` | 排序；`installs` 读取 `meta.installs` |
 | `partialOnly` | boolean? | 只看 Skills 信息不完整的条目 |
 
-- `page` 从 1 开始，`pageSize` 默认 15，最大 120。
+- `expectedUserId` 必填且为 UUID，由当前页面传入，用于核对页面账号与实际会话是否一致；不一致返回 `{ ok: false, code: "UNAUTHENTICATED", message: "账号已切换，请刷新页面后重试" }`，不访问收藏数据。它不是授权凭据，数据归属仍仅来自 `requireUser()`，客户端额外的 `userId` 被忽略。
+- `page` 为 1–5000 的整数，`pageSize` 默认 15，最大 120。
 - 返回 `total` 为同条件总数，用于“加载更多”和“选择全部 N 条结果”。
 - 所有条件始终附加 `userId`；客户端传入的文件夹 id 不额外校验归属，跨账号 id 只会得到空结果。
 
@@ -675,12 +677,13 @@ listBookmarksAction(raw: CollectionQuery & {
 返回当前筛选条件下的全部条目 id，供批量选择使用。
 
 ```ts
-listBookmarkIdsAction(raw: CollectionQuery): Promise<
+listBookmarkIdsAction(raw: CollectionQuery & { expectedUserId: string }): Promise<
   { ok: true; ids: string[]; truncated: boolean } | { ok: false; message: string }
 >
 ```
 
 - 最多返回 5000 个 id；超过时 `truncated: true`，前端提示只选择了前 5000 条。
+- 账号绑定与失败行为同 §3.15：验证 `expectedUserId` 与会话一致后才查询，客户端字段不能改变实际归属。
 - 批量删除与移动沿用每次 500 条分块调用。
 
 ### 3.17 `renameTagAction`
@@ -1171,7 +1174,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"`，目标记录必须原本为待办 | `{ ok: true }` |
 | `setMemoPinnedAction(id, pinned)` | UUID id 与 boolean（运行时严格校验 unknown） | `{ ok: true, memo }`，包含服务端 pinnedAt |
 | `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
-| `listMemosAction(input)` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, offset: number }`，offset 为非负整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
+| `listMemosAction(input)` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, offset: number }`，q trim 后最多 120 字符，offset 为 0–100000 的整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
 | `getMemoSummaryAction(input)` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { note, inbox, done, today }, tags }`，不受当前列表搜索、标签或分页影响 |
 | `listMemoDaysAction(input)` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，每日待办/全部数量及当前用户最早现存记录的 ISO 创建时间；无记录日期不返回行，无随记时 firstCreatedAt 为 null |
 
@@ -1184,7 +1187,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
 - 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；挂载和成功写入后由 `getMemoSummaryAction` 更新侧栏统计与标签。该 Action 先鉴权、校验日期区间，并行读取当前用户笔记、待办、已完成、区间内记录数和全部标签；不接受客户端 userId。标签按次数降序、名称升序。
 - 列表省略 `status` 时查询三种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
-- `q` trim 后在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；不单独转义 `%` / `_`。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合；列表与计数使用相同条件。
+- `q` trim 后最多 120 字符，在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；不单独转义 `%` / `_`。页面 URL 裁剪与服务端 schema 复用 `MEMO_SEARCH_MAX`，直接调用 Action 超长会被拒绝。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合；列表与计数使用相同条件。offset 的服务端业务上限为 `MEMO_OFFSET_MAX = 100000`，非法或超限在列表/计数查询前拒绝；不截断 total、限制存储总量或改变完整导出。
 - 列表先按当前用户与全部筛选条件过滤，再按 pinnedAt 倒序且 null 最后、createdAt 倒序、id 倒序分页；页面将置顶笔记单独置于日期组之前，未置顶记录以设备本地创建日期分组。处理时间不参与排序。
 - 置顶接口先鉴权、校验 UUID 和 boolean，仅更新当前用户且状态为 note 的记录；true 使用数据库首次置顶时间，false 清空，返回完整 memo，原状态和内容不改。普通编辑保留 pinnedAt；待办状态接口无法命中笔记，不涉及笔记置顶。客户端禁止重复请求、失效列表缓存并重读已加载页；置顶仅 revalidate `/memos`，不影响侧栏状态计数。新接口与查询依赖 `0010`；已于 2026-12-01 经授权在当前应用连接库执行并核验列表 SQL，真实置顶写入交互仍待验收，其他环境执行前须确认目标及授权。
 - 月历 Action 先鉴权，再校验起止 ISO 时间、先后关系、最大 32 天及有效时区；使用会话 userId，忽略客户端 userId、状态、标签等额外参数。并行调用 `listMemoDays` 按该时区创建日期聚合完整记录、`getFirstMemoCreatedAt(userId)` 读取当前用户最早现存记录时间，均不受列表筛选或分页影响。客户端转换本地日期，将展示和翻月限制在首条记录日至今天；重新打开或切月时更新边界和统计，旧月份迟到响应不覆盖当前月。日期筛选复用列表的半开时间区间，与状态、q、tag 同时生效。
@@ -1199,6 +1202,8 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | 置顶参数非 boolean | `置顶状态不正确` |
 | 合法 id 的置顶记录缺失、属于他人或不是 note | `笔记不存在或已删除，请刷新后重试` |
 | 列表参数非法 | `筛选条件不正确` |
+| 搜索 trim 后超出 120 字符 | `搜索内容最多 120 字符，请缩短后重试` |
+| offset 超出 100000 | `已达到列表浏览上限，请按日期、标签或关键词缩小范围后重试` |
 | 侧栏摘要日期参数非法 | `日期范围不正确` |
 | 月历范围或时区非法 | `日期范围或时区不正确，请重新打开日期选择器` |
 

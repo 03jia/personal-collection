@@ -6,12 +6,14 @@ import { COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
 import { cn } from "@/lib/utils";
 import { listBookmarksAction } from "@/features/collection/actions";
 import {
+  collectionCacheKey,
   toCollectionQuery,
   type CollectionUrlState,
 } from "@/features/collection/url-state";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { BookmarkCompactRow } from "@/features/sites/components/bookmark-card";
 import {
+  clearCollectionCache,
   getCollectionCache,
   isCollectionCacheEpochCurrent,
   requestCollectionPage,
@@ -44,6 +46,7 @@ const EMPTY_PREVIEW: PreviewState = {
 };
 
 type Props = {
+  userId: string;
   kind: CollectionKind;
   folders: Folder[];
   parentId: string | null;
@@ -60,6 +63,7 @@ function mergeItems(current: Bookmark[], next: Bookmark[]): Bookmark[] {
 }
 
 export function CollectionFolderTree({
+  userId,
   kind,
   folders,
   parentId,
@@ -98,6 +102,13 @@ export function CollectionFolderTree({
     return toCollectionQuery({ ...state, folder: id, q: "", tag: null }, folders, kind);
   }
 
+  function expireSession(code: string | undefined) {
+    if (code !== "UNAUTHENTICATED") return;
+    clearCollectionCache();
+    loadingRef.current.clear();
+    setPreviews({});
+  }
+
   function toggle(id: string) {
     const open = !expanded.has(id);
     setExpanded((prev) => {
@@ -110,7 +121,7 @@ export function CollectionFolderTree({
   }
 
   async function ensurePreview(id: string) {
-    const key = JSON.stringify(queryOf(id));
+    const key = collectionCacheKey(userId, queryOf(id));
     if (loadingRef.current.has(id)) return;
     const current = previewsRef.current[id];
     if (current?.items.length && getCollectionCache(key)) return;
@@ -136,6 +147,7 @@ export function CollectionFolderTree({
 
     const first = await requestCollectionPage(key, 1, () =>
       listBookmarksAction({
+        expectedUserId: userId,
         ...queryOf(id),
         page: 1,
         pageSize: COLLECTION_PAGE_SIZE,
@@ -146,6 +158,7 @@ export function CollectionFolderTree({
       return;
     }
     if (!first.result.ok) {
+      expireSession(first.result.code);
       loadingRef.current.delete(id);
       updatePreview(id, { loading: false, error: first.result.message });
       return;
@@ -159,6 +172,7 @@ export function CollectionFolderTree({
     if (items.length < Math.min(total, PREVIEW_SIZE)) {
       const second = await requestCollectionPage(key, 2, () =>
         listBookmarksAction({
+          expectedUserId: userId,
           ...queryOf(id),
           page: 2,
           pageSize: COLLECTION_PAGE_SIZE,
@@ -177,6 +191,10 @@ export function CollectionFolderTree({
         items = mergeItems(items, second.result.items);
         total = second.result.total;
         pages = 2;
+      } else if (second.result.code === "UNAUTHENTICATED") {
+        expireSession(second.result.code);
+        updatePreview(id, { error: second.result.message });
+        return;
       } else {
         loadMoreError = true;
       }
@@ -198,13 +216,14 @@ export function CollectionFolderTree({
     const base = data ?? previewsRef.current[id];
     const current = previewsRef.current[id];
     if (!base || current?.loadingMore || current?.loading) return;
-    const key = JSON.stringify(queryOf(id));
+    const key = collectionCacheKey(userId, queryOf(id));
     const next = base.pages + 1;
     loadingRef.current.add(id);
     updatePreview(id, { loadingMore: true, loadMoreError: false });
 
     const response = await requestCollectionPage(key, next, () =>
       listBookmarksAction({
+        expectedUserId: userId,
         ...queryOf(id),
         page: next,
         pageSize: COLLECTION_PAGE_SIZE,
@@ -216,6 +235,11 @@ export function CollectionFolderTree({
       return;
     }
     if (!response.result.ok) {
+      if (response.result.code === "UNAUTHENTICATED") {
+        expireSession(response.result.code);
+        updatePreview(id, { error: response.result.message });
+        return;
+      }
       updatePreview(id, { loadingMore: false, loadMoreError: true });
       return;
     }

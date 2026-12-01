@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bookmark } from "@/server/db/bookmarks";
+import { collectionCacheKey, toCollectionQuery } from "../url-state";
 import {
   clearCollectionCache,
   getCollectionCache,
@@ -93,6 +94,20 @@ describe("collection-cache", () => {
     expect(task).toHaveBeenCalledTimes(1);
     expect(first.result).toBe("value");
     expect(second.result).toBe("value");
+  });
+
+  it("never shares an in-flight response between accounts", async () => {
+    const query = toCollectionQuery({ folder: null, tag: null, q: "", sort: "recent" }, [], "site");
+    let resolveOld!: (value: string) => void;
+    const old = requestCollectionPage(collectionCacheKey("user-a", query), 1, () =>
+      new Promise<string>((done) => { resolveOld = done; }),
+    );
+    const task = vi.fn(async () => "current-account");
+    const current = await requestCollectionPage(collectionCacheKey("user-b", query), 1, task);
+    expect(current.result).toBe("current-account");
+    expect(task).toHaveBeenCalledTimes(1);
+    resolveOld("old-account");
+    expect((await old).result).toBe("old-account");
   });
 
   it("starts a new request after the previous one settles", async () => {

@@ -17,6 +17,7 @@ import { deleteTag, renameTag } from "@/server/db/tags";
 const MAX_IDS = 5000;
 
 const querySchema = z.object({
+  expectedUserId: z.string().uuid(),
   kind: z.enum(collectionKinds),
   folderIds: z.array(z.string().uuid()).max(500).nullable(),
   unfiled: z.boolean(),
@@ -42,7 +43,11 @@ export async function listBookmarksAction(
     const parsed = pageSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "筛选条件不正确" };
 
-    const input = { userId: user.id, ...parsed.data };
+    const { expectedUserId, ...query } = parsed.data;
+    if (expectedUserId !== user.id) {
+      return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请刷新页面后重试" };
+    }
+    const input = { ...query, userId: user.id };
     const [items, total] = await Promise.all([
       listBookmarks({
         ...input,
@@ -70,7 +75,11 @@ export async function listBookmarkIdsAction(
     const parsed = querySchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "筛选条件不正确" };
 
-    const ids = await listBookmarkIds({ userId: user.id, ...parsed.data }, MAX_IDS + 1);
+    const { expectedUserId, ...query } = parsed.data;
+    if (expectedUserId !== user.id) {
+      return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请刷新页面后重试" };
+    }
+    const ids = await listBookmarkIds({ ...query, userId: user.id }, MAX_IDS + 1);
     return {
       ok: true as const,
       ids: ids.slice(0, MAX_IDS),

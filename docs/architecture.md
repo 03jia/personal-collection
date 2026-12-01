@@ -291,7 +291,7 @@ components/icons ← 任意层
 
 - 页面：`requirePageUser(nextPath?)`，未登录 `redirect("/login")`；传入 `nextPath` 时跳转 `/login?next=...`，登录或注册成功后回到该路径。`next` 由 `safeNextPath` 校验，只允许站内路径。
 - 登录页读取并校验 `next` 后传给 `AuthForm`；登录与注册 Action 使用同一校验函数，拒绝 `//`、反斜杠与控制字符，避免开放重定向。
-- 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `src/features/collection/action-guard.ts` 的 `guard()` 转成 `{ ok: false, code: "UNAUTHENTICATED", message }`。所有 Action 的异常统一经过该文件；未知错误在服务端记 `[scope]` 日志，返回客户端只保留可读文案与可选 `code`。
+- 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `src/features/collection/action-guard.ts` 的 `guard()` 转成 `{ ok: false, code: "UNAUTHENTICATED", message }`。所有 Action 的异常统一经过该文件；未知错误日志只记录代码内的 `[scope]` 与固定 `{ code: "UNKNOWN" }`，不记录原始异常、message、SQL、参数或 cause，返回客户端只保留可读文案与可选 `code`。
 - 外部抓取 Action（`previewSiteAction`、Skills 搜索与详情）同样先调用 `requireUser()`，再按用户扣减抓取配额；新增抓取入口必须复用鉴权与配额检查。
 - AI 生成 Action 先 `requireUser()`，再读取并解密当前用户的 Key、扣减 `ai-user` 配额；设置类 Action 同样只读写当前 `userId` 的 `user_settings`，Key 永不下发。
 - 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。
@@ -583,13 +583,13 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - `MemoDatePicker` 复用 `Modal`，打开或切月时通过 `listMemoDaysAction` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
 - `settings` 快照从页面经 `CollectionView` / `SkillsView` / `MemosView` 和 `CollectionShell` 传到侧栏；底部齿轮直接打开现有设置模态框，保存资料后 `router.refresh()` 重新取数。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
-- 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用同一个查询对象生成 `initialKey`；客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。
+- 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。
 - 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL；挂载后应用，接受首帧的一次切换。
 - 主题偏好存 `localStorage` 的 `pc.theme`（`light` / `dark`，缺失即跟随系统）；根布局 `<head>` 的内联脚本在首屏绘制前读取并设置 `<html data-theme>`，避免闪烁；`ThemedToaster` 监听 `data-theme` 同步 sonner 的明暗主题。
 - 共享 `ThemeToggle` 位于侧栏底部，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改、桌面与手机两处实例和系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
-- 客户端列表缓存在 `collection-cache.ts`：模块级 `Map` 只存在于当前标签页，键为 `JSON.stringify(CollectionQuery)`（`kind`、`folderIds`、`unfiled`、`tag`、`q`、`sort`、`partialOnly`），值为 `items` / `total` / `pages`；最多 50 条，访问时移到 `Map` 末尾，超出淘汰最旧条目；同一键同一页的请求用 `inFlight` 去重，`clearCollectionCache()` 同时递增 epoch，让旧请求结果失效。
-- `usePagedBookmarks` 在挂载时把 SSR 的 `initialItems` 写入缓存；筛选变化时命中缓存就直接显示 `items` / `total` / `pages`，不显示骨架屏，并在后台按已缓存的 `pages` 静默重校验；未命中时清空列表并重新取第 1 页。`loadFirstPage`、`loadMore`、`reload` 成功后写回缓存，`loadMore` 追加去重后把 `pages` 加 1；后台重校验失败保留旧数据并调用 `notifyFailure()`。
+- 客户端列表缓存在 `collection-cache.ts`：模块级 `Map` 只存在于当前标签页，列表、文件夹预览和在途去重统一使用 `collectionCacheKey(userId, query)`（位于 `collection/url-state.ts`），键为 `JSON.stringify([userId, CollectionQuery])`，查询包含 `kind`、`folderIds`、`unfiled`、`tag`、`q`、`sort`、`partialOnly`，值为 `items` / `total` / `pages`；最多 50 条，访问时移到 `Map` 末尾，超出淘汰最旧条目；同一账号同一查询同一页才用 `inFlight` 去重，`clearCollectionCache()` 同时递增 epoch，让旧请求结果失效。
+- `usePagedBookmarks` 在挂载时优先使用本账号同查询的缓存，否则把 SSR 的 `initialItems` 写入缓存；筛选变化时命中缓存就直接显示 `items` / `total` / `pages`，不显示骨架屏，并在后台按已缓存的 `pages` 静默重校验；未命中时清空列表并重新取第 1 页。`loadFirstPage`、`loadMore`、`reload` 成功后写回缓存，`loadMore` 追加去重后把 `pages` 加 1；普通后台错误保留本账号旧数据并调用 `notifyFailure()`，鉴权失败则清空缓存及当前列表，视图卸载后迟到响应不再回填。列表与批量选择 ID Action 必填页面的 `expectedUserId` 并和 `requireUser()` 的会话用户比较，不一致返回 `UNAUTHENTICATED` 且不查询；客户端字段不参与决定数据归属，防止 Cookie 切换后把另一账号的响应写入旧页面缓存。此机制不提供跨标签页即时登出通知。
 - Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后按 2 × `COLLECTION_PAGE_SIZE`（30 条）预取直属收藏，写入与“打开”后列表相同的缓存键，底部提供“加载更多”和“进入文件夹”。根层级与有子文件夹的非根层级都使用该组件；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，导航只在侧栏。
 - `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树再刷新，`router.refresh()` 只用于服务端最终对账。
 - 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。

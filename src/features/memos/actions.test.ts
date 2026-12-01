@@ -267,6 +267,36 @@ describe("memos actions", () => {
     expect(countMemosMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { q: "x".repeat(121), offset: 0 },
+    { offset: 100001 },
+    { offset: Number.MAX_SAFE_INTEGER },
+    { offset: Infinity },
+    { offset: 0.5 },
+  ])("rejects queries exceeding the server budget before database access: %j", async (input) => {
+    await expect(listMemosAction(input)).resolves.toMatchObject({ ok: false });
+    expect(listMemosMock).not.toHaveBeenCalled();
+    expect(countMemosMock).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 100000])("accepts the query boundaries with trimmed 120-character search and offset %i", async (offset) => {
+    const q = "测".repeat(120);
+    await expect(listMemosAction({ q: `  ${q}  `, offset })).resolves.toMatchObject({ ok: true });
+    expect(listMemosMock).toHaveBeenCalledWith({ userId, q, offset, limit: 20 });
+    expect(countMemosMock).toHaveBeenCalledWith({ userId, q, offset });
+  });
+
+  it("explains how to recover from a search or pagination limit without exposing input", async () => {
+    await expect(listMemosAction({ q: "x".repeat(121), offset: 0 })).resolves.toEqual({
+      ok: false, message: "搜索内容最多 120 字符，请缩短后重试",
+    });
+    await expect(listMemosAction({ offset: 100001 })).resolves.toEqual({
+      ok: false, message: "已达到列表浏览上限，请按日期、标签或关键词缩小范围后重试",
+    });
+    expect(listMemosMock).not.toHaveBeenCalled();
+    expect(countMemosMock).not.toHaveBeenCalled();
+  });
+
   it("supports all-status and today queries with a validated half-open date range", async () => {
     const range = { createdFrom: "2026-11-28T16:00:00.000Z", createdBefore: "2026-11-29T16:00:00.000Z" };
     await listMemosAction({ offset: 0 });

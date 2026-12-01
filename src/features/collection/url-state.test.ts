@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Folder } from "@/server/db/bookmarks";
 import { UNFILED } from "./folders";
 import {
+  collectionCacheKey,
   parseCollectionUrlState,
   serializeCollectionUrlState,
   toCollectionQuery,
@@ -12,6 +13,21 @@ const folders: Folder[] = [
   { id: "child", name: "设计", parentId: "root", position: 0, count: 1 },
   { id: "other", name: "资料", parentId: null, position: 1, count: 0 },
 ];
+
+describe("collectionCacheKey", () => {
+  it("includes the owner and every query dimension without delimiter collisions", () => {
+    const query = toCollectionQuery({ folder: null, tag: null, q: "", sort: "recent" }, folders, "site");
+    const key = collectionCacheKey("user-a", query);
+    expect(JSON.parse(key)).toEqual(["user-a", query]);
+    expect(collectionCacheKey("user-b", query)).not.toBe(key);
+    for (const patch of [
+      { kind: "skill" as const }, { folderIds: ["root"] }, { unfiled: true },
+      { tag: "tag" }, { q: "search" }, { sort: "oldest" as const }, { partialOnly: true },
+    ]) {
+      expect(collectionCacheKey("user-a", { ...query, ...patch })).not.toBe(key);
+    }
+  });
+});
 
 describe("parseCollectionUrlState", () => {
   it("returns kind-specific defaults for empty params", () => {

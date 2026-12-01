@@ -1,6 +1,7 @@
 import { requirePageUser } from "@/features/auth/actions";
 import { UNFILED } from "@/features/collection/folders";
 import {
+  collectionCacheKey,
   parseCollectionUrlState,
   toCollectionQuery,
   type CollectionUrlState,
@@ -67,11 +68,13 @@ export default async function SkillsPage({
 
   return (
     <SkillsView
+      key={user.id}
+      userId={user.id}
       email={user.email}
       settings={settings}
       initialItems={bookmarks}
       initialTotal={total}
-      initialKey={JSON.stringify(query)}
+      initialKey={collectionCacheKey(user.id, query)}
       initialUrlState={urlState}
       folders={folders}
       tags={tags}

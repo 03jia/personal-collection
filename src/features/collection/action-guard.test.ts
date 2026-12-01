@@ -78,7 +78,7 @@ describe("guard", () => {
 
     expect(result).toEqual({ ok: false, code: "UNKNOWN", message: "操作失败，请稍后重试" });
     expect(error).toHaveBeenCalledTimes(1);
-    expect(error).toHaveBeenCalledWith("[sites]", failure);
+    expect(error).toHaveBeenCalledWith("[sites]", { code: "UNKNOWN" });
   });
 
   it("returns the value on success and supports a custom fallback", async () => {
@@ -95,6 +95,21 @@ describe("guard", () => {
 
     expect(result).toEqual({ ok: false, code: "UNKNOWN", message: "加载失败，请稍后重试" });
     expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])("does not log private query data from an Error or thrown object (%s)", async (asError) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const data = {
+      message: "Failed query: insert into memos; params: PRIVATE-MEMO https://private.example",
+      query: "insert into memos (body) values ($1)",
+      params: ["PRIVATE-MEMO"],
+      cause: new Error("PRIVATE-CAUSE"),
+    };
+    const thrown = asError ? Object.assign(new Error(data.message), data) : data;
+    const result = await guard(async () => { throw thrown; }, { scope: "memos.create" });
+    expect(log).toHaveBeenCalledExactlyOnceWith("[memos.create]", { code: "UNKNOWN" });
+    expect(result).toEqual({ ok: false, code: "UNKNOWN", message: "操作失败，请稍后重试" });
+    expect(JSON.stringify([log.mock.calls, result])).not.toMatch(/PRIVATE|insert into|params|private\.example/);
   });
 });
 

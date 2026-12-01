@@ -1,4 +1,5 @@
 import { memoDayRange } from "./dates";
+import { MEMO_SEARCH_MAX } from "./schema";
 import type { MemoDateRange, MemoStatus, MemoViewFilter } from "./schema";
 
 export type MemoUrlState = { view: MemoViewFilter; q: string; tag?: string; date?: string };
@@ -20,7 +21,7 @@ export function parseMemoUrlState(params: Params): MemoUrlState {
     Number.isFinite(Date.parse(`${date}T00:00:00.000Z`)) &&
     new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) === date;
   return {
-    view, q: read("q").trim().slice(0, 120),
+    view, q: read("q").trim().slice(0, MEMO_SEARCH_MAX),
     ...(tag && tag.length <= 20 ? { tag } : {}),
     ...(view !== "today" && validDate ? { date } : {}),
   };

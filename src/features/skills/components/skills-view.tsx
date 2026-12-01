@@ -24,6 +24,7 @@ import { SkillDrawer, type SkillDrawerState } from "./skill-drawer";
 import { SkillsLibraryTab } from "./skills-library-tab";
 
 type Props = {
+  userId: string;
   email: string;
   settings: PublicSettings;
   initialItems: Bookmark[];
@@ -43,6 +44,7 @@ type TabKey = "discover" | "library";
 
 export function SkillsView(props: Props) {
   const {
+    userId,
     email,
     settings,
     initialItems,
@@ -130,6 +132,7 @@ export function SkillsView(props: Props) {
     loadAllIds,
     reload,
   } = usePagedBookmarks({
+    userId,
     initialItems,
     initialTotal,
     initialKey,
