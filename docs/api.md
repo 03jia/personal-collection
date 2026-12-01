@@ -1170,15 +1170,22 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | Action | 输入 | 成功返回 |
 | --- | --- | --- |
 | `createMemoAction(input)` | `{ body: string, sourceUrl?: string \| null, tags?: string[], status?: "note" \| "inbox" }`，默认 `note` | `{ ok: true, memo }` |
+| `syncMemoAction(input)` | 创建字段加必填 `{ clientId: UUID, expectedUserId: UUID, createdAt: ISO datetime }`，时间允许时区 offset | `{ ok: true, memo }`，可能返回同编号已存在的云端最新记录 |
 | `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }`；只更新内容 |
 | `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"`，目标记录必须原本为待办 | `{ ok: true }` |
 | `setMemoPinnedAction(id, pinned)` | UUID id 与 boolean（运行时严格校验 unknown） | `{ ok: true, memo }`，包含服务端 pinnedAt |
 | `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
-| `listMemosAction(input)` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, offset: number }`，q trim 后最多 120 字符，offset 为 0–100000 的整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
+| `renameMemoTagAction(input)` | `{ type: "note" \| "todo", from: string, to: string }`，名称 trim 后 1–20 字符 | `{ ok: true, updated: number }`，同名不写库返回 0，目标已存在时合并 |
+| `listMemosAction(input)` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, tagType?: "note" \| "todo", offset: number }`，q trim 后最多 120 字符，offset 为 0–100000 的整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
 | `getMemoSummaryAction(input)` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { note, inbox, done, today }, tags }`，不受当前列表搜索、标签或分页影响 |
 | `listMemoDaysAction(input)` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，每日待办/全部数量及当前用户最早现存记录的 ISO 创建时间；无记录日期不返回行，无随记时 firstCreatedAt 为 null |
 
+`tags` 摘要为 `{ type: "note" | "todo", name: string, count: number }[]`，note 仅笔记，todo 包含待处理与已完成。查询有 status 时按该状态限定，否则 tag 与 tagType 共同限定；没有 tagType 的旧链接仍跨类型匹配同名标签。重命名先鉴权并校验类型/名称，只更新当前用户本组已同步记录，不接收客户端 userId。客户端遇到本机该类型队列未清空时先提示同步；失败走 notifyFailure 且保留弹窗输入。
+
 `memo` 包含 id、userId、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
+
+- 新建 UI 经本机队列调用 `syncMemoAction`；保留原 `createMemoAction` 的签名与行为。同步入口先 `requireUser()`，校验 UUID、创建时间与既有创建 schema，`expectedUserId` 仅用于与会话核对，不作为授权来源。不一致返回 `UNAUTHENTICATED`，不写库；真正 userId 始终来自会话。
+- 同一 `clientId` 插入冲突后只按 `(id,userId)` 返回当前云端记录，不重复插入、不覆盖云端编辑；无法取回时返回编号冲突提示。格式错误提示导出本机备份后检查，其他异常由 guard 返回“云端暂时无法同步，本机记录已保留，请稍后重试”。客户端保留失败队列、暂停失效会话并提供手动重试；请求超时不代表数据库一定未写入，后续必须沿用同一编号。
 
 - 正文保留原文与换行，不能全为空白，最多 5000 字符；标签最多 8 个，每个 trim 后 1–20 字符。正文中的 `#xxx` 不会转为标签。
 - 创建时只有未传 `sourceUrl` 才从正文提取第一个 http(s) 链接；显式 `null` / 空字符串表示不设来源。来源通过 `normalizeUrl` 规范化，非法来源视为空；不抓取网页。传入来源字符串的长度上限为 2000 字符。

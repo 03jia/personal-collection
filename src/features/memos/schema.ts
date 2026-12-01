@@ -20,12 +20,24 @@ const bodySchema = z
 
 const sourceUrlSchema = z.string().max(MEMO_SOURCE_MAX).nullable().optional();
 const tagsSchema = z.array(z.string().trim().min(1).max(20)).max(8).default([]);
+const memoTagTypeSchema = z.enum(["note", "todo"]);
+export const renameMemoTagSchema = z.object({
+  type: memoTagTypeSchema,
+  from: z.string().trim().min(1).max(20),
+  to: z.string().trim().min(1).max(20),
+});
 
 export const createMemoSchema = z.object({
   body: bodySchema,
   sourceUrl: sourceUrlSchema,
   tags: tagsSchema,
   status: z.enum(["note", "inbox"]).default("note"),
+});
+
+export const syncMemoSchema = createMemoSchema.extend({
+  clientId: z.string().uuid(),
+  expectedUserId: z.string().uuid(),
+  createdAt: z.string().datetime({ offset: true }),
 });
 
 export const updateMemoSchema = z.object({
@@ -62,5 +74,6 @@ export const listMemosSchema = z.object({
   createdBefore: dateTimeSchema.optional(),
   q: z.string().trim().max(MEMO_SEARCH_MAX).optional(),
   tag: z.string().trim().min(1).max(20).optional(),
+  tagType: memoTagTypeSchema.optional(),
   offset: z.number().int().min(0).max(MEMO_OFFSET_MAX),
 }).refine(validDateRange);

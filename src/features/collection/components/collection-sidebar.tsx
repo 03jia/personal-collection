@@ -7,7 +7,6 @@ import {
   CalendarIcon,
   CheckIcon,
   CircleCheckBigIcon,
-  ChevronIcon,
   FolderIcon,
   InboxIcon,
   ListIcon,
@@ -20,8 +19,6 @@ import {
   SettingsIcon,
   SparklesIcon,
   UploadIcon,
-  TagsIcon,
-  HashIcon,
   ToolCaseIcon,
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
@@ -31,6 +28,8 @@ import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
 import type { PublicSettings } from "@/features/settings/types";
 import type { MemoTotals, MemoViewFilter } from "@/features/memos/schema";
+import type { MemoTag, MemoTagType } from "@/server/db/memos";
+import { MemoSidebarTags } from "@/features/memos/components/memo-sidebar-tags";
 import { cn } from "@/lib/utils";
 import {
   collectionKindMeta,
@@ -78,6 +77,10 @@ export type SidebarConfig = SharedSidebarConfig &
         memoView: MemoViewFilter;
         memoTotals: MemoTotals;
         onMemoView: (view: MemoViewFilter) => void;
+        memoTags: MemoTag[];
+        memoTagType?: MemoTagType;
+        onMemoTag: (name: string | undefined, type: MemoTagType) => void;
+        onManageMemoTags: (type: MemoTagType) => void;
       }
   );
 
@@ -90,17 +93,8 @@ export type SidebarProps = SidebarConfig & {
 export function CollectionSidebar(props: SidebarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
-  const [tagsExpanded, setTagsExpanded] = useState(true);
   const { kind, email, settings, tags, tag } = props;
   const collapsed = props.collapsed ?? false;
-  const memoTags = tags.slice(0, 8);
-  if (tag && !memoTags.some((item) => item.name === tag)) {
-    memoTags.splice(
-      7,
-      1,
-      tags.find((item) => item.name === tag) ?? { name: tag, count: 0 },
-    );
-  }
 
   function selectFolder(id: string | null) {
     if (props.kind !== "memos") props.onFolder(id);
@@ -337,75 +331,8 @@ export function CollectionSidebar(props: SidebarProps) {
                   }}
                 />
               </nav>
-              <div className="mt-4 border-t border-border pt-3">
-                <button
-                  type="button"
-                  className="side-group min-h-9 w-full"
-                  aria-expanded={tagsExpanded}
-                  aria-label={tagsExpanded ? "收起随记标签" : "展开随记标签"}
-                  onClick={() => setTagsExpanded((value) => !value)}
-                >
-                  
-                  <span className="section-label flex items-center gap-2">
-                    <TagsIcon size={16}/>
-                    标签
-                    <span className="memo-tag-count bg-subtle/70 inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-border px-1 py-0.5 leading-none tracking-normal">{tags.length}</span>
-                  </span>
-          
-                  
-                  <ChevronIcon
-                    size={12}
-                    className={cn(
-                      "transition-transform",
-                      tagsExpanded && "rotate-90",
-                    )}
-                  />
-                </button>
-                <div
-                  role="group"
-                  aria-label="按标签筛选"
-                  className="memo-tag-index"
-                >
-                  {(tagsExpanded
-                    ? memoTags
-                    : memoTags.filter((item) => item.name === tag)
-                  ).map((item) => (
-                    <button
-                      key={item.name}
-                      type="button"
-                      className={cn(
-                        "memo-index-tag",
-                        tag === item.name && "is-selected",
-                      )}
-                      aria-label={`筛选随记标签 ${item.name}`}
-                      aria-pressed={tag === item.name}
-                      title={item.name}
-                      onClick={() => {
-                        props.onTag(tag === item.name ? null : item.name);
-                        props.onNavigate?.();
-                      }}
-                    >
-                      <HashIcon size={14}/>
-                      <span className="memo-tag-name">{item.name}</span>
-                      <span className="memo-tag-count">{item.count}</span>
-                    </button>
-                  ))}
-                </div>
-                {tagsExpanded &&
-                  (tags.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setTagsOpen(true)}
-                      className="mt-2 min-h-9 px-2 text-left text-[12px] text-muted transition-colors hover:text-ink"
-                    >
-                      查看全部 {tags.length} 个标签
-                    </button>
-                  ) : (
-                    <p className="px-2 text-[12px] leading-relaxed text-muted">
-                      记录时添加标签，方便以后查找。
-                    </p>
-                  ))}
-              </div>
+              <MemoSidebarTags tags={props.memoTags} view={props.memoView} tag={tag ?? undefined} tagType={props.memoTagType}
+                onSelect={props.onMemoTag} onManage={props.onManageMemoTags} onNavigate={props.onNavigate} />
             </>
           )
         ) : (

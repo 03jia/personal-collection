@@ -1,0 +1,121 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import type { Memo } from "@/server/db/memos";
+import { syncMemoAction } from "../actions";
+import { addLocalMemo, listLocalMemos } from "../local-outbox";
+import { MemosView } from "./memos-view";
+
+vi.mock("@/features/collection/components/collection-shell", () => ({ CollectionShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+vi.mock("../use-url-state", () => ({ useMemoUrlState: () => ({ state: { view: "all", q: "" }, update: vi.fn() }) }));
+vi.mock("../actions", () => ({ syncMemoAction: vi.fn(), getMemoSummaryAction: vi.fn(() => new Promise(() => {})),
+  listMemosAction: vi.fn(() => new Promise(() => {})), listMemoDaysAction: vi.fn(),
+  deleteMemoAction: vi.fn(), updateMemoAction: vi.fn(), setMemoStatusAction: vi.fn(), setMemoPinnedAction: vi.fn() }));
+vi.mock("@/lib/action-feedback", () => ({ notifyFailure: vi.fn() }));
+const userId = "11111111-1111-4111-8111-111111111111";
+const props = { userId, email: "test@example.com", settings: { displayName: null, avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [] },
+  initialItems: [] as Memo[], initialInboxTotal: 0, initialDoneTotal: 0, initialTags: [] };
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  vi.mocked(syncMemoAction).mockReturnValue(new Promise(() => {}));
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("local capture and cloud feedback", () => {
+  it("shows the saved memo immediately, accepts another draft, then marks cloud acknowledgement without stealing focus", async () => {
+    let finish!: (result: Awaited<ReturnType<typeof syncMemoAction>>) => void;
+    vi.mocked(syncMemoAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    render(<MemosView {...props} />);
+    const field = screen.getByRole("textbox", { name: "笔记正文" });
+    fireEvent.change(field, { target: { value: "第一条先显示" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(screen.getByText("第一条先显示")).toBeInTheDocument();
+    expect(field).toBeEnabled();
+    expect(await screen.findByRole("status", { name: "本机已保存 · 正在同步" })).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "第二条还在写" } });
+    field.focus();
+    const local = (await listLocalMemos(userId))[0].memo;
+    await act(async () => finish({ ok: true, memo: local }));
+    await waitFor(() => expect(screen.getByText("已同步云端", { exact: true })).toBeInTheDocument());
+    expect(field).toHaveValue("第二条还在写");
+    expect(field).toHaveFocus();
+    expect(screen.getAllByText("第一条先显示")).toHaveLength(1);
+  });
+
+  it("keeps a failed upload visible and retries its original id without disturbing the next draft", async () => {
+    vi.mocked(syncMemoAction).mockRejectedValueOnce(new Error("offline"));
+    render(<MemosView {...props} />);
+    const field = screen.getByRole("textbox", { name: "笔记正文" });
+    fireEvent.change(field, { target: { value: "需要重新同步" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(await screen.findByRole("status", { name: "本机已保存 · 云端同步失败" })).toBeInTheDocument();
+    const local = (await listLocalMemos(userId))[0].memo;
+    fireEvent.change(field, { target: { value: "保留下一条" } });
+    vi.mocked(syncMemoAction).mockResolvedValue({ ok: true, memo: local });
+    await userEvent.setup().click(screen.getByRole("button", { name: "重新同步：需要重新同步" }));
+    await waitFor(() => expect(screen.getByText("已同步云端", { exact: true })).toBeInTheDocument());
+    expect(syncMemoAction).toHaveBeenLastCalledWith(expect.objectContaining({ clientId: local.id }));
+    expect(field).toHaveValue("保留下一条");
+  });
+
+  it("restores unsynced memos while offline without mislabelling them as cloud saved", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await addLocalMemo(userId, { body: "上次没上传完", tags: [], status: "note" });
+    render(<MemosView {...props} />);
+    expect(await screen.findByText("上次没上传完")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "仅本机保存 · 等待同步" })).toBeInTheDocument();
+    expect(screen.queryByText("已全部同步云端")).not.toBeInTheDocument();
+    const localCard = within(screen.getByText("上次没上传完").closest("article")!);
+    expect(localCard.getByRole("button", { name: "编辑" })).toBeDisabled();
+    expect(localCard.getByRole("button", { name: "删除" })).toBeDisabled();
+    expect(syncMemoAction).not.toHaveBeenCalled();
+  });
+
+  it("does not clear the editor when the local transaction aborts", async () => {
+    render(<MemosView {...props} />);
+    await waitFor(() => expect(screen.getByText("已全部同步云端")).toBeInTheDocument());
+    const add = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, "add").mockImplementationOnce(function (this: IDBObjectStore, ...args) {
+      const request = add.apply(this, args);
+      this.transaction.abort();
+      return request;
+    });
+    const field = screen.getByRole("textbox", { name: "笔记正文" });
+    fireEvent.change(field, { target: { value: "本机也失败时保留" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveValue("本机也失败时保留");
+    expect(await listLocalMemos(userId)).toEqual([]);
+    expect(syncMemoAction).not.toHaveBeenCalled();
+  });
+
+  it("backs up only the current account's pending records", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await addLocalMemo(userId, { body: "当前账号的备份", tags: [], status: "note" });
+    await addLocalMemo("22222222-2222-4222-8222-222222222222", { body: "另一个账号的内容", tags: [], status: "note" });
+    let exported!: Blob;
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL(blob: Blob) { exported = blob; return "blob:local-backup"; }
+      static revokeObjectURL() {}
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<MemosView {...props} />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "导出本机备份" }));
+    await waitFor(() => expect(exported).toBeDefined());
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(exported);
+    });
+    expect(JSON.parse(text).records).toEqual([expect.objectContaining({ userId, body: "当前账号的备份" })]);
+    expect(text).not.toContain("另一个账号的内容");
+  });
+});

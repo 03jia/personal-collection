@@ -7,12 +7,29 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countMemos, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, setMemoPinned, setMemoStatus, updateMemo } from "./memos";
+import { countMemos, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, renameMemoTag, setMemoPinned, setMemoStatus, syncMemo, updateMemo } from "./memos";
 
 const userB = "11111111-1111-4111-8111-111111111111";
 const memoA = "22222222-2222-4222-8222-222222222222";
 
 describe("memo queries", () => {
+  it("retries a stable id without overwriting an existing memo, and reads conflicts only for its owner", async () => {
+    const input = { id: memoA, userId: userB, body: "本机记录", sourceUrl: null, tags: [], status: "note" as const, createdAt: new Date("2026-12-01T01:00:00Z") };
+    expect(await syncMemo(input)).toBeNull();
+    const [insert, select] = queryMock.mock.calls;
+    expect(insert[0].text).toContain('on conflict ("id") do nothing');
+    expect(insert[0].text).not.toContain("do update");
+    expect(insert[1]).toEqual(expect.arrayContaining([memoA, userB, input.createdAt.toISOString()]));
+    expect(select[0].text).toMatch(/where \("memos"\."id" = \$1 and "memos"\."user_id" = \$2\)/);
+    expect(select[1]).toEqual([memoA, userB, 1]);
+  });
+
+  it("returns the canonical cloud memo after a response was lost, preserving cloud edits", async () => {
+    const time = "2026-12-01T01:00:00.000Z";
+    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [[memoA, userB, "云端已编辑", null, [], "note", null, null, time, time]] });
+    const result = await syncMemo({ id: memoA, userId: userB, body: "旧的本机正文", sourceUrl: null, tags: [], status: "note", createdAt: new Date(time) });
+    expect(result).toMatchObject({ id: memoA, userId: userB, body: "云端已编辑" });
+  });
   it("sorts pinned notes before ordinary records in SQL, before applying pagination", async () => {
     await listMemos({ userId: userB, status: "note", q: "灵感", tag: "阅读", limit: 20, offset: 20 });
     const [query, params] = queryMock.mock.calls[0];
@@ -97,18 +114,45 @@ describe("memo queries", () => {
     expect(params).toEqual(expect.arrayContaining([userB, "Asia/Shanghai", input.createdFrom, input.createdBefore]));
   });
 
-  it("limits tag statistics to the current user and orders by count descending then name", async () => {
-    queryMock.mockResolvedValueOnce({ rows: [["待办", 3], ["阅读", 1]] });
+  it("groups the current user's tags by note/todo, counting both pending and completed todos", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [["note", "阅读", 3], ["todo", "阅读", 1]] });
 
     expect(await listMemoTags(userB)).toEqual([
-      { name: "待办", count: 3 },
-      { name: "阅读", count: 1 },
+      { type: "note", name: "阅读", count: 3 },
+      { type: "todo", name: "阅读", count: 1 },
     ]);
     const [query, params] = queryMock.mock.calls[0];
     expect(query.text).toContain('unnest("memos"."tags")');
     expect(query.text).toContain('where "memos"."user_id" = $1');
+    expect(query.text).toContain("case when");
+    expect(query.text).toContain("'note' else 'todo' end");
+    expect(query.text).toContain("group by type, tag");
     expect(query.text).toContain('order by count(*) desc, tag asc');
     expect(params).toEqual([userB]);
+  });
+
+  it.each(["note", "todo"] as const)("renames %s tags only within the current user/type, merging duplicates in original order", async (type) => {
+    queryMock.mockResolvedValueOnce({ rows: [{ id: memoA }] });
+    expect(await renameMemoTag(userB, type, "阅读", "学习")).toBe(1);
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).toContain('array_replace("memos"."tags"');
+    expect(query.text).toContain("group by tag");
+    expect(query.text).toContain("min(ord)");
+    expect(query.text).toContain('"memos"."user_id" =');
+    expect(query.text).toContain(type === "note" ? '"memos"."status" =' : '"memos"."status" in');
+    expect(params.slice(-1)[0]).toBe("阅读");
+    expect(params).toEqual(expect.arrayContaining([userB, ...(type === "note" ? ["note"] : ["inbox", "done"])]));
+    expect(query.text).not.toContain('"body" =');
+    expect(query.text).not.toContain('"status" = $1');
+  });
+
+  it("uses the todo tag category in all-record lists and counts without including notes", async () => {
+    await listMemos({ userId: userB, tag: "工作", tagType: "todo" });
+    await countMemos({ userId: userB, tag: "工作", tagType: "todo" });
+    for (const [query, params] of queryMock.mock.calls) {
+      expect(query.text).toContain('"memos"."status" in');
+      expect(params).toEqual(expect.arrayContaining([userB, "inbox", "done", "工作"]));
+    }
   });
 
   it("scopes updates, status changes and deletes by both id and user and reports zero rows", async () => {

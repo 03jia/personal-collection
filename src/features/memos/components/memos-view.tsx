@@ -15,8 +15,9 @@ import {
   setMemoStatusAction,
   setMemoPinnedAction,
   updateMemoAction,
+  renameMemoTagAction,
 } from "@/features/memos/actions";
-import type { Memo } from "@/server/db/memos";
+import type { Memo, MemoTag, MemoTagType } from "@/server/db/memos";
 import type { MemoDateRange, MemoTotals, MemoViewFilter } from "@/features/memos/schema";
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { notifyFailure } from "@/lib/action-feedback";
@@ -29,6 +30,10 @@ import { MemoTagPicker, type MemoTagSuggestion } from "./memo-tag-picker";
 import { clearMemoCache, getMemoCache, isMemoCacheEpochCurrent, memoCacheKey, requestMemoPage, setMemoCache } from "./memo-cache";
 import { DEFAULT_MEMO_URL_STATE, serializeMemoUrlState, toMemoQuery, type MemoUrlState } from "../url-state";
 import { useMemoUrlState } from "../use-url-state";
+import { useMemoOutbox } from "./use-memo-outbox";
+import { MemoSyncPanel } from "./memo-sync-panel";
+import { MemoTagManagerDialog } from "./memo-tag-manager-dialog";
+import { listLocalMemos } from "../local-outbox";
 
 type MemoDayGroup = { dateKey: string; label: string; weekday: string; items: Memo[] };
 const viewLabels = { all: "全部随记", note: "笔记", inbox: "待处理", done: "已完成", today: "今日记录" };
@@ -75,13 +80,13 @@ export function MemosView({
   initialInboxTotal: number;
   initialDoneTotal: number;
   initialNoteTotal?: number;
-  initialTags: MemoTagSuggestion[];
+  initialTags: MemoTag[];
   initialState?: MemoUrlState;
   initialTotal?: number;
   initialReady?: boolean;
 }) {
   const { state, update } = useMemoUrlState(initialState);
-  const { view, q: appliedQuery, tag, date: selectedDate } = state;
+  const { view, q: appliedQuery, tag, tagType, date: selectedDate } = state;
   const [captureEntry, setCaptureEntry] = useState<"note" | "inbox">("note");
   const activeCapture = view === "note" ? "note" : view === "inbox" || view === "done" ? "inbox" : captureEntry;
   const [query, setQuery] = useState(initialState.q);
@@ -102,13 +107,14 @@ export function MemosView({
   const [editing, setEditing] = useState<Memo | null>(null);
   const [deleting, setDeleting] = useState<Memo | null>(null);
   const [tagSuggestions, setTagSuggestions] = useState(initialTags);
+  const [managingTags, setManagingTags] = useState<MemoTagType | null>(null);
   const [timeZone, setTimeZone] = useState("UTC");
   const requestRef = useRef(0);
   const viewRef = useRef<MemoViewFilter>(initialState.view);
   const dayRangeRef = useRef<MemoDateRange | null>(null);
   const summaryRequestRef = useRef(0);
   const captureRef = useRef<HTMLDivElement>(null);
-  const filtersRef = useRef<{ q: string; tag?: string; date?: string }>(initialState);
+  const filtersRef = useRef<Omit<MemoUrlState, "view">>(initialState);
   const appliedStateRef = useRef(serializeMemoUrlState(initialState));
   const initialPageRef = useRef({ items: initialItems, total: initialTotal, ready: initialReady });
   const deletingRef = useRef(false);
@@ -134,20 +140,20 @@ export function MemosView({
     setTagSuggestions(result.tags);
   }, []);
 
-  function rememberTag(tag: string) {
+  function rememberTag(tag: string, type: MemoTagType) {
     setTagSuggestions((current) =>
-      current.some((item) => item.name === tag)
+      current.some((item) => item.name === tag && item.type === type)
         ? current
-        : [...current, { name: tag, count: 0 }],
+        : [...current, { type, name: tag, count: 0 }],
     );
   }
 
-  function updateTagCounts(previous: string[], next: string[]) {
+  function updateTagCounts(previous: string[], next: string[], type: MemoTagType) {
     setTagSuggestions((current) => {
-      const counts = new Map(current.map(({ name, count }) => [name, count]));
+      const counts = new Map(current.filter((item) => item.type === type).map(({ name, count }) => [name, count]));
       previous.forEach((tag) => counts.set(tag, Math.max(0, (counts.get(tag) ?? 0) - 1)));
       next.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1));
-      return Array.from(counts, ([name, count]) => ({ name, count }))
+      return [...current.filter((item) => item.type !== type), ...Array.from(counts, ([name, count]) => ({ type, name, count }))]
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     });
   }
@@ -263,19 +269,22 @@ export function MemosView({
     return () => clearTimeout(timer);
   }, [query, update]);
 
-  function selectTag(name?: string) {
-    const next = filtersRef.current.tag === name ? undefined : name;
-    update({ tag: next }, "push");
+  function selectTag(name?: string, type?: MemoTagType) {
+    const currentType = viewRef.current === "note" ? "note" : viewRef.current === "inbox" || viewRef.current === "done" ? "todo" : filtersRef.current.tagType;
+    const next = filtersRef.current.tag === name && currentType === type ? undefined : name;
+    update({ tag: next, tagType: next ? type : undefined }, "push");
   }
 
   function clearFilters() {
     setQuery("");
-    update({ q: "", tag: undefined, date: undefined }, "push");
+    update({ q: "", tag: undefined, tagType: undefined, date: undefined }, "push");
   }
 
   function selectView(nextView: MemoViewFilter) {
     if (nextView === viewRef.current) return;
-    update({ view: nextView, ...(nextView === "today" ? { date: undefined } : {}) }, "push");
+    const currentType = viewRef.current === "note" ? "note" : viewRef.current === "inbox" || viewRef.current === "done" ? "todo" : filtersRef.current.tagType;
+    const nextType = nextView === "note" ? "note" : nextView === "inbox" || nextView === "done" ? "todo" : undefined;
+    update({ view: nextView, tagType: currentType, ...(nextType && currentType && nextType !== currentType ? { tag: undefined, tagType: undefined } : {}), ...(nextView === "today" ? { date: undefined } : {}) }, "push");
   }
 
   function selectDate(date?: string) {
@@ -285,12 +294,17 @@ export function MemosView({
 
   function handleSaved(memo: Memo) {
     clearMemoCache();
-    updateTagCounts([], memo.tags);
-    setTotals((current) => ({ ...current, [memo.status]: current[memo.status] + 1 }));
+    requestRef.current += 1;
+    summaryRequestRef.current += 1;
+    const exists = itemsRef.current.some((item) => item.id === memo.id);
+    if (!exists) {
+      updateTagCounts([], memo.tags, memo.status === "note" ? "note" : "todo");
+      setTotals((current) => ({ ...current, [memo.status]: current[memo.status] + 1 }));
+    }
     const matchesView = viewRef.current === "all" || viewRef.current === "today" || viewRef.current === memo.status;
     if (matchesView && !filtersRef.current.q && !filtersRef.current.tag && !filtersRef.current.date) {
-      setItems((current) => [memo, ...current]);
-      setTotal((value) => value + 1);
+      setItems((current) => [memo, ...current.filter((item) => item.id !== memo.id)]);
+      if (!exists) setTotal((value) => value + 1);
     }
     if (!matchesView) toast(memo.status === "note" ? "笔记已保存" : "已加入待办", {
       action: { label: "查看", onClick: () => update({ view: memo.status, q: "", tag: undefined, date: undefined }, "push") },
@@ -299,6 +313,8 @@ export function MemosView({
     void load(viewRef.current, 0, true);
     void refreshSummary();
   }
+
+  const outbox = useMemoOutbox(userId, handleSaved);
 
   async function handleStatus(memo: Memo, nextStatus: "inbox" | "done") {
     if (memo.status === "note" || memo.status === nextStatus || pendingStatusesRef.current.has(memo.id) || pendingPinsRef.current.has(memo.id)) return;
@@ -402,7 +418,7 @@ export function MemosView({
     const result = await updateMemoAction(editing.id, input).catch(() => ({ ok: false as const, message: "随记暂时无法保存，请重试" }));
     if (!result.ok) return result;
     clearMemoCache();
-    updateTagCounts(editing.tags, result.memo.tags);
+    updateTagCounts(editing.tags, result.memo.tags, editing.status === "note" ? "note" : "todo");
     const matchesView = viewRef.current === "all" || viewRef.current === "today" || viewRef.current === result.memo.status;
     setItems((current) => matchesView
       ? current.map((item) => (item.id === result.memo.id ? result.memo : item))
@@ -425,7 +441,7 @@ export function MemosView({
       return;
     }
     clearMemoCache();
-    updateTagCounts(deleting.tags, []);
+    updateTagCounts(deleting.tags, [], deleting.status === "note" ? "note" : "todo");
     setItems((current) => current.filter((item) => item.id !== id));
     setTotal((value) => Math.max(0, value - 1));
     setTotals((current) => ({ ...current, [deleting.status]: Math.max(0, current[deleting.status] - 1) }));
@@ -438,21 +454,47 @@ export function MemosView({
   const busy = loading || changingQuery;
   const hasMore = !busy && !error && items.length < total;
   const hasFilters = Boolean(appliedQuery || tag || selectedDate);
-  const pinnedItems = items.filter((memo) => memo.status === "note" && memo.pinnedAt)
+  const localIds = new Set(outbox.records.map((row) => row.memo.id));
+  const visibleItems = items.filter((memo) => !localIds.has(memo.id));
+  const pinnedItems = visibleItems.filter((memo) => memo.status === "note" && memo.pinnedAt)
     .sort((a, b) => b.pinnedAt!.localeCompare(a.pinnedAt!) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-  const dayGroups = groupByCreatedDate(items.filter((memo) => !(memo.status === "note" && memo.pinnedAt)), timeZone);
+  const dayGroups = groupByCreatedDate(visibleItems.filter((memo) => !(memo.status === "note" && memo.pinnedAt)), timeZone);
   const todayKey = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date());
+  const suggestionsFor = (type: MemoTagType) => tagSuggestions.filter((item) => item.type === type);
+
+  async function renameTag(from: string, to: string) {
+    if (!managingTags) return { ok: false as const, message: "请重新打开标签管理后重试" };
+    try {
+      const pending = await listLocalMemos(userId);
+      if (pending.some((row) => (row.memo.status === "note" ? "note" : "todo") === managingTags)) {
+        return { ok: false as const, message: `还有待同步${managingTags === "note" ? "笔记" : "待办"}，请先完成云端同步后重试` };
+      }
+    } catch { return { ok: false as const, message: "本机队列暂时无法读取，请保留输入，恢复后重试" }; }
+    const result = await renameMemoTagAction({ type: managingTags, from, to });
+    if (!result.ok) return result;
+    clearMemoCache();
+    requestRef.current += 1;
+    summaryRequestRef.current += 1;
+    const currentType = viewRef.current === "note" ? "note" : viewRef.current === "inbox" || viewRef.current === "done" ? "todo" : filtersRef.current.tagType;
+    // Legacy unscoped tag links are narrowed to the renamed category.
+    if (filtersRef.current.tag === from && (!currentType || currentType === managingTags)) update({ tag: to, tagType: managingTags }, "replace");
+    else void load(viewRef.current, 0, true);
+    void refreshSummary();
+    return result;
+  }
+
   const renderItem = (memo: Memo) => (
     <MemoItem key={memo.id} memo={memo} statusPending={pendingStatuses.includes(memo.id)} pinPending={pendingPins.includes(memo.id)}
       onStatus={(_id, next) => void handleStatus(memo, next)} onPin={(item) => void handlePin(item)}
-      onEdit={setEditing} onDelete={setDeleting} activeTag={tag} onTag={selectTag} />
+      onEdit={setEditing} onDelete={setDeleting} activeTag={!tagType || tagType === (memo.status === "note" ? "note" : "todo") ? tag : undefined} onTag={(name) => selectTag(name, memo.status === "note" ? "note" : "todo")} />
   );
   return (
     <CollectionShell
       sidebar={{
-        kind: "memos", email, settings, tags: tagSuggestions.filter((item) => item.count > 0 || item.name === tag),
+        kind: "memos", email, settings, tags: [], memoTags: tagSuggestions, memoTagType: tagType,
         tag: tag ?? null, memosInbox: totals.inbox, memoTotals: totals, memoView: view,
         onMemoView: selectView, onTag: (name) => selectTag(name ?? undefined), actionLabel: "写随记",
+        onMemoTag: selectTag, onManageMemoTags: setManagingTags,
         onCreate: () => {
           captureRef.current?.scrollIntoView({ block: "center" });
           setTimeout(() => captureRef.current?.querySelector<HTMLTextAreaElement>("div:not([hidden]) > section > textarea")?.focus(), 0);
@@ -481,12 +523,14 @@ export function MemosView({
             </div>
           )}
           <div hidden={activeCapture !== "note"}>
-            <NoteCapture key={userId} userId={userId} active={activeCapture === "note"} onSaved={handleSaved} tagSuggestions={tagSuggestions} onTagCreated={rememberTag} />
+            <NoteCapture key={userId} userId={userId} active={activeCapture === "note"} saveLocal={outbox.enqueue} tagSuggestions={suggestionsFor("note")} onTagCreated={(name) => rememberTag(name, "note")} />
           </div>
           <div hidden={activeCapture !== "inbox"}>
-            <TodoCapture key={userId} userId={userId} active={activeCapture === "inbox"} onSaved={handleSaved} tagSuggestions={tagSuggestions} onTagCreated={rememberTag} />
+            <TodoCapture key={userId} userId={userId} active={activeCapture === "inbox"} saveLocal={outbox.enqueue} tagSuggestions={suggestionsFor("todo")} onTagCreated={(name) => rememberTag(name, "todo")} />
           </div>
         </div>
+
+        <MemoSyncPanel userId={userId} {...outbox} onRetry={outbox.retry} />
 
         <div className="memo-toolbar flex-wrap items-center justify-between gap-y-3 pb-3">
           <p className="text-[13px] text-muted" aria-live="polite">{busy ? "正在查找…" : error ? "暂时无法读取随记" : `共 ${total} 条随记`}</p>
@@ -510,7 +554,7 @@ export function MemosView({
         {hasFilters && (
           <div className="memo-filter-summary" aria-label="当前筛选">
             {tag && <button type="button" className="chip chip-active max-w-full" aria-label="清除标签筛选" onClick={() => selectTag()}>
-              <span className="min-w-0 truncate">{tag}</span><CloseIcon size={12} className="shrink-0" />
+              <span className="min-w-0 truncate">{tagType ? `${tagType === "note" ? "笔记" : "待办"} · ` : ""}{tag}</span><CloseIcon size={12} className="shrink-0" />
             </button>}
             {selectedDate && <button type="button" className="chip chip-active" aria-label="清除日期筛选" onClick={() => selectDate()}><CalendarIcon size={12} />{selectedDate}<CloseIcon size={12} /></button>}
             {appliedQuery && <span className="min-w-0 truncate text-[12px] text-muted" title={appliedQuery}>搜索：{appliedQuery}</span>}
@@ -580,11 +624,12 @@ export function MemosView({
         )}
 
       {calendarOpen && <MemoDatePicker value={selectedDate} onSelect={selectDate} onClose={() => setCalendarOpen(false)} />}
+      {managingTags && <MemoTagManagerDialog type={managingTags} tags={suggestionsFor(managingTags).filter((item) => item.count > 0)} onRename={renameTag} onClose={() => setManagingTags(null)} />}
       {editing && (
         <MemoEditDialog
           memo={editing}
-          tagSuggestions={tagSuggestions}
-          onTagCreated={rememberTag}
+          tagSuggestions={suggestionsFor(editing.status === "note" ? "note" : "todo")}
+          onTagCreated={(name) => rememberTag(name, editing.status === "note" ? "note" : "todo")}
           onCancel={() => setEditing(null)}
           onSave={saveEdit}
         />

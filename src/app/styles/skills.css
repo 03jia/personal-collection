@@ -91,11 +91,6 @@
   text-align: center;
 }
 
-.discovery-results {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-
 .discovery-row {
   display: flex;
   min-height: 76px;

@@ -34,6 +34,7 @@ export default async function MemosPage({ searchParams }: {
 
   return (
     <MemosView
+      key={user.id}
       userId={user.id}
       email={user.email}
       settings={settings}

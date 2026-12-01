@@ -9,10 +9,11 @@ import { notifyFailure } from "@/lib/action-feedback";
 import { siteDomain } from "@/lib/validation";
 import { MemoTagPicker, type MemoTagSuggestion } from "./memo-tag-picker";
 import { useMemoDraft } from "./use-memo-draft";
+import type { LocalMemoInput } from "../local-outbox";
 
 export type MemoCaptureProps = {
   userId: string;
-  onSaved: (memo: Memo) => void;
+  saveLocal: (input: LocalMemoInput) => Promise<ActionResult<{ memo: Memo }>>;
   tagSuggestions?: MemoTagSuggestion[];
   onTagCreated?: (tag: string) => void;
   active?: boolean;
@@ -22,7 +23,7 @@ export type MemoCaptureInput = { body: string; tags: string[] };
 
 export function MemoCapture({
   userId,
-  onSaved,
+  saveLocal,
   tagSuggestions = [],
   onTagCreated,
   active = true,
@@ -31,7 +32,7 @@ export function MemoCapture({
   countLabel,
   placeholder,
   submitLabel,
-  onSubmit,
+  status,
   draftEntry,
 }: MemoCaptureProps & {
   title: string;
@@ -39,7 +40,7 @@ export function MemoCapture({
   countLabel: string;
   placeholder: string;
   submitLabel: string;
-  onSubmit: (input: MemoCaptureInput) => Promise<ActionResult<{ memo: Memo }>>;
+  status: "note" | "inbox";
   draftEntry: "note" | "todo";
 }) {
   const { body, tags, setBody, setTags, clearDraft, storageStatus, ready } = useMemoDraft(userId, draftEntry);
@@ -71,16 +72,15 @@ export function MemoCapture({
     submittingRef.current = true;
     setSaving(true);
     try {
-      const result = await onSubmit({ body, tags });
+      const result = await saveLocal({ body, tags, status });
       if (!result.ok) {
         notifyFailure(result);
         return;
       }
-      onSaved(result.memo);
       clearDraft();
       setTagPickerOpen(false);
     } catch {
-      notifyFailure({ message: "随记暂时无法保存，请重试" });
+      notifyFailure({ message: "本机暂时无法保存，请保留当前输入后重试" });
     } finally {
       submittingRef.current = false;
       setSaving(false);
@@ -131,7 +131,7 @@ export function MemoCapture({
           <kbd>Enter</kbd> 保存 <span aria-hidden>·</span> <kbd>Shift+Enter</kbd> 换行
         </p>
         <button type="button" className="btn btn-primary btn-sm" disabled={saving || !body.trim()} onClick={() => void submit()}>
-          {saving ? "保存中…" : submitLabel}
+          {saving ? "本机保存中…" : submitLabel}
         </button>
       </div>
     </section>

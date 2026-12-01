@@ -568,6 +568,11 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 ## 7. 渲染与状态
 
+- 新建随记采用本机优先队列：`local-outbox.ts` 使用原生 IndexedDB 数据库 `pc.memos.outbox.v1`、`pending` store，复合键 `[memo.userId,memo.id]`、`userId` 索引，仅保存未确认上传的新增记录。按事务 `complete` 而非单条 request success 确认本机保存；之后清当前草稿并展示。UUID 与设备创建时间在本机生成，上传沿用同一编号；不增加运行时依赖、数据库字段或迁移。`fake-indexeddb` 仅用于开发测试。
+- `useMemoOutbox` 恢复当前账号队列、串行上传，单次等待上限 15 秒，失败保留并按 2/4/8/16/32/60 秒退避；网络恢复、聚焦和页面可见时尝试，支持逐条手动重试。`syncMemoAction` 先鉴权，校验预期账号与会话一致，再按现有主键插入；冲突只读取 `(id,userId)` 现有记录，不覆盖云端编辑。仅收到数据库确认并成功移除本机项后更新云端视图；按编号去重，旧读取不能覆盖写入反馈。
+- 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
+- 标签摘要 `listMemoTags` 按 `status=note` 与 `inbox/done` 派生 note/todo，返回 `{type,name,count}`，不新增表或字段；记录/编辑建议按同一分组过滤。全部/今日的精确标签筛选额外使用 `tagType`，类型视图由 status 限定，旧无类型标签 URL 保持兼容。`renameMemoTagAction` 在 requireUser/guard/zod 后调用参数化更新，where 同时限定 userId、对应 status 与原标签；`array_replace` 后按首次位置去重。客户端提交前读取本机队列，存在该类型待上传项时保留输入并要求先同步；不改变不可变上传协议，也不改草稿。成功失效列表缓存、刷新摘要/已加载页并将当前原标签筛选替换为新名称。
+- 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
 - `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。
 - 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取未完成待办数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；笔记不计入提醒，不新增全局状态。
 - `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。三个功能入口横向切换，目录仅渲染当前功能内容，共用折叠记忆和移动抽屉。

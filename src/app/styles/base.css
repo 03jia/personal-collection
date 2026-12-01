@@ -1,5 +1,7 @@
 * {
   border-color: var(--border);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 html {
@@ -176,20 +178,44 @@ html {
   animation-delay: 220ms;
 }
 
-.rail-scroll,
-.scroll-area {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+/* Standard properties take precedence; older WebKit keeps the same palette. */
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+
+  @media not (pointer: coarse) {
+    ::-webkit-scrollbar {
+      width: var(--scrollbar-size);
+      height: var(--scrollbar-size);
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: var(--scrollbar-track);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: var(--radius-control);
+      background: var(--scrollbar-thumb);
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
+  }
 }
 
-.rail-scroll::-webkit-scrollbar,
-.scroll-area::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+@media (pointer: coarse), (forced-colors: active) {
+  * {
+    scrollbar-width: auto;
+  }
 }
 
-.rail-scroll::-webkit-scrollbar-thumb,
-.scroll-area::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: var(--border);
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
 }

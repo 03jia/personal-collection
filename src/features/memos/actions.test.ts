@@ -4,6 +4,7 @@ const {
   requireUserMock,
   revalidatePathMock,
   createMemoMock,
+  syncMemoMock,
   updateMemoMock,
   setMemoStatusMock,
   setMemoPinnedMock,
@@ -13,10 +14,12 @@ const {
   listMemoTagsMock,
   listMemoDaysMock,
   getFirstMemoCreatedAtMock,
+  renameMemoTagMock,
 } = vi.hoisted(() => ({
   requireUserMock: vi.fn(async () => ({ id: "11111111-1111-4111-8111-111111111111" })),
   revalidatePathMock: vi.fn(),
   createMemoMock: vi.fn(),
+  syncMemoMock: vi.fn(),
   updateMemoMock: vi.fn(),
   setMemoStatusMock: vi.fn(),
   setMemoPinnedMock: vi.fn(),
@@ -26,12 +29,14 @@ const {
   listMemoTagsMock: vi.fn(),
   listMemoDaysMock: vi.fn(),
   getFirstMemoCreatedAtMock: vi.fn(),
+  renameMemoTagMock: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/server/auth/session", () => ({ requireUser: requireUserMock }));
 vi.mock("@/server/db/memos", () => ({
   createMemo: createMemoMock,
+  syncMemo: syncMemoMock,
   updateMemo: updateMemoMock,
   setMemoStatus: setMemoStatusMock,
   setMemoPinned: setMemoPinnedMock,
@@ -41,10 +46,12 @@ vi.mock("@/server/db/memos", () => ({
   listMemoTags: listMemoTagsMock,
   listMemoDays: listMemoDaysMock,
   getFirstMemoCreatedAt: getFirstMemoCreatedAtMock,
+  renameMemoTag: renameMemoTagMock,
 }));
 
 import {
   createMemoAction,
+  syncMemoAction,
   deleteMemoAction,
   listMemosAction,
   getMemoSummaryAction,
@@ -52,6 +59,7 @@ import {
   setMemoStatusAction,
   setMemoPinnedAction,
   updateMemoAction,
+  renameMemoTagAction,
 } from "./actions";
 
 const userId = "11111111-1111-4111-8111-111111111111";
@@ -70,6 +78,48 @@ const memo = {
 };
 
 describe("memos actions", () => {
+  it("renames a tag only for the authenticated user and requested category", async () => {
+    renameMemoTagMock.mockResolvedValue(2);
+    await expect(renameMemoTagAction({ type: "todo", from: " 阅读 ", to: " 学习 " })).resolves.toEqual({ ok: true, updated: 2 });
+    expect(renameMemoTagMock).toHaveBeenCalledWith(userId, "todo", "阅读", "学习");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/memos");
+  });
+
+  it("validates renames, skips identical names and blocks expired sessions", async () => {
+    for (const change of [{ type: "all" }, { from: " " }, { to: "字".repeat(21) }]) {
+      await expect(renameMemoTagAction({ type: "note", from: "阅读", to: "学习", ...change })).resolves.toMatchObject({ ok: false });
+    }
+    await expect(renameMemoTagAction({ type: "note", from: "阅读", to: "阅读" })).resolves.toEqual({ ok: true, updated: 0 });
+    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
+    await expect(renameMemoTagAction({ type: "note", from: "阅读", to: "学习" })).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+    expect(renameMemoTagMock).not.toHaveBeenCalled();
+  });
+  it("uploads a local memo with its stable id, original time and authenticated owner", async () => {
+    syncMemoMock.mockResolvedValue(memo);
+    await expect(syncMemoAction({ clientId: memoId, expectedUserId: userId, createdAt: memo.createdAt,
+      body: "本机记录", tags: ["本地"], status: "note" })).resolves.toEqual({ ok: true, memo });
+    expect(syncMemoMock).toHaveBeenCalledWith({ id: memoId, userId, createdAt: new Date(memo.createdAt),
+      body: "本机记录", tags: ["本地"], status: "note", sourceUrl: null });
+  });
+
+  it("never uploads an old account's local queue into the current account", async () => {
+    await expect(syncMemoAction({ clientId: memoId, expectedUserId: memoId, createdAt: memo.createdAt,
+      body: "其他账号的本机记录", tags: [], status: "note" })).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+    expect(syncMemoMock).not.toHaveBeenCalled();
+  });
+
+  it("validates the complete sync envelope and refuses foreign id collisions", async () => {
+    const input = { clientId: memoId, expectedUserId: userId, createdAt: memo.createdAt, body: "记录", tags: [], status: "note" };
+    for (const change of [{ clientId: "invalid" }, { expectedUserId: undefined }, { createdAt: "yesterday" }, { body: " " }, { status: "done" }]) {
+      await expect(syncMemoAction({ ...input, ...change })).resolves.toMatchObject({ ok: false });
+    }
+    expect(syncMemoMock).not.toHaveBeenCalled();
+    syncMemoMock.mockResolvedValue(null);
+    await expect(syncMemoAction(input)).resolves.toMatchObject({ ok: false });
+    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
+    await expect(syncMemoAction(input)).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+    expect(syncMemoMock).toHaveBeenCalledTimes(1);
+  });
   it("pins a note for the authenticated user and returns the canonical pin timestamp", async () => {
     const pinned = { ...memo, status: "note", pinnedAt: "2026-12-01T01:00:00.000Z" };
     setMemoPinnedMock.mockResolvedValue(pinned);
@@ -130,7 +180,7 @@ describe("memos actions", () => {
     deleteMemoMock.mockResolvedValue(true);
     listMemosMock.mockResolvedValue([memo]);
     countMemosMock.mockResolvedValue(1);
-    listMemoTagsMock.mockResolvedValue([{ name: "待办", count: 4 }]);
+    listMemoTagsMock.mockResolvedValue([{ type: "todo", name: "待办", count: 4 }]);
     listMemoDaysMock.mockResolvedValue([{ date: "2026-11-29", inbox: 2, total: 5 }]);
     getFirstMemoCreatedAtMock.mockResolvedValue("2026-10-13T16:30:00.000Z");
   });
@@ -326,7 +376,7 @@ describe("memos actions", () => {
     const range = { createdFrom: "2026-11-28T16:00:00.000Z", createdBefore: "2026-11-29T16:00:00.000Z" };
     countMemosMock.mockResolvedValueOnce(6).mockResolvedValueOnce(4).mockResolvedValueOnce(7).mockResolvedValueOnce(3);
     await expect(getMemoSummaryAction({ ...range, userId: "another-user", tag: "ignored" })).resolves.toEqual({
-      ok: true, totals: { note: 6, inbox: 4, done: 7, today: 3 }, tags: [{ name: "待办", count: 4 }],
+      ok: true, totals: { note: 6, inbox: 4, done: 7, today: 3 }, tags: [{ type: "todo", name: "待办", count: 4 }],
     });
     expect(countMemosMock.mock.calls.map(([input]) => input)).toEqual([
       { userId, status: "note" }, { userId, status: "inbox" }, { userId, status: "done" }, { userId, ...range },

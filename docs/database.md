@@ -270,6 +270,10 @@ create index auth_tokens_user_type_idx on auth_tokens (user_id, type);
 
 随记独立于收藏分类，不要求有 URL，不对来源去重。
 
+新建随记的本机同步沿用现有 UUID 主键：`syncMemo` 接收客户端稳定编号和设备创建时间，插入使用 `ON CONFLICT (id) DO NOTHING`；冲突后只按 `(id,user_id)` 取回现有记录，不覆盖其内容或后续编辑，其他账号的编号返回空结果。此功能没有新增字段、索引或 SQL 迁移，无需重跑 `0009` / `0010`。浏览器 IndexedDB 仅保存尚未确认上传的新增记录，详见 architecture §7；设备时钟不准可能影响创建日期归组。
+
+笔记/待办标签继续使用 `tags text[]`，按 `status=note` / `inbox,done` 分组聚合，不共享同名标签的计数或管理操作。重命名按当前 `user_id`、类型对应 status 和原标签限定更新，数组替换后按首次位置去重，保留正文、状态、创建时间等字段，仅更新 tags/updated_at。无需新增标签表、类型列或迁移。
+
 | 字段 | 类型 | 约束 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 随记 ID |

@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { parseMemoUrlState, serializeMemoUrlState, toMemoQuery } from "./url-state";
 
 describe("memo URL state", () => {
+  it("round-trips the category of same-named tags in all/today and drops invalid or redundant categories", () => {
+    const state = { view: "all" as const, q: "", tag: "工作", tagType: "todo" as const };
+    expect(parseMemoUrlState(new URLSearchParams(serializeMemoUrlState(state)))).toEqual(state);
+    expect(toMemoQuery(state)).toEqual({ tag: "工作", tagType: "todo" });
+    expect(toMemoQuery({ ...state, view: "today" })).toMatchObject({ tag: "工作", tagType: "todo" });
+    expect(parseMemoUrlState({ tag: "工作", tagType: "other" })).toEqual({ view: "all", q: "", tag: "工作" });
+    expect(parseMemoUrlState({ tagType: "note" })).toEqual({ view: "all", q: "" });
+    expect(parseMemoUrlState({ view: "note", tag: "工作", tagType: "todo" })).toEqual({ view: "note", q: "", tag: "工作" });
+    expect(toMemoQuery({ ...state, view: "done" })).toEqual({ status: "done", tag: "工作" });
+  });
   it("defaults to all records and round-trips the dedicated notes view", () => {
     expect(parseMemoUrlState({})).toEqual({ view: "all", q: "" });
     expect(serializeMemoUrlState({ view: "all", q: "" })).toBe("");

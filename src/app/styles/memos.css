@@ -10,6 +10,73 @@
     padding-bottom: 20px;
   }
 
+  .memo-sync-panel {
+    margin-top: 20px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 20px;
+  }
+
+  .memo-item-header {
+    display: grid;
+    gap: 8px;
+  }
+
+  .memo-item-heading {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .memo-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--radius-control);
+    background: var(--subtle);
+    padding: 4px 8px;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 550;
+  }
+
+  .memo-done-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .memo-sync-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .memo-sync-state[data-state="failed"] {
+    color: var(--accent);
+  }
+
+  .memo-sync-feedback {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .memo-sync-feedback p {
+    flex-basis: 100%;
+    color: var(--accent);
+  }
+
   .memo-capture {
     margin-top: 20px;
     border: 1px solid var(--border);
@@ -105,6 +172,39 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+
+  .memo-tag-categories {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    padding: 4px;
+  }
+
+  .memo-tag-category {
+    display: flex;
+    min-width: 0;
+    min-height: 36px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: var(--radius-control);
+    color: var(--muted);
+    font-size: 12px;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  .memo-tag-category:hover,
+  .memo-tag-category.is-selected {
+    background: var(--subtle);
+    color: var(--ink);
+  }
+
+  .memo-tag-category.is-selected {
+    font-weight: 550;
   }
 
   .memo-index-tag,
@@ -688,6 +788,12 @@
     .memo-tag-trigger,
     .memo-selected-tag button,
     .memo-tag-panel-footer .btn,
+    .memo-sync-panel .btn,
+    .memo-tag-manager .btn,
+    .memo-tag-manager .field,
+    .memo-tag-manage,
+    .memo-tag-category,
+    .memo-sidebar-tag-group .side-group,
     .memo-capture-footer .btn {
       min-height: 44px;
     }

@@ -1,10 +1,12 @@
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import type { ComponentProps } from "react";
 import type { Memo } from "@/server/db/memos";
-import { createMemoAction, deleteMemoAction, getMemoSummaryAction, listMemoDaysAction, listMemosAction, setMemoPinnedAction, setMemoStatusAction, updateMemoAction } from "../actions";
+import { syncMemoAction, deleteMemoAction, getMemoSummaryAction, listMemoDaysAction, listMemosAction, renameMemoTagAction, setMemoPinnedAction, setMemoStatusAction, updateMemoAction } from "../actions";
+import { addLocalMemo } from "../local-outbox";
 import { MemosView as ActualMemosView } from "./memos-view";
 import { clearMemoCache, getMemoCache, memoCacheKey, setMemoCache } from "./memo-cache";
 import { parseMemoUrlState } from "../url-state";
@@ -36,7 +38,7 @@ vi.mock("next/navigation", async () => {
 });
 
 vi.mock("../actions", () => ({
-  createMemoAction: vi.fn(),
+  syncMemoAction: vi.fn(),
   updateMemoAction: vi.fn(),
   setMemoStatusAction: vi.fn(),
   setMemoPinnedAction: vi.fn(),
@@ -44,15 +46,19 @@ vi.mock("../actions", () => ({
   listMemosAction: vi.fn(),
   getMemoSummaryAction: vi.fn(),
   listMemoDaysAction: vi.fn(async () => ({ ok: true, days: [], firstCreatedAt: "2026-01-01T00:00:00.000Z" })),
+  renameMemoTagAction: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 beforeEach(() => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
   localStorage.clear();
   clearMemoCache();
   window.history.replaceState(null, "", "/memos?view=inbox");
 });
+afterEach(() => vi.restoreAllMocks());
 
 const memo: Memo = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -75,9 +81,62 @@ describe("MemosView tags", () => {
     vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [memo], total: 1 });
   });
 
+  it("keeps note and todo suggestions separate in capture and edit", async () => {
+    window.history.replaceState(null, "", "/memos");
+    const user = userEvent.setup();
+    render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0}
+      initialTags={[{ type: "note", name: "灵感", count: 2 }, { type: "todo", name: "任务", count: 3 }]} />);
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    expect(screen.getByRole("button", { name: "选择标签 灵感" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "选择标签 任务" })).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    expect(screen.getByRole("button", { name: "选择标签 任务" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "选择标签 灵感" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "编辑" }));
+    const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
+    await user.click(dialog.getByRole("button", { name: "添加标签" }));
+    expect(dialog.getByRole("button", { name: "选择标签 任务" })).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "选择标签 灵感" })).not.toBeInTheDocument();
+  });
+
+  it("renames only the selected tag category and moves the active filter to its new name", async () => {
+    window.history.replaceState(null, "", "/memos?tag=工作&tagType=note");
+    const user = userEvent.setup();
+    vi.mocked(renameMemoTagAction).mockResolvedValue({ ok: true, updated: 1 });
+    render(<MemosView initialItems={[]} initialInboxTotal={1} initialNoteTotal={1} initialDoneTotal={0}
+      initialTags={[{ type: "note", name: "工作", count: 1 }, { type: "todo", name: "工作", count: 1 }]} />);
+    await user.click(screen.getByRole("button", { name: "管理笔记标签" }));
+    await user.click(screen.getByRole("button", { name: "重命名标签 工作" }));
+    const field = screen.getByLabelText("把标签 工作 重命名为");
+    await user.clear(field);
+    await user.type(field, "项目{Enter}");
+    await waitFor(() => expect(renameMemoTagAction).toHaveBeenCalledWith({ type: "note", from: "工作", to: "项目" }));
+    await waitFor(() => expect(listMemosAction).toHaveBeenLastCalledWith({ tag: "项目", tagType: "note", offset: 0 }));
+    expect(new URLSearchParams(window.location.search).get("tag")).toBe("项目");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "待办标签" }));
+    expect(within(screen.getByRole("group", { name: "待办标签筛选" })).getByRole("button", { name: "筛选随记标签 工作" })).toBeInTheDocument();
+  });
+
+  it("keeps immutable unsynced uploads intact and asks to sync before renaming their category", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await addLocalMemo(memo.userId, { body: "未同步待办", tags: ["工作"], status: "inbox" });
+    const user = userEvent.setup();
+    render(<MemosView initialItems={[]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[{ type: "todo", name: "工作", count: 1 }]} />);
+    await user.click(screen.getByRole("button", { name: "管理待办标签" }));
+    await user.click(screen.getByRole("button", { name: "重命名标签 工作" }));
+    const field = screen.getByLabelText("把标签 工作 重命名为");
+    await user.clear(field);
+    await user.type(field, "项目{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("还有待同步待办");
+    expect(field).toHaveValue("项目");
+    expect(renameMemoTagAction).not.toHaveBeenCalled();
+  });
+
   it("keeps a newly created tag available as a suggestion after clearing the capture", async () => {
     const user = userEvent.setup();
-    vi.mocked(createMemoAction).mockResolvedValue({
+    vi.mocked(syncMemoAction).mockResolvedValue({
       ok: true,
       memo: { ...memo, tags: ["临时信息"] },
     });
@@ -89,6 +148,7 @@ describe("MemosView tags", () => {
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "临时信息{Enter}");
     await user.type(screen.getByRole("textbox", { name: "待办事项" }), "周一交水费{Enter}");
 
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue(""));
     await user.click(screen.getByRole("button", { name: "添加标签" }));
     expect(await screen.findByRole("button", { name: "选择标签 临时信息" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue("");
@@ -106,7 +166,7 @@ describe("MemosView tags", () => {
         initialItems={[memo]}
         initialInboxTotal={1}
         initialDoneTotal={0}
-        initialTags={[{ name: "待办", count: 1 }, { name: "阅读", count: 1 }]}
+        initialTags={[{ type: "todo", name: "待办", count: 1 }, { type: "todo", name: "阅读", count: 1 }]}
       />,
     );
 
@@ -133,11 +193,11 @@ describe("MemosView tags", () => {
         initialItems={[memo]}
         initialInboxTotal={1}
         initialDoneTotal={0}
-        initialTags={[{ name: "待办", count: 2 }, { name: "阅读", count: 1 }]}
+        initialTags={[{ type: "todo", name: "待办", count: 2 }, { type: "todo", name: "阅读", count: 1 }]}
       />,
     );
 
-    const filters = within(screen.getByRole("group", { name: "按标签筛选" }));
+    const filters = within(screen.getByRole("group", { name: "待办标签筛选" }));
     const todoTag = filters.getByRole("button", { name: "筛选随记标签 待办" });
     await user.click(todoTag);
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "inbox", tag: "待办", offset: 0 });
@@ -269,14 +329,14 @@ describe("MemosView filters", () => {
     renderView();
     await user.click(screen.getByRole("button", { name: "筛选标签 待办" }));
     await user.click(screen.getByRole("button", { name: "全部随记" }));
-    expect(listMemosAction).toHaveBeenLastCalledWith({ tag: "待办", offset: 0 });
+    expect(listMemosAction).toHaveBeenLastCalledWith({ tag: "待办", tagType: "todo", offset: 0 });
     await user.click(screen.getByRole("button", { name: "今日记录" }));
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     const end = new Date(start);
     end.setDate(end.getDate() + 1);
     expect(listMemosAction).toHaveBeenLastCalledWith({
-      tag: "待办", offset: 0, createdFrom: start.toISOString(), createdBefore: end.toISOString(),
+      tag: "待办", tagType: "todo", offset: 0, createdFrom: start.toISOString(), createdBefore: end.toISOString(),
     });
     expect(screen.getByRole("heading", { level: 1, name: "今日记录" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "收起侧栏" }));
@@ -301,16 +361,16 @@ describe("MemosView filters", () => {
   it("refreshes global counts and tags after saving without changing the selected view", async () => {
     const user = userEvent.setup();
     vi.mocked(getMemoSummaryAction).mockResolvedValue({
-      ok: true, totals: { note: 0, inbox: 40, done: 20, today: 35 }, tags: [{ name: "服务端标签", count: 30 }],
+      ok: true, totals: { note: 0, inbox: 40, done: 20, today: 35 }, tags: [{ type: "todo", name: "服务端标签", count: 30 }],
     });
     renderView();
     expect(await screen.findByRole("button", { name: "筛选随记标签 服务端标签" })).toHaveTextContent("30");
     expect(screen.getByRole("button", { name: "今日记录" })).toHaveTextContent("35");
     await user.click(screen.getByRole("button", { name: "全部随记" }));
     await user.click(within(screen.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
-    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new" } });
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new" } });
     vi.mocked(getMemoSummaryAction).mockResolvedValue({
-      ok: true, totals: { note: 0, inbox: 41, done: 20, today: 36 }, tags: [{ name: "服务端标签", count: 31 }],
+      ok: true, totals: { note: 0, inbox: 41, done: 20, today: 36 }, tags: [{ type: "todo", name: "服务端标签", count: 31 }],
     });
     await user.type(screen.getByRole("textbox", { name: "待办事项" }), "新增{Enter}");
     await waitFor(() => expect(screen.getByRole("button", { name: "全部随记" })).toHaveTextContent("61"));
@@ -354,7 +414,7 @@ describe("MemosView filters", () => {
     let finishOld!: (value: Awaited<ReturnType<typeof getMemoSummaryAction>>) => void;
     vi.mocked(getMemoSummaryAction).mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; }));
     renderView();
-    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo });
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo });
     vi.mocked(getMemoSummaryAction).mockResolvedValueOnce({ ok: true, totals: { note: 0, inbox: 9, done: 2, today: 8 }, tags: [] });
     await user.type(screen.getByRole("textbox", { name: "待办事项" }), "新增{Enter}");
     await waitFor(() => expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("9"));
@@ -450,10 +510,10 @@ describe("MemosView filters", () => {
     const user = userEvent.setup();
     renderView();
     await user.click(screen.getByRole("button", { name: "筛选标签 待办" }));
-    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "unrelated", body: "买菜", tags: [] } });
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "unrelated", body: "买菜", tags: [] } });
     await user.type(screen.getByRole("textbox", { name: "待办事项" }), "买菜{Enter}");
     await waitFor(() => expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue(""));
-    expect(screen.queryByText("买菜")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("买菜")).not.toBeInTheDocument());
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "inbox", tag: "待办", offset: 0 });
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("2");
   });
@@ -580,7 +640,7 @@ describe("MemosView recovery", () => {
     let finishOld!: (result: Awaited<ReturnType<typeof listMemosAction>>) => void;
     renderView();
     const added = { ...memo, id: "new", body: "新增的虚构记录" };
-    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo: added });
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: added });
     vi.mocked(listMemosAction).mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; }));
     const capture = screen.getByRole("textbox", { name: "待办事项" });
     fireEvent.change(capture, { target: { value: added.body } });
@@ -612,10 +672,10 @@ describe("MemosView recovery", () => {
     let failPage!: (result: Awaited<ReturnType<typeof listMemosAction>>) => void;
     vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: records.slice(0, 20), total: records.length + 1 });
     vi.mocked(listMemosAction).mockReturnValueOnce(new Promise((resolve) => { failPage = resolve; }));
-    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new", body: "新建记录" } });
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new", body: "新建记录" } });
     await user.type(screen.getByRole("textbox", { name: "待办事项" }), "新建记录{Enter}");
     const more = screen.getByRole("button", { name: "加载更多" });
-    expect(more).toBeDisabled();
+    await waitFor(() => expect(more).toBeDisabled());
     await user.click(more);
     expect(listMemosAction).toHaveBeenCalledTimes(3);
     expect(screen.getAllByRole("article")).toHaveLength(41);
@@ -643,11 +703,12 @@ describe("MemosView recovery", () => {
 
     if (operation === "create") {
       const added = { ...memo, id: "new", body: "新建记录" };
-      vi.mocked(createMemoAction).mockImplementationOnce(async () => {
+      vi.mocked(syncMemoAction).mockImplementationOnce(async () => {
         records = [added, ...records];
         return { ok: true, memo: added };
       });
       await user.type(screen.getByRole("textbox", { name: "待办事项" }), "新建记录{Enter}");
+      await waitFor(() => expect(listMemosAction).toHaveBeenCalledTimes(3));
     } else if (operation === "edit") {
       await user.click(card().getByRole("button", { name: "编辑" }));
       const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
@@ -744,7 +805,7 @@ describe("MemosView URL", () => {
 
   it("uses push for views and tags, replace for search, and follows back and forward", async () => {
     const user = userEvent.setup();
-    render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[{ name: "待办", count: 1 }]} />);
+    render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[{ type: "todo", name: "待办", count: 1 }]} />);
     const initialLength = window.history.length;
     await user.click(screen.getByRole("button", { name: "已完成" }));
     expect(window.location.search).toBe("?view=done");
@@ -917,10 +978,10 @@ describe("MemosView notes and actions", () => {
 
   it("keeps ordinary notes out of the pending list and counts after capture", async () => {
     vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [note, memo], total: 2 });
-    vi.mocked(createMemoAction).mockResolvedValue({ ok: true, memo: note });
+    vi.mocked(syncMemoAction).mockResolvedValue({ ok: true, memo: note });
     render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
     await userEvent.setup().type(screen.getByRole("textbox", { name: "笔记正文" }), `${note.body}{Enter}`);
-    expect(createMemoAction).toHaveBeenCalledWith({ body: note.body, tags: [], status: "note" });
+    await waitFor(() => expect(syncMemoAction).toHaveBeenCalledWith(expect.objectContaining({ body: note.body, tags: [], status: "note" })));
     expect(await screen.findByText(note.body)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "笔记" })).toHaveTextContent("1");
@@ -987,9 +1048,9 @@ describe("MemosView notes and actions", () => {
     await user.click(screen.getByRole("button", { name: "待处理" }));
     expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue("待办草稿");
     expect(screen.getByRole("button", { name: "移除标签 任务" })).toBeInTheDocument();
-    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, body: "待办草稿", tags: ["任务"] } });
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, body: "待办草稿", tags: ["任务"] } });
     await user.click(screen.getByRole("button", { name: "添加待办" }));
-    expect(createMemoAction).toHaveBeenLastCalledWith({ body: "待办草稿", tags: ["任务"], status: "inbox" });
+    await waitFor(() => expect(syncMemoAction).toHaveBeenLastCalledWith(expect.objectContaining({ body: "待办草稿", tags: ["任务"], status: "inbox" })));
     expect(todoInput).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "笔记" }));
     expect(screen.getByRole("textbox", { name: "笔记正文" })).toHaveValue("笔记草稿");
@@ -1005,8 +1066,8 @@ describe("MemosView notes and actions", () => {
   });
 
   it("clears only the saved note draft and leaves the active todo focused", async () => {
-    let finish!: (value: Awaited<ReturnType<typeof createMemoAction>>) => void;
-    vi.mocked(createMemoAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    let finish!: (value: Awaited<ReturnType<typeof syncMemoAction>>) => void;
+    vi.mocked(syncMemoAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [note], total: 1 });
     render(<MemosView initialItems={[]} initialInboxTotal={0} initialDoneTotal={0} initialTags={[]} />);
     const user = userEvent.setup();

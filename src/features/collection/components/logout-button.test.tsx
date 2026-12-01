@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     }),
     clearMemoCache: vi.fn(() => { order.push("clear-memos"); }),
     clearMemoDrafts: vi.fn(() => { order.push("clear-drafts"); }),
+    countLocalMemos: vi.fn(async () => 0),
   };
 });
 
@@ -27,6 +28,7 @@ vi.mock("./collection-cache", () => ({
 }));
 vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: mocks.clearMemoCache }));
 vi.mock("@/features/memos/components/use-memo-draft", () => ({ clearMemoDrafts: mocks.clearMemoDrafts }));
+vi.mock("@/features/memos/local-outbox", () => ({ countLocalMemos: mocks.countLocalMemos }));
 
 describe("LogoutButton", () => {
   beforeEach(() => {
@@ -35,6 +37,21 @@ describe("LogoutButton", () => {
     mocks.clearCollectionCache.mockClear();
     mocks.clearMemoCache.mockClear();
     mocks.clearMemoDrafts.mockClear();
+    mocks.countLocalMemos.mockResolvedValue(0);
+  });
+
+  it("warns about pending local records and preserves them when logout is confirmed", async () => {
+    mocks.countLocalMemos.mockResolvedValue(2);
+    const user = userEvent.setup();
+    render(<LogoutButton collapsed={false} />);
+    await user.click(screen.getByRole("button", { name: "退出登录" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("未同步的随记");
+    expect(mocks.logoutAction).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(mocks.clearMemoDrafts).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "退出登录" }));
+    await user.click(await screen.findByRole("button", { name: "保留本机记录并退出" }));
+    await waitFor(() => expect(mocks.logoutAction).toHaveBeenCalledTimes(1));
   });
 
   it("clears the collection cache before calling the logout action", async () => {

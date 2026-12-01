@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
+import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, CloudCheckIcon, CloudOffIcon, CloudUploadIcon, HardDriveIcon, ListTodoIcon, NotebookPenIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
 import type { Memo } from "@/server/db/memos";
 import { formatRelativeTime } from "@/lib/format";
 import { siteDomain, safeHttpUrl } from "@/lib/validation";
@@ -17,6 +17,9 @@ export function MemoItem({
   onTag,
   statusPending = false,
   pinPending = false,
+  syncState,
+  syncError,
+  onRetry,
 }: {
   memo: Memo;
   onStatus: (id: string, status: "inbox" | "done") => void;
@@ -27,12 +30,21 @@ export function MemoItem({
   onTag: (tag: string) => void;
   statusPending?: boolean;
   pinPending?: boolean;
+  syncState?: "pending" | "syncing" | "failed";
+  syncError?: string | null;
+  onRetry?: () => void;
 }) {
   const source = safeHttpUrl(memo.sourceUrl);
   const domain = siteDomain(source);
   const bodyRef = useRef<HTMLParagraphElement>(null);
   const [canCollapse, setCanCollapse] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const sync = {
+    pending: { Icon: HardDriveIcon, text: "仅本机", label: "仅本机保存 · 等待同步" },
+    syncing: { Icon: CloudUploadIcon, text: "同步中", label: "本机已保存 · 正在同步" },
+    failed: { Icon: CloudOffIcon, text: "同步失败", label: "本机已保存 · 云端同步失败" },
+    synced: { Icon: CloudCheckIcon, text: "已同步云端", label: "已同步云端" },
+  }[syncState ?? "synced"];
 
   useEffect(() => {
     const element = bodyRef.current;
@@ -50,20 +62,28 @@ export function MemoItem({
 
   return (
     <article className="memo-item">
-      <div className="memo-item-meta">
-        <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
-        <span className="inline-flex items-center gap-1">
-          {memo.status === "done" && <CheckIcon size={12} />}
-          {{ note: "笔记", inbox: "待办", done: "已完成" }[memo.status]}
+      <header className="memo-item-header">
+        <div className="memo-item-heading">
+          <span className="memo-kind" data-type={memo.status === "note" ? "note" : "todo"}>
+            {memo.status === "note" ? <NotebookPenIcon size={14} /> : <ListTodoIcon size={14} />}
+            {memo.status === "note" ? "笔记" : "待办"}
+          </span>
+          {memo.status === "done" && <span className="memo-done-label"><CheckIcon size={12} />已完成</span>}
           {memo.status === "note" && (
-            <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
+            <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button ml-auto" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
               title={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"} aria-pressed={Boolean(memo.pinnedAt)} aria-busy={pinPending}
-              disabled={statusPending || pinPending} onClick={() => onPin(memo)}>
+              disabled={Boolean(syncState) || statusPending || pinPending} onClick={() => onPin(memo)}>
               <PinIcon size={14} />
             </button>
           )}
-        </span>
-      </div>
+        </div>
+        <div className="memo-item-meta">
+          <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
+          <div className="memo-sync-state" role="status" aria-label={sync.label} title={sync.label} data-state={syncState ?? "synced"}>
+            <sync.Icon size={14} /><span>{sync.text}</span>
+          </div>
+        </div>
+      </header>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <p ref={bodyRef} className={`memo-body whitespace-pre-wrap ${expanded ? "" : "is-collapsed"}`}>
           {memo.body}
@@ -96,6 +116,7 @@ export function MemoItem({
               type="button"
               aria-label={`筛选标签 ${tag}`}
               aria-pressed={activeTag === tag}
+              disabled={Boolean(syncState)}
               onClick={() => onTag(tag)}
               title={tag}
               className={`chip min-h-8 max-w-full px-2.5 text-[11px] ${activeTag === tag ? "chip-active" : ""}`}
@@ -106,17 +127,23 @@ export function MemoItem({
         </div>}
       </div>
 
+      {syncState && <div className="memo-sync-feedback">
+        {syncError && <p>{syncError}</p>}
+        <button type="button" className="btn btn-secondary btn-sm" disabled={syncState === "syncing"}
+          onClick={onRetry} aria-label={`重新同步：${memo.body.slice(0, 30)}`}>重新同步</button>
+      </div>}
+
       <div className="memo-item-actions">
         {memo.status !== "note" && <button
           type="button"
           className="btn btn-sm btn-secondary memo-status-button"
-          disabled={statusPending || pinPending}
+          disabled={Boolean(syncState) || statusPending || pinPending}
           onClick={() => onStatus(memo.id, memo.status === "inbox" ? "done" : "inbox")}
         >
           <CheckIcon size={13} />
           {memo.status === "done" ? "转回待处理" : "标记已完成"}
         </button>}
-        <button type="button" className="icon-button ml-auto" aria-label="编辑" title="编辑" onClick={() => onEdit(memo)}>
+        <button type="button" className="icon-button ml-auto" aria-label="编辑" title={syncState ? "云端同步后可编辑" : "编辑"} disabled={Boolean(syncState)} onClick={() => onEdit(memo)}>
           <PenIcon size={15} />
         </button>
         {source && (
@@ -129,7 +156,7 @@ export function MemoItem({
             <BookmarkIcon size={15} />
           </Link>
         )}
-        <button type="button" className="icon-button hover:text-accent" aria-label="删除" title="删除" onClick={() => onDelete(memo)}>
+        <button type="button" className="icon-button hover:text-accent" aria-label="删除" title={syncState ? "云端同步后可删除" : "删除"} disabled={Boolean(syncState)} onClick={() => onDelete(memo)}>
           <TrashIcon size={15} />
         </button>
       </div>

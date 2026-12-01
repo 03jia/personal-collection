@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memo } from "@/server/db/memos";
-import { createMemoAction } from "@/features/memos/actions";
+import type { ActionResult } from "../actions";
+import type { LocalMemoInput } from "../local-outbox";
 import { NoteCapture } from "./note-capture";
 import { TodoCapture } from "./todo-capture";
 
@@ -19,9 +20,7 @@ const memo: Memo = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
-vi.mock("@/features/memos/actions", () => ({
-  createMemoAction: vi.fn(async () => ({ ok: true, memo })),
-}));
+const saveLocal = vi.fn<(input: LocalMemoInput) => Promise<ActionResult<{ memo: Memo }>>>();
 
 describe.each([
   { name: "NoteCapture", Capture: NoteCapture, status: "note", inputName: "笔记正文", saveName: "保存笔记", countName: "笔记字数" },
@@ -30,30 +29,30 @@ describe.each([
   beforeEach(() => {
     localStorage.clear();
     vi.resetAllMocks();
-    vi.mocked(createMemoAction).mockResolvedValue({ ok: true, memo });
+    vi.mocked(saveLocal).mockResolvedValue({ ok: true, memo });
   });
 
   it("creates its own record type without an action checkbox", async () => {
     const user = userEvent.setup();
-    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     expect(screen.queryByRole("checkbox", { name: "需要行动" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: inputName }), "留下内容{Enter}");
-    expect(createMemoAction).toHaveBeenLastCalledWith({ body: "留下内容", tags: [], status });
+    expect(saveLocal).toHaveBeenLastCalledWith({ body: "留下内容", tags: [], status });
   });
 
   it("restores this entry after remounting and clears its local draft only on successful save", async () => {
     const user = userEvent.setup();
-    const first = render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    const first = render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     await user.type(screen.getByRole("textbox", { name: inputName }), "刷新前的记录");
     await user.click(screen.getByRole("button", { name: "添加标签" }));
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "恢复标签{Enter}");
     first.unmount();
-    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     expect(screen.getByRole("textbox", { name: inputName })).toHaveValue("刷新前的记录");
     expect(screen.getByRole("button", { name: "移除标签 恢复标签" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("已恢复此设备上的草稿");
     const key = `pc.memos.draft.v1:${memo.userId}:${status === "note" ? "note" : "todo"}`;
-    vi.mocked(createMemoAction).mockResolvedValueOnce({ ok: false, message: "请重试" });
+    vi.mocked(saveLocal).mockResolvedValueOnce({ ok: false, message: "请重试" });
     await user.click(screen.getByRole("button", { name: saveName }));
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ body: "刷新前的记录", tags: ["恢复标签"] });
     await user.click(screen.getByRole("button", { name: saveName }));
@@ -61,79 +60,74 @@ describe.each([
     expect(screen.getByRole("textbox", { name: inputName })).toHaveValue("");
   });
 
-  it("retains the draft and can retry after a rejected request", async () => {
-    vi.mocked(createMemoAction).mockRejectedValueOnce(new Error("offline"));
+  it("retains the draft and can retry after a rejected local write", async () => {
+    vi.mocked(saveLocal).mockRejectedValueOnce(new Error("offline"));
     const user = userEvent.setup();
-    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     const input = screen.getByRole("textbox", { name: inputName });
     await user.type(input, "失败也要保留{Enter}");
     expect(input).toHaveValue("失败也要保留");
     expect(input).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(createMemoAction).toHaveBeenLastCalledWith({ body: "失败也要保留", tags: [], status });
+    expect(saveLocal).toHaveBeenLastCalledWith({ body: "失败也要保留", tags: [], status });
     expect(input).toHaveValue("");
   });
 
   it("submits on Enter and keeps focus after clearing", async () => {
     const user = userEvent.setup();
-    const onSaved = vi.fn();
-    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
 
     const input = screen.getByRole("textbox", { name: inputName });
     await user.type(input, "测试");
     await user.keyboard("{Enter}");
 
-    expect(onSaved).toHaveBeenCalledWith(memo);
+    expect(saveLocal).toHaveBeenCalled();
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
   });
 
   it("uses Shift+Enter for a newline", async () => {
     const user = userEvent.setup();
-    const onSaved = vi.fn();
-    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     const input = screen.getByRole("textbox", { name: inputName });
 
     await user.type(input, "第一行");
     await user.keyboard("{Shift>}{Enter}{/Shift}");
     await user.type(input, "第二行");
 
-    expect(onSaved).not.toHaveBeenCalled();
+    expect(saveLocal).not.toHaveBeenCalled();
     expect(input).toHaveValue("第一行\n第二行");
   });
 
   it("saves using the visible button and disables it for an empty draft", async () => {
     const user = userEvent.setup();
-    const onSaved = vi.fn();
-    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     const save = screen.getByRole("button", { name: saveName });
     expect(save).toBeDisabled();
 
     await user.type(screen.getByRole("textbox", { name: inputName }), "用按钮记录");
     await user.click(save);
 
-    expect(createMemoAction).toHaveBeenCalledWith({ body: "用按钮记录", tags: [], status });
-    expect(onSaved).toHaveBeenCalledWith(memo);
+    expect(saveLocal).toHaveBeenCalledWith({ body: "用按钮记录", tags: [], status });
+    expect(saveLocal).toHaveBeenCalled();
     expect(save).toBeDisabled();
   });
 
   it("does not submit while an input method is composing", async () => {
-    const onSaved = vi.fn();
-    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     const input = screen.getByRole("textbox", { name: inputName });
     await userEvent.setup().type(input, "测试");
 
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
 
-    expect(onSaved).not.toHaveBeenCalled();
+    expect(saveLocal).not.toHaveBeenCalled();
   });
 
-  it("only submits once while the first request is pending", async () => {
+  it("only submits once while the local transaction is pending", async () => {
     const user = userEvent.setup();
-    const onSaved = vi.fn();
-    const action = vi.mocked(createMemoAction);
+    const action = vi.mocked(saveLocal);
     action.mockReturnValueOnce(new Promise(() => {}) as never);
-    render(<Capture userId={memo.userId} onSaved={onSaved} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     const input = screen.getByRole("textbox", { name: inputName });
     await user.type(input, "测试");
     await user.keyboard("{Enter}{Enter}{Enter}");
@@ -144,14 +138,13 @@ describe.each([
 
   it("keeps Enter in the tag field local, saves selected tags with the memo, and clears them on success", async () => {
     const user = userEvent.setup();
-    const onSaved = vi.fn();
     const onTagCreated = vi.fn();
-    const action = vi.mocked(createMemoAction);
+    const action = vi.mocked(saveLocal);
     action.mockResolvedValueOnce({ ok: true, memo: { ...memo, tags: ["临时信息", "待办"] } });
     render(
       <Capture
         userId={memo.userId}
-        onSaved={onSaved}
+        saveLocal={saveLocal}
         tagSuggestions={[{ name: "待办", count: 3 }]}
         onTagCreated={onTagCreated}
       />,
@@ -173,7 +166,6 @@ describe.each([
     await user.keyboard("{Enter}");
 
     expect(action).toHaveBeenCalledWith({ body: "周一交水费", tags: ["临时信息", "待办"], status });
-    expect(onSaved).toHaveBeenCalledWith({ ...memo, tags: ["临时信息", "待办"] });
     expect(bodyInput).toHaveValue("");
     expect(bodyInput).toHaveFocus();
     expect(screen.queryByRole("button", { name: "移除标签 临时信息" })).not.toBeInTheDocument();
@@ -182,9 +174,9 @@ describe.each([
 
   it("keeps the body and tags when saving fails", async () => {
     const user = userEvent.setup();
-    const action = vi.mocked(createMemoAction);
+    const action = vi.mocked(saveLocal);
     action.mockResolvedValueOnce({ ok: false, message: "请稍后重试" });
-    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
 
     await user.click(screen.getByRole("button", { name: "添加标签" }));
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "待办{Enter}");
@@ -199,7 +191,7 @@ describe.each([
 
   it("shows the draft length and keeps save instructions alongside a recognized source", async () => {
     const user = userEvent.setup();
-    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     const input = screen.getByRole("textbox", { name: inputName });
     const body = "读 https://example.com/article";
     await user.type(input, body);
@@ -211,7 +203,7 @@ describe.each([
 
   it("collapses the tag panel after a successful save", async () => {
     const user = userEvent.setup();
-    render(<Capture userId={memo.userId} onSaved={vi.fn()} />);
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
 
     await user.click(screen.getByRole("button", { name: "添加标签" }));
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "待办{Enter}");
@@ -225,12 +217,12 @@ describe.each([
 
   it("collapses the tag panel when the capture is switched away", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<Capture userId={memo.userId} onSaved={vi.fn()} active />);
+    const { rerender } = render(<Capture userId={memo.userId} saveLocal={saveLocal} active />);
 
     await user.click(screen.getByRole("button", { name: "添加标签" }));
     expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
 
-    rerender(<Capture userId={memo.userId} onSaved={vi.fn()} active={false} />);
+    rerender(<Capture userId={memo.userId} saveLocal={saveLocal} active={false} />);
     expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
   });
 });

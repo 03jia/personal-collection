@@ -17,7 +17,8 @@ export type Memo = {
   updatedAt: string;
 };
 
-export type MemoTag = { name: string; count: number };
+export type MemoTagType = "note" | "todo";
+export type MemoTag = { type: MemoTagType; name: string; count: number };
 export type MemoDayCount = { date: string; inbox: number; total: number };
 
 function toMemo(row: typeof memos.$inferSelect): Memo {
@@ -38,6 +39,7 @@ export type ListMemosInput = {
   createdBefore?: string;
   q?: string;
   tag?: string;
+  tagType?: MemoTagType;
   limit?: number;
   offset?: number;
 };
@@ -47,6 +49,7 @@ function listConditions(input: Omit<ListMemosInput, "limit" | "offset">): SQL[] 
     eq(memos.userId, input.userId),
   ];
   if (input.status) conditions.push(eq(memos.status, input.status));
+  else if (input.tag && input.tagType) conditions.push(memoTagCondition(input.tagType));
   if (input.createdFrom) conditions.push(gte(memos.createdAt, new Date(input.createdFrom)));
   if (input.createdBefore) conditions.push(lt(memos.createdAt, new Date(input.createdBefore)));
   if (input.tag) conditions.push(sql`${input.tag} = any(${memos.tags})`);
@@ -117,12 +120,30 @@ export async function exportMemos(userId: string): Promise<Memo[]> {
 
 export async function listMemoTags(userId: string): Promise<MemoTag[]> {
   return getDb()
-    .select({ name: sql<string>`tag`, count: sql<number>`count(*)::int` })
+    .select({ type: sql<MemoTagType>`type`, name: sql<string>`tag`, count: sql<number>`count(*)::int` })
     .from(
-      sql`(select unnest(${memos.tags}) as tag from ${memos} where ${memos.userId} = ${userId}) memo_tags`,
+      sql`(select case when ${memos.status} = 'note' then 'note' else 'todo' end as type,
+        unnest(${memos.tags}) as tag from ${memos} where ${memos.userId} = ${userId}) memo_tags`,
     )
-    .groupBy(sql`tag`)
+    .groupBy(sql`type`, sql`tag`)
     .orderBy(desc(sql`count(*)`), asc(sql`tag`));
+}
+
+function memoTagCondition(type: MemoTagType): SQL {
+  return type === "note" ? eq(memos.status, "note") : inArray(memos.status, ["inbox", "done"]);
+}
+
+export async function renameMemoTag(userId: string, type: MemoTagType, from: string, to: string): Promise<number> {
+  const rows = await getDb().update(memos).set({
+    tags: sql`(select coalesce(array_agg(tag order by ord), '{}') from (
+      select tag, min(ord) as ord
+      from unnest(array_replace(${memos.tags}, ${from}, ${to})) with ordinality as u(tag, ord)
+      group by tag
+    ) normalized)`,
+    updatedAt: new Date(),
+  }).where(and(eq(memos.userId, userId), memoTagCondition(type), sql`${from} = any(${memos.tags})`))
+    .returning({ id: memos.id });
+  return rows.length;
 }
 
 export async function createMemo(input: {
@@ -134,6 +155,25 @@ export async function createMemo(input: {
 }): Promise<Memo> {
   const rows = await getDb().insert(memos).values(input).returning();
   return toMemo(rows[0]);
+}
+
+export async function syncMemo(input: {
+  id: string;
+  userId: string;
+  body: string;
+  sourceUrl: string | null;
+  tags: string[];
+  status: "note" | "inbox";
+  createdAt: Date;
+}): Promise<Memo | null> {
+  const db = getDb();
+  const inserted = await db.insert(memos).values(input)
+    .onConflictDoNothing({ target: memos.id }).returning();
+  if (inserted[0]) return toMemo(inserted[0]);
+  // A lost response must not create a duplicate or overwrite later cloud edits.
+  const existing = await db.select().from(memos)
+    .where(and(eq(memos.id, input.id), eq(memos.userId, input.userId))).limit(1);
+  return existing[0] ? toMemo(existing[0]) : null;
 }
 
 export async function updateMemo(

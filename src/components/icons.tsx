@@ -6,6 +6,9 @@ import {
   Check,
   ChevronRight,
   CircleCheckBig,
+  CloudCheck,
+  CloudOff,
+  CloudUpload,
   Copy,
   CornerDownLeft,
   Eye,
@@ -13,6 +16,7 @@ import {
   Folder,
   Globe,
   Hash,
+  HardDrive,
   Inbox,
   LayoutGrid,
   List,
@@ -63,6 +67,10 @@ export const TrashIcon = createIcon(Trash2, 14);
 export const FolderIcon = createIcon(Folder, 14);
 export const InboxIcon = createIcon(Inbox, 14);
 export const CheckIcon = createIcon(Check, 14);
+export const CloudCheckIcon = createIcon(CloudCheck, 14);
+export const CloudOffIcon = createIcon(CloudOff, 14);
+export const CloudUploadIcon = createIcon(CloudUpload, 14);
+export const HardDriveIcon = createIcon(HardDrive, 14);
 export const CloseIcon = createIcon(X, 14);
 export const ChevronIcon = createIcon(ChevronRight, 12);
 export const GridIcon = createIcon(LayoutGrid, 14);

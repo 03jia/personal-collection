@@ -5,11 +5,13 @@ import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
 
 export function SidebarTagsDialog({
+  title = "全部标签",
   tags,
   active,
   onSelect,
   onClose,
 }: {
+  title?: string;
   tags: { name: string; count: number }[];
   active: string | null;
   onSelect: (name: string | null) => void;
@@ -21,7 +23,7 @@ export function SidebarTagsDialog({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="sidebar-tags-title" className="modal-title">
-              全部标签
+              {title}
             </h2>
             <p className="modal-hint">共 {tags.length} 个标签，点击即可筛选。</p>
           </div>

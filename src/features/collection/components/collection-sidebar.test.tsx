@@ -77,10 +77,10 @@ describe("CollectionSidebar memos", () => {
     const onNavigate = vi.fn();
     render(<CollectionSidebar
       kind="memos" email={baseProps.email} settings={baseProps.settings}
-      onCreate={vi.fn()} onTag={onTag} onNavigate={onNavigate}
+      onCreate={vi.fn()} onTag={onTag} onMemoTag={onTag} onManageMemoTags={vi.fn()} onNavigate={onNavigate}
       memoView="inbox" onMemoView={onMemoView}
       memoTotals={{ note: 7, inbox: 2, done: 3, today: 4 }} tag="标签9"
-      tags={Array.from({ length: 10 }, (_, i) => ({ name: `标签${i}`, count: 10 - i }))}
+      tags={[]} memoTags={Array.from({ length: 10 }, (_, i) => ({ type: "todo", name: `标签${i}`, count: 10 - i }))}
     />);
     const navigation = within(screen.getByRole("navigation", { name: "随记视图" }));
     expect(navigation.getByRole("button", { name: "全部随记" })).toHaveTextContent("12");
@@ -95,14 +95,14 @@ describe("CollectionSidebar memos", () => {
 
     const activeTag = screen.getByRole("button", { name: "筛选随记标签 标签9" });
     expect(activeTag).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "收起随记标签" }));
+    await user.click(screen.getByRole("button", { name: "收起待办标签" }));
     expect(screen.getByRole("button", { name: "筛选随记标签 标签9" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "筛选随记标签 标签0" })).not.toBeInTheDocument();
     await user.click(activeTag);
-    expect(onTag).toHaveBeenCalledWith(null);
-    await user.click(screen.getByRole("button", { name: "展开随记标签" }));
-    await user.click(screen.getByRole("button", { name: "查看全部 10 个标签" }));
-    expect(screen.getByRole("dialog", { name: "全部标签" })).toBeInTheDocument();
+    expect(onTag).toHaveBeenCalledWith(undefined, "todo");
+    await user.click(screen.getByRole("button", { name: "展开待办标签" }));
+    await user.click(screen.getByRole("button", { name: "查看全部 10 个待办标签" }));
+    expect(screen.getByRole("dialog", { name: "全部待办标签" })).toBeInTheDocument();
   });
 
   it.each(["inbox", "done"] as const)("groups todo states under a non-interactive label and keeps %s selected", async (memoView) => {
@@ -110,7 +110,8 @@ describe("CollectionSidebar memos", () => {
     const onNavigate = vi.fn();
     render(<CollectionSidebar kind="memos" email={baseProps.email} settings={baseProps.settings}
       memoView={memoView} memoTotals={{ note: 7, inbox: 2, done: 3 }} onMemoView={onMemoView}
-      onCreate={vi.fn()} onTag={vi.fn()} onNavigate={onNavigate} tags={[]} tag={null} />);
+      onCreate={vi.fn()} onTag={vi.fn()} onNavigate={onNavigate} tags={[]} tag={null}
+      memoTags={[]} onMemoTag={vi.fn()} onManageMemoTags={vi.fn()} />);
     const navigation = within(screen.getByRole("navigation", { name: "随记视图" }));
     const todos = within(navigation.getByRole("group", { name: "待办" }));
     expect(todos.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["待处理", "已完成"]);

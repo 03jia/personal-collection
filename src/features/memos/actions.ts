@@ -6,10 +6,12 @@ import { requireUser } from "@/server/auth/session";
 import {
   countMemos,
   createMemo,
+  syncMemo,
   deleteMemo,
   getFirstMemoCreatedAt,
   listMemos,
   listMemoTags,
+  renameMemoTag,
   listMemoDays,
   setMemoStatus,
   setMemoPinned,
@@ -22,6 +24,8 @@ import { normalizeUrl } from "@/lib/validation";
 import { extractFirstUrl } from "./parse";
 import {
   createMemoSchema,
+  syncMemoSchema,
+  renameMemoTagSchema,
   memoDateRangeSchema,
   memoCalendarSchema,
   listMemosSchema,
@@ -53,6 +57,36 @@ function revalidateMemoPaths(inboxChanged = false) {
 
 function notFound(): Failure {
   return { ok: false, message: "这条随记不存在或已删除" };
+}
+
+export async function renameMemoTagAction(input: unknown): Promise<ActionResult<{ updated: number }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = renameMemoTagSchema.safeParse(input);
+    if (!parsed.success) return { ok: false as const, message: "请检查标签类型与名称：名称为 1–20 个字符" };
+    const { type, from, to } = parsed.data;
+    if (from === to) return { ok: true as const, updated: 0 };
+    const updated = await renameMemoTag(user.id, type, from, to);
+    revalidateMemoPaths();
+    return { ok: true as const, updated };
+  }, { scope: "memos.tags.rename", fallbackMessage: "标签暂时无法重命名，请保留输入后重试" });
+}
+
+export async function syncMemoAction(input: unknown): Promise<ActionResult<{ memo: Memo }>> {
+  return guard(async () => {
+    const user = await requireUser();
+    const parsed = syncMemoSchema.safeParse(input);
+    if (!parsed.success) return { ok: false as const, message: "本机记录格式不正确，请导出备份后检查正文、标签与记录时间" };
+    const { clientId, expectedUserId, createdAt, body, tags, status, sourceUrl } = parsed.data;
+    if (expectedUserId !== user.id) {
+      return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请重新登录原账号后同步" };
+    }
+    const memo = await syncMemo({ id: clientId, userId: user.id, body, tags, status,
+      createdAt: new Date(createdAt), sourceUrl: normalizeMemoSource(sourceUrl === undefined ? extractFirstUrl(body) : sourceUrl) });
+    if (!memo) return { ok: false as const, message: "记录编号冲突，请先导出本机备份后联系维护者" };
+    revalidateMemoPaths(true);
+    return { ok: true as const, memo };
+  }, { scope: "memos.sync", fallbackMessage: "云端暂时无法同步，本机记录已保留，请稍后重试" });
 }
 
 export async function createMemoAction(

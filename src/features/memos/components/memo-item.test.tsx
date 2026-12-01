@@ -24,6 +24,34 @@ function renderMemo(value: Memo = memo) {
 }
 
 describe("MemoItem card", () => {
+  it.each([
+    ["note", "笔记", "notebook-pen"],
+    ["inbox", "待办", "list-todo"],
+    ["done", "待办", "list-todo"],
+  ] as const)("clearly identifies %s by type before the time and sync details", (status, label, icon) => {
+    renderMemo({ ...memo, status });
+    const badge = document.querySelector(".memo-kind");
+    expect(badge).toHaveTextContent(label);
+    expect(badge?.querySelector(`.lucide-${icon}`)).not.toBeNull();
+    expect(badge?.closest("header")).not.toBeNull();
+    expect(badge!.compareDocumentPosition(document.querySelector("time")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("status", { name: "已同步云端" })).toBeInTheDocument();
+    if (status === "done") expect(screen.getByText("已完成", { exact: true })).toBeInTheDocument();
+  });
+
+  it.each([
+    [undefined, "已同步云端", "cloud-check"],
+    ["pending", "仅本机保存 · 等待同步", "hard-drive"],
+    ["syncing", "本机已保存 · 正在同步", "cloud-upload"],
+    ["failed", "本机已保存 · 云端同步失败", "cloud-off"],
+  ] as const)("shows the %s sync icon and accessible status above the body", (syncState, label, icon) => {
+    render(<MemoItem memo={memo} syncState={syncState} onPin={vi.fn()} onStatus={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} />);
+    const status = screen.getByRole("status", { name: label });
+    expect(status.closest("header")).not.toBeNull();
+    expect(status.querySelector(`.lucide-${icon}`)).not.toBeNull();
+    expect(status.compareDocumentPosition(document.querySelector(".memo-body")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("offers a labelled pin toggle only for notes and exposes its pressed state", async () => {
     const value = { ...memo, status: "note" as const, pinnedAt: "2026-12-01T01:00:00Z" };
     const callbacks = renderMemo(value);

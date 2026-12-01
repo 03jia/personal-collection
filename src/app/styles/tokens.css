@@ -28,6 +28,10 @@
   --border: #dbd0c1;
   --ink: #1b1917;
   --muted: #746a5e;
+  --scrollbar-size: 8px;
+  --scrollbar-thumb: var(--muted);
+  --scrollbar-thumb-hover: var(--ink);
+  --scrollbar-track: transparent;
   --accent: #8c3b22;
   --accent-ink: #fdf7f1;
   --lift-sm: -1px;
