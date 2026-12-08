@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { CollectionShell } from "./collection-shell";
@@ -53,6 +53,7 @@ it("closes the directory and releases scroll lock when switching to desktop, the
     act(() => { media.matches = true; listeners.forEach((fn) => fn()); });
     expect(screen.queryByRole("dialog", { name: "目录" })).not.toBeInTheDocument();
     expect(document.body.style.overflow).not.toBe("hidden");
+    await waitFor(() => expect(document.getElementById("main")).toHaveFocus());
     unmount(); expect(listeners.size).toBe(0);
   } finally { vi.unstubAllGlobals(); }
 });

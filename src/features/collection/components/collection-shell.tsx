@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronIcon, MenuIcon, NotebookPenIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,11 @@ export function CollectionShell({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const menuOpenRef = useRef(false);
+
+  useEffect(() => {
+    menuOpenRef.current = menuOpen;
+  }, [menuOpen]);
 
   useEffect(() => {
     setSidebarCollapsed(readPreference("pc.sidebar", ["open", "collapsed"] as const, "open") === "collapsed");
@@ -32,7 +37,12 @@ export function CollectionShell({
 
   useEffect(() => {
     const media = window.matchMedia?.("(min-width: 768px)");
-    const closeOnDesktop = () => { if (media?.matches) setMenuOpen(false); };
+    const closeOnDesktop = () => {
+      if (!media?.matches || !menuOpenRef.current) return;
+      setMenuOpen(false);
+      // The mobile trigger is hidden at >=768px, so focus a visible region instead.
+      window.setTimeout(() => document.getElementById("main")?.focus({ preventScroll: true }), 0);
+    };
     closeOnDesktop();
     media?.addEventListener("change", closeOnDesktop);
     return () => media?.removeEventListener("change", closeOnDesktop);
