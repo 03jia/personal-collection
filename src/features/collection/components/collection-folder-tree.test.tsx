@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
@@ -98,6 +98,7 @@ describe("CollectionFolderTree", () => {
     expect(await screen.findByText("条目 1")).toBeInTheDocument();
     expect(await screen.findByText("条目 30")).toBeInTheDocument();
     expect(screen.queryByText("条目 31")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /进入文件夹/ })).not.toBeInTheDocument();
 
     expect(mocks.listBookmarksAction).toHaveBeenCalledTimes(2);
     expect(mocks.listBookmarksAction).toHaveBeenNthCalledWith(
@@ -188,6 +189,9 @@ describe("CollectionFolderTree", () => {
     expect(cached?.items).toHaveLength(40);
     expect(cached?.pages).toBe(3);
     expect(screen.queryByRole("button", { name: "加载更多" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /进入文件夹/ })).not.toBeInTheDocument();
+    const regionId = screen.getByRole("button", { name: "收起 项目" }).getAttribute("aria-controls")!;
+    expect(document.getElementById(regionId)?.children).toHaveLength(2);
   });
 
   it("supports keyboard expansion and tabs to the open button", async () => {
@@ -211,7 +215,7 @@ describe("CollectionFolderTree", () => {
     expect(screen.getByRole("button", { name: "打开 项目" })).toHaveFocus();
   });
 
-  it("shows an empty preview for a folder without bookmarks", async () => {
+  it("shows only child folders when there are no direct bookmarks, and nothing for an empty leaf", async () => {
     const user = userEvent.setup();
     mocks.listBookmarksAction.mockResolvedValue({
       ok: true,
@@ -220,11 +224,21 @@ describe("CollectionFolderTree", () => {
       page: 1,
       pageSize: 15,
     });
-    renderTree();
+    const onOpen = renderTree();
 
     await user.click(screen.getByRole("button", { name: "展开 项目" }));
-    expect(await screen.findByText("暂无收藏")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "进入文件夹 项目" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("加载中…")).not.toBeInTheDocument());
+    expect(screen.queryByText("暂无收藏")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /进入文件夹/ })).not.toBeInTheDocument();
+    const parentRegionId = screen.getByRole("button", { name: "收起 项目" }).getAttribute("aria-controls")!;
+    expect(document.getElementById(parentRegionId)?.children).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "展开 子项目" }));
+    await waitFor(() => expect(screen.queryByText("加载中…")).not.toBeInTheDocument());
+    const leafRegionId = screen.getByRole("button", { name: "收起 子项目" }).getAttribute("aria-controls")!;
+    expect(document.getElementById(leafRegionId)).toBeEmptyDOMElement();
+    await user.click(screen.getByRole("button", { name: "打开 子项目" }));
+    expect(onOpen).toHaveBeenCalledWith("f2");
   });
 
   it("renders child folders after expanding", async () => {

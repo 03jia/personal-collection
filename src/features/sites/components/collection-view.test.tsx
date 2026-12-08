@@ -229,8 +229,16 @@ describe("CollectionView folder view mode", () => {
 
     expect(document.querySelectorAll(".bookmark-card")).toHaveLength(0);
     expect(document.querySelectorAll("[data-compact-bookmark]")).toHaveLength(2);
-    expect(screen.getByText("收藏")).toBeInTheDocument();
-    expect(screen.getByText("条目一")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "子文件夹" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "收藏" })).not.toBeInTheDocument();
+    const grid = document.querySelector(".folder-grid")!;
+    expect(grid.children).toHaveLength(13);
+    expect(grid.children[11]).toHaveAttribute("data-compact-bookmark");
+    expect(within(grid as HTMLElement).getByText("条目一")).toBeInTheDocument();
+    for (const action of grid.querySelectorAll(".tip-hint")) {
+      expect(action.getAttribute("data-tip")).toBe(action.getAttribute("aria-label"));
+      expect(action.getAttribute("data-tip")).toBeTruthy();
+    }
   });
 
   it("uses compact rows for direct bookmarks in a mixed list level", async () => {
@@ -243,7 +251,15 @@ describe("CollectionView folder view mode", () => {
 
     expect(document.querySelectorAll("[data-compact-bookmark-row]")).toHaveLength(2);
     expect(document.querySelectorAll(".list-row")).toHaveLength(0);
-    expect(screen.getByText("收藏")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "子文件夹" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "收藏" })).not.toBeInTheDocument();
+    const panel = document.querySelector(".list-panel")!;
+    expect(panel.children).toHaveLength(13);
+    expect(panel.children[11]).toHaveAttribute("data-compact-bookmark-row");
+    for (const action of panel.querySelectorAll(".tip-hint")) {
+      expect(action.getAttribute("data-tip")).toBe(action.getAttribute("aria-label"));
+      expect(action.getAttribute("data-tip")).toBeTruthy();
+    }
   });
 
   it("does not show an empty state when a mixed level has no direct bookmarks", () => {

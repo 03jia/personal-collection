@@ -306,42 +306,42 @@ export function CollectionFolderTree({
             <div id={regionId}>
               {renderRows(item.id, level + 1)}
 
-              <div className="border-b border-border/70 bg-subtle/20">
-                {preview.loading ? (
-                  <p className="px-4 py-5 text-[12px] text-muted">加载中…</p>
-                ) : preview.error && preview.items.length === 0 ? (
-                  <p className="flex items-center gap-3 px-4 py-5 text-[12px] text-muted">
-                    <span>{preview.error}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updatePreview(item.id, { error: null });
-                        void ensurePreview(item.id);
-                      }}
-                      className="underline decoration-border underline-offset-4 hover:text-ink"
-                    >
-                      重试
-                    </button>
-                  </p>
-                ) : preview.items.length === 0 ? (
-                  <p className="px-4 py-5 text-[12px] text-muted">暂无收藏</p>
-                ) : (
-                  preview.items.map((entry) => (
-                    <BookmarkCompactRow
-                      key={entry.id}
-                      item={entry}
-                      selecting={false}
-                      selected={false}
-                      onToggleSelect={() => undefined}
-                      onEdit={() => onEditBookmark(entry)}
-                      onDelete={() => onDeleteBookmark(entry)}
-                    />
-                  ))
-                )}
-              </div>
+              {(preview.loading || preview.error || preview.items.length > 0) && (
+                <div className="border-b border-border/70 bg-subtle/20">
+                  {preview.loading ? (
+                    <p className="px-4 py-5 text-[12px] text-muted">加载中…</p>
+                  ) : preview.error && preview.items.length === 0 ? (
+                    <p className="flex items-center gap-3 px-4 py-5 text-[12px] text-muted">
+                      <span>{preview.error}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updatePreview(item.id, { error: null });
+                          void ensurePreview(item.id);
+                        }}
+                        className="underline decoration-border underline-offset-4 hover:text-ink"
+                      >
+                        重试
+                      </button>
+                    </p>
+                  ) : (
+                    preview.items.map((entry) => (
+                      <BookmarkCompactRow
+                        key={entry.id}
+                        item={entry}
+                        selecting={false}
+                        selected={false}
+                        onToggleSelect={() => undefined}
+                        onEdit={() => onEditBookmark(entry)}
+                        onDelete={() => onDeleteBookmark(entry)}
+                      />
+                    ))
+                  )}
+                </div>
+              )}
 
-              <div className="flex items-center justify-end gap-2 py-2 pr-2">
-                {preview.items.length > 0 && hasMore && (
+              {preview.items.length > 0 && hasMore && (
+                <div className="flex items-center justify-end gap-2 py-2 pr-2">
                   <button
                     type="button"
                     onClick={() => void loadMore(item.id)}
@@ -354,16 +354,8 @@ export function CollectionFolderTree({
                         ? "加载中…"
                         : "加载更多"}
                   </button>
-                )}
-                <button
-                  type="button"
-                  aria-label={`进入文件夹 ${item.name}`}
-                  onClick={() => onOpen(item.id)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  进入文件夹
-                </button>
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>

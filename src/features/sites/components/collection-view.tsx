@@ -537,20 +537,25 @@ export function CollectionView(props: Props) {
         <>
           {showFolders && foldersHere.length > 0 && view === "grid" && (
             <FolderBand
-              title="子文件夹"
               folders={foldersHere}
               onSelect={(id) => update({ folder: id }, "push")}
-            />
+            >
+              {items.map((item) => (
+                <BookmarkCompactCard
+                  key={item.id}
+                  item={item}
+                  selecting={selecting}
+                  selected={selected.has(item.id)}
+                  onToggleSelect={toggleSelect}
+                  onEdit={() => setDialog({ mode: "edit", item })}
+                  onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                />
+              ))}
+            </FolderBand>
           )}
 
           {mixedLevel && view === "list" && (
             <div className="list-panel enter enter-2 mt-8">
-              <div className="border-b border-border px-3">
-                <div className="folder-band-head">
-                  <h2 className="section-label">子文件夹</h2>
-                  <span className="folder-band-count">{foldersHere.length}</span>
-                </div>
-              </div>
               <CollectionFolderTree
                 userId={userId}
                 kind={kind}
@@ -563,27 +568,17 @@ export function CollectionView(props: Props) {
                   setConfirmDelete({ ids: [item.id], title: item.title })
                 }
               />
-              {items.length > 0 && (
-                <>
-                  <div className="border-b border-border px-3">
-                    <div className="folder-band-head">
-                      <h2 className="section-label">收藏</h2>
-                      <span className="folder-band-count">{total}</span>
-                    </div>
-                  </div>
-                  {items.map((item) => (
-                    <BookmarkCompactRow
-                      key={item.id}
-                      item={item}
-                      selecting={selecting}
-                      selected={selected.has(item.id)}
-                      onToggleSelect={toggleSelect}
-                      onEdit={() => setDialog({ mode: "edit", item })}
-                      onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
-                    />
-                  ))}
-                </>
-              )}
+              {items.map((item) => (
+                <BookmarkCompactRow
+                  key={item.id}
+                  item={item}
+                  selecting={selecting}
+                  selected={selected.has(item.id)}
+                  onToggleSelect={toggleSelect}
+                  onEdit={() => setDialog({ mode: "edit", item })}
+                  onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
+                />
+              ))}
             </div>
           )}
 
@@ -611,27 +606,7 @@ export function CollectionView(props: Props) {
               />
             )
           ) : view === "grid" ? (
-            mixedLevel ? (
-              <div className="folder-band">
-                <div className="folder-band-head">
-                  <h2 className="section-label">收藏</h2>
-                  <span className="folder-band-count">{total}</span>
-                </div>
-                <div className="folder-grid stagger">
-                  {items.map((item) => (
-                    <BookmarkCompactCard
-                      key={item.id}
-                      item={item}
-                      selecting={selecting}
-                      selected={selected.has(item.id)}
-                      onToggleSelect={toggleSelect}
-                      onEdit={() => setDialog({ mode: "edit", item })}
-                      onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
-                    />
-                  ))}
-                </div>
-              </div>
-            ) : (
+            mixedLevel ? null : (
               <div className="card-grid stagger mt-8">
                 {items.map((item) => (
                   <BookmarkCard

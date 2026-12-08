@@ -55,20 +55,24 @@ export function FolderBand({
   folders,
   unfiledCount = 0,
   onSelect,
+  children,
 }: {
-  title: string;
+  title?: string;
   folders: Folder[];
   unfiledCount?: number;
   onSelect: (id: string) => void;
+  children?: React.ReactNode;
 }) {
   return (
     <div className="folder-band">
-      <div className="folder-band-head">
-        <h2 className="section-label">{title}</h2>
-        <span className="folder-band-count">
-          {folders.length + (unfiledCount > 0 ? 1 : 0)}
-        </span>
-      </div>
+      {title && (
+        <div className="folder-band-head">
+          <h2 className="section-label">{title}</h2>
+          <span className="folder-band-count">
+            {folders.length + (unfiledCount > 0 ? 1 : 0)}
+          </span>
+        </div>
+      )}
       <div className="folder-grid stagger">
         {folders.map((item) => (
           <button
@@ -111,6 +115,7 @@ export function FolderBand({
             </span>
           </button>
         )}
+        {children}
       </div>
     </div>
   );
