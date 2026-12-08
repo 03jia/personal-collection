@@ -44,14 +44,12 @@ export function MemoTagPicker({
     onOpenChange?.(next);
   };
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const panelId = useId();
   const tagLimitReached = tags.length >= 8;
   const query = draft.trim();
 
   useEffect(() => {
-    if (expanded) inputRef.current?.focus();
-    else setDraft("");
+    if (!expanded) setDraft("");
   }, [expanded]);
 
   function closePicker() {
@@ -68,7 +66,6 @@ export function MemoTagPicker({
     if (!suggestions.some((suggestion) => suggestion.name === tag)) {
       onTagCreated?.(tag);
     }
-    inputRef.current?.focus();
   }
 
   const visibleSuggestions = suggestions
@@ -110,7 +107,7 @@ export function MemoTagPicker({
         <p
           id={draftHintId}
           role="status"
-          className="memo-capture-hint flex-1 text-right self-end"
+          className="memo-capture-hint memo-draft-hint"
         >
           {storageStatus === "restored"
             ? "已恢复此设备上的草稿，退出登录会清除"
@@ -139,7 +136,6 @@ export function MemoTagPicker({
             <div className="memo-tag-search">
               <SearchIcon size={15} />
               <input
-                ref={inputRef}
                 autoComplete="off"
                 aria-label="添加随记标签"
                 value={draft}
@@ -164,8 +160,8 @@ export function MemoTagPicker({
                 disabled={disabled}
                 aria-describedby={`${panelId}-hint`}
               />
-              <span className="text-xs whitespace-nowrap">Enter 创建</span>
-              <CornerDownLeftIcon size={15} />
+              <span className="memo-tag-key-hint text-xs whitespace-nowrap">Enter 创建</span>
+              <CornerDownLeftIcon size={15} className="memo-tag-key-hint" />
             </div>
             {visibleSuggestions.length > 0 && (
               <div className="memo-tag-options">

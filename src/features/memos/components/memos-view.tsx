@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
-import { CalendarIcon, CloseIcon, PinIcon, SearchIcon } from "@/components/icons";
+import { CalendarIcon, ChevronIcon, CloseIcon, PinIcon, SearchIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import { CollectionLoadError } from "@/features/collection/components/collection-parts";
@@ -128,7 +128,10 @@ export function MemosView({
     const id = pinFocusRef.current;
     if (!id || pendingPins.includes(id)) return;
     pinFocusRef.current = null;
-    document.getElementById(`memo-pin-${id}`)?.focus();
+    const button = document.getElementById(`memo-pin-${id}`);
+    const group = button?.closest("details");
+    if (group) group.open = true;
+    button?.focus();
   }, [items, pendingPins]);
 
   const refreshSummary = useCallback(async () => {
@@ -579,12 +582,14 @@ export function MemosView({
         ) : (
           <div className="memo-days" aria-live="polite">
             {pinnedItems.length > 0 && (
-              <section className="memo-day-group" aria-labelledby="memo-pinned-heading">
-                <div className="memo-day-heading">
+              <details className="memo-day-group memo-pinned" aria-labelledby="memo-pinned-heading">
+                <summary className="memo-pinned-summary">
                   <h2 id="memo-pinned-heading" className="flex items-center gap-2 text-ink"><PinIcon size={15} />置顶笔记</h2>
-                </div>
+                  <span className="memo-tag-count">{pinnedItems.length} 条</span>
+                  <ChevronIcon size={14} className="memo-pinned-chevron" />
+                </summary>
                 <div className="memo-list">{pinnedItems.map(renderItem)}</div>
-              </section>
+              </details>
             )}
             {dayGroups.map((group) => (
               <section

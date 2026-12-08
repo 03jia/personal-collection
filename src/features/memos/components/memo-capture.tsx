@@ -53,10 +53,6 @@ export function MemoCapture({
   const draftHintId = useId();
 
   useEffect(() => {
-    if (active && ready && !saving) textareaRef.current?.focus();
-  }, [active, ready, saving]);
-
-  useEffect(() => {
     const field = textareaRef.current;
     if (!field || !active) return;
     field.style.height = "auto";
@@ -99,12 +95,6 @@ export function MemoCapture({
         ref={textareaRef}
         value={body}
         onChange={(event) => setBody(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey) return;
-          if (event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          void submit();
-        }}
         disabled={saving || !ready}
         rows={3}
         maxLength={5000}
@@ -128,7 +118,7 @@ export function MemoCapture({
 
       <div className="memo-capture-footer">
         <p id={hintId} className="memo-capture-hint">
-          <kbd>Enter</kbd> 保存 <span aria-hidden>·</span> <kbd>Shift+Enter</kbd> 换行
+          <kbd>Enter</kbd> 换行 <span aria-hidden>·</span> 点击按钮保存
         </p>
         <button type="button" className="btn btn-primary btn-sm" disabled={saving || !body.trim()} onClick={() => void submit()}>
           {saving ? "本机保存中…" : submitLabel}

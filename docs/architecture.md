@@ -68,6 +68,7 @@ src/app
   skills/page.tsx         # Skills 收藏页，服务端取数
   save/page.tsx           # Bookmarklet 保存页，服务端鉴权并预填
   memos/page.tsx          # 随记页，requirePageUser("/memos") 后取首屏与标签建议
+  me/page.tsx             # 个人中心，requirePageUser("/me") 后取当前用户公开资料与待办数
   login/page.tsx          # 登录 / 注册页
   api/export/route.ts     # 数据导出（JSON / 浏览器书签 HTML）
 
@@ -82,7 +83,10 @@ src/features/collection
   url-state.ts            # 筛选状态解析与序列化
   use-url-state.ts        # 客户端 URL 状态同步
   components/
-    collection-shell.tsx  # 侧栏、移动端菜单与顶栏
+    collection-shell.tsx  # 桌面侧栏、手机导航/目录面板与顶栏
+    collection-directory.tsx # 桌面/手机复用的当前业务目录
+    mobile-bottom-nav.tsx # 网站 / Skill / 随记 / 我的真实路由链接
+    mobile-directory-sheet.tsx # 复用 Modal 的手机目录面板
     collection-parts.tsx  # 页头、文件夹卡片、选择栏与空状态
     collection-folder-tree.tsx # 可展开文件夹树、预览与加载更多
     collection-cache.ts   # 客户端列表内存缓存、LRU 与请求去重
@@ -451,7 +455,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 `deleteFolder` 先读取该账号全部文件夹，在内存中构建子树，再一次性删除这些 id。由于 `bookmarks.folder_id` 是 `ON DELETE SET NULL`，树内收藏不会被删除，而是变为未分类。
 
-删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与移动端抽屉的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，用于提前返回可读提示，并发窗口由数据库唯一索引兜住（根级为 `folders_user_root_name_unique`，生产库已于 2026-11-27 执行迁移 `0008`）。
+删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与手机目录面板的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，用于提前返回可读提示，并发窗口由数据库唯一索引兜住（根级为 `folders_user_root_name_unique`，生产库已于 2026-11-27 执行迁移 `0008`）。
 
 `/sites` 与 `/skills` 各自提供 `loading.tsx` 骨架屏；分类导航使用 `useLinkStatus` 显示 pending 指示，切换时先给出即时反馈，再等待服务端数据。
 
@@ -578,6 +582,8 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 ## 7. 渲染与状态
 
+手机四项底部导航与 `/me` 个人中心已经接入当前应用；需求与边界见[手机导航需求](./features/mobile-navigation/REQUIREMENTS.md)、[技术设计](./features/mobile-navigation/TECH_DESIGN.md)和[实施计划](./plans/plan-2026-12-03-1224.md#第二阶段手机四项导航与个人中心实施中)。
+
 - 新建随记采用本机优先队列：`local-outbox.ts` 使用原生 IndexedDB 数据库 `pc.memos.outbox.v1`、`pending` store，复合键 `[memo.userId,memo.id]`、`userId` 索引，仅保存未确认上传的新增记录。按事务 `complete` 而非单条 request success 确认本机保存；之后清当前草稿并展示。UUID 与设备创建时间在本机生成，上传沿用同一编号；不增加运行时依赖、数据库字段或迁移。`fake-indexeddb` 仅用于开发测试。
 - `useMemoOutbox` 恢复当前账号队列、串行上传，单次等待上限 15 秒，失败保留并按 2/4/8/16/32/60 秒退避；网络恢复、聚焦和页面可见时尝试，支持逐条手动重试。`syncMemoAction` 先鉴权，校验预期账号与会话一致，再按现有主键插入；冲突只读取 `(id,userId)` 现有记录，不覆盖云端编辑。仅收到数据库确认并成功移除本机项后更新云端视图；按编号去重，旧读取不能覆盖写入反馈。
 - 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
@@ -585,18 +591,18 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
 - `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。
 - 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取未完成待办数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；笔记不计入提醒，不新增全局状态。
-- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。三个功能入口横向切换，目录仅渲染当前功能内容，共用折叠记忆和移动抽屉。
+- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。桌面保留三个功能入口与当前目录侧栏；手机改用四项底部真实路由导航和 `MobileDirectorySheet`，目录选择仍调用原 URL 更新回调。
 - 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；侧栏将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
-- 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，仅可见入口聚焦。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。侧栏以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
+- 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，隐藏入口不可聚焦；挂载、草稿恢复、入口切换与保存结束均不主动聚焦输入。正文保留原生 Enter 换行，仅按钮触发保存；标签面板展开和选择建议不自动聚焦输入，完成仍归还触发按钮焦点。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。侧栏以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
 - 独立 `memo-cache.ts` 使用当前标签页模块级 Map，最多 50 组、按 LRU 淘汰；键为当前用户 id 和 `toMemoQuery` 构造的完整查询（含实际 ISO 日期区间），值为 items / total / pages。同键同 offset 的请求通过 Promise 去重；`clearMemoCache()` 清 Map、在途表并递增 epoch，使写入前响应无法重新填缓存。初次 SSR 保留服务端快照，挂载后恢复缓存并后台重校验；全部成功才写缓存，后台失败保留已有内容。创建、编辑、处理、撤销、删除成功后清空缓存，乐观处理开始时也清空，结束再次失效；退出表单同时清空收藏和随记缓存，不改服务端退出 Action。
 - `useMemoDraft(userId, entry)` 只持久化两个新建入口的正文和已选标签，键为 `pc.memos.draft.v1:<userId>:<note|todo>`。SSR 和首次 hydration 保持空稿，挂载后用 zod 校验并恢复；编辑事件立即写入，不依赖离页计时器。空稿移除，成功只清除对应快照，不删除其他页面更新后的草稿。退出表单调用 `clearMemoDrafts()` 清理此站点全部随记草稿，保留主题等其他键；同页自定义事件与跨页 `pc.memos.draft-reset` 存储事件清空已挂载草稿并停止后续写回。存储异常只影响本机保护提示，不阻止正式创建或退出。草稿不加密、不跨设备、不进入导出、URL 或数据库；同账号多页并行编辑以最后一次编辑写入为准，不提供合并或历史版本。
 - 随记列表在成功读取时记录查询键与已加载页数；写后按同一查询的已加载页数并行重读（每页 20 条），全部成功才去重、整体替换，后台刷新期间暂禁加载更多。未命中的新查询从第一页开始，失败复用 `CollectionLoadError` 原位重试；分页/后台失败保留现有内容，传输异常映射为可读提示。处理开始时使旧读取失效，失败只恢复原筛选内的本地条目及数量；编辑成功后也重新对账，使先前读取无法覆盖新正文。侧栏状态总数以独立摘要及本地写入反馈维护，列表结果只更新当前筛选总数。
 - 设备挂载后以本地零点和下一日零点生成 ISO 半开区间，今日列表查询全部三种状态；定时器在跨午夜时刷新区间、摘要和当前今日列表。只读 `getMemoSummaryAction` 对当前用户统计 note、inbox、done、today 与全部标签，不受搜索/分页影响；成功写入后重新读取，并以独立请求序号丢弃旧摘要。
 - 置顶使用 `memos.pinned_at` 可空时间（`0010_memo_pins.sql` 已于 2026-12-01 在当前应用连接的生产库执行并只读核验，详见 database 迁移记录）。`setMemoPinned` 原子限定 `(id, userId, status=note)`，置顶用 `coalesce(pinned_at, now())` 保留首次时间、取消置空；普通编辑保留，待办状态更新不能命中笔记。列表先应用完整筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，避免只排序首屏；JSON 白名单包含 pinnedAt。其他环境仍须先应用新列再部署对应查询代码；真实置顶写入交互未在本轮验收。
-- 客户端只在置顶成功后应用服务端时间，按笔记/置顶时间形成独立区，其余按设备本地创建日期合组；开始与结束失效缓存，成功或失败均后台对账全部已加载页，失败保留内容。同条置顶和状态请求互斥，置顶不改状态总数。
+- 客户端只在置顶成功后应用服务端时间，按笔记/置顶时间形成默认折叠的原生 details 独立区（summary 显示条数），置顶按钮分区后恢复焦点时展开所在 details，其余按设备本地创建日期合组；开始与结束失效缓存，成功或失败均后台对账全部已加载页，失败保留内容。同条置顶和状态请求互斥，置顶不改状态总数。
 - 随记的未置顶记录按创建时间倒序，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
 - `MemoDatePicker` 复用 `Modal`，打开或切月时通过 `listMemoDaysAction` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
-- `settings` 快照从页面经 `CollectionView` / `SkillsView` / `MemosView` 和 `CollectionShell` 传到侧栏；底部齿轮直接打开现有设置模态框，保存资料后 `router.refresh()` 重新取数。
+- `settings` 快照从 `/sites`、`/skills`、`/memos` 页面传给桌面侧栏；其设置入口仍直接打开现有模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行读取 `getPublicSettings(user.id)` 与未完成待办数，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。
 - 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL；挂载后应用，接受首帧的一次切换。
@@ -616,7 +622,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 ### 7.1 PWA 安装与公开离线回退
 
-- 使用 Next.js 15 内置 `MetadataRoute.Manifest`，无需 PWA 依赖。应用 ID `/`、scope `/`、启动页 `/memos`，根布局声明 manifest、图标、Apple Web App 与浅深色 theme-color。图标由现有 `public/icon.svg` 派生；maskable 的原标识缩至 384px 后置于 512px 不透明白底中央，主体位于中心安全区。
+- 使用 Next.js 15 内置 `MetadataRoute.Manifest`，无需 PWA 依赖。应用 ID `/`、scope `/`、启动页 `/memos`，根布局声明 manifest、图标、Apple Web App、`viewportFit: cover` 与浅深色 theme-color；`PwaProvider` 挂载后读取 CSS `--bg` 同步两个 theme-color 元标签，监听 `data-theme` 和系统主题变化并在卸载时清理。手机目录面板复用 `Modal` 管理焦点、Escape 与背景滚动锁，按断点卸载面板；顶栏和正文底部同步安全区留白。图标由现有 `public/icon.svg` 派生；maskable 的原标识缩至 384px 后置于 512px 不透明白底中央，主体位于中心安全区。
 - 实际生产浏览器验收发现 Next.js 15 的流式 metadata 把 manifest 放入 body，Chrome 报 `no-manifest`；使用官方 `htmlLimitedBots: /.*/` 配置关闭 metadata 流式输出，使 manifest 与 Apple 标签位于初始 head。当前页面 metadata 均为静态声明，没有新增取数；今后引入异步 `generateMetadata` 时需同时评估其阻塞首字节的代价。
 - 根布局的客户端 `PwaProvider` 在设置未打开时也接收 `beforeinstallprompt`，只在用户点击后使用一次安装事件；处理取消、失败、`appinstalled`、`display-mode: standalone` 和 iOS `navigator.standalone`，卸载时移除监听。支持情况不影响页面取数、认证或原同步。
 - 只在 production 且支持 Service Worker 时注册 `/sw.js`，scope 为 `/`，`updateViaCache: none`；注册失败不阻断原功能。`/sw.js` 下发 JavaScript 内容类型、`no-cache, no-store, must-revalidate` 和局部 worker CSP，其他安全头保留。
@@ -694,3 +700,11 @@ npm run build    # 生产构建
 | Skills 快照存 `meta` JSONB | 上游字段可能变化，JSONB 无需频繁迁移 | 读取时需要 schema 校验，无法用 SQL 直接检索内部字段 |
 | 用户 API Key 加密存库 | 浏览器不接触明文，泄库时不能直接使用 | 需要稳定配置 `AI_KEY_SECRET`，更换密钥会使旧 Key 无法解密 |
 | AI 生成同步返回、不落库 | 输出短，避免后台任务与状态表 | 占用函数时长，失败需要用户重试；生成结果必须由用户保存 |
+
+## 变更记录
+
+| 日期 | 修改与原因 | 影响 |
+| --- | --- | --- |
+| 2026-12-03 | 在渲染与状态章节链接待确认手机导航和 `/me` 设计；复用当前项目而非拆新客户端 | 当前代码地图、认证、数据库与 API 不变；新路由及组件待实施后回写 |
+| 2026-12-03 | 更新手机导航、业务目录、随记布局及受保护 `/me` 的当前实现说明 | 共用现有用户 Session、公开设置、Modal、主题和退出流程；未增加 schema、Action 或依赖 |
+| 2026-12-08 | 计划锚点随标题改为「实施中」；删除确认框说明中的移动端抽屉改为手机目录面板 | 仅文档措辞与链接；架构、认证、数据库与 API 不变 |

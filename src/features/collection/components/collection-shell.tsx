@@ -1,23 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useDialogLayer } from "@/components/dialog-layer";
-import { ChevronIcon, MenuIcon } from "@/components/icons";
+import { ChevronIcon, MenuIcon, NotebookPenIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
 import { readPreference, writePreference } from "@/lib/preferences";
 import { CollectionSidebar, type SidebarConfig } from "./collection-sidebar";
+import { MobileBottomNav } from "./mobile-bottom-nav";
+import { MobileDirectorySheet } from "./mobile-directory-sheet";
 
 export function CollectionShell({
-  sidebar,
-  path,
-  onRoot,
-  onPathFolder,
-  actions,
-  overlay,
-  children,
-  rootLabel = "全部收藏",
-  contentClassName = "page-content",
+  sidebar, path, onRoot, onPathFolder, actions, overlay, children,
+  rootLabel = "全部收藏", contentClassName = "page-content",
 }: {
   sidebar: SidebarConfig;
   path: { id: string; name: string }[];
@@ -31,11 +25,27 @@ export function CollectionShell({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const menuOpenRef = useRef(false);
 
   useEffect(() => {
-    setSidebarCollapsed(
-      readPreference("pc.sidebar", ["open", "collapsed"] as const, "open") === "collapsed",
-    );
+    menuOpenRef.current = menuOpen;
+  }, [menuOpen]);
+
+  useEffect(() => {
+    setSidebarCollapsed(readPreference("pc.sidebar", ["open", "collapsed"] as const, "open") === "collapsed");
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia?.("(min-width: 768px)");
+    const closeOnDesktop = () => {
+      if (!media?.matches || !menuOpenRef.current) return;
+      setMenuOpen(false);
+      // The mobile trigger is hidden at >=768px, so focus a visible region instead.
+      window.setTimeout(() => document.getElementById("main")?.focus({ preventScroll: true }), 0);
+    };
+    closeOnDesktop();
+    media?.addEventListener("change", closeOnDesktop);
+    return () => media?.removeEventListener("change", closeOnDesktop);
   }, []);
 
   function toggleSidebar() {
@@ -45,103 +55,36 @@ export function CollectionShell({
   }
 
   return (
-    <div
-      className="app-bg flex min-h-screen"
-      data-sidebar={sidebarCollapsed ? "collapsed" : "open"}
-    >
-      <a href="#main" className="skip-link">
-        跳到主要内容
-      </a>
-
-      <aside
-        className={cn(
-          "app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex",
-          sidebarCollapsed && "is-collapsed",
-        )}
-      >
-        <CollectionSidebar
-          {...sidebar}
-          collapsed={sidebarCollapsed}
-          onToggleCollapsed={toggleSidebar}
-        />
+    <div className="app-bg mobile-app-shell flex min-h-screen" data-sidebar={sidebarCollapsed ? "collapsed" : "open"}>
+      <a href="#main" className="skip-link">跳到主要内容</a>
+      <aside className={cn("app-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col md:flex", sidebarCollapsed && "is-collapsed")}>
+        <CollectionSidebar {...sidebar} collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar} />
       </aside>
-
-      {menuOpen && <MobileMenu sidebar={sidebar} onClose={() => setMenuOpen(false)} />}
-
+      {menuOpen && <MobileDirectorySheet sidebar={sidebar} onClose={() => setMenuOpen(false)} />}
       <main id="main" tabIndex={-1} className="min-w-0 flex-1">
         <Topbar>
           <div className="topbar-inner">
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="打开菜单"
-              className="icon-button -ml-1.5 md:hidden"
-            >
-              <MenuIcon size={18} />
+            <button type="button" onClick={() => setMenuOpen(true)} aria-label="打开目录" aria-haspopup="dialog" aria-expanded={menuOpen} className="mobile-directory-trigger md:hidden">
+              <MenuIcon size={18} /><span>目录</span>
             </button>
-
-            <div className="breadcrumb">
-              <button
-                type="button"
-                onClick={onRoot}
-                className="shrink-0"
-              >
-                {rootLabel}
-              </button>
+            <span className="min-w-0 flex-1 truncate text-center text-base font-medium md:hidden">{path.at(-1)?.name ?? (sidebar.kind === "site" ? "网站" : sidebar.kind === "skill" ? "Skill" : "随记")}</span>
+            <div className="breadcrumb hidden md:flex">
+              <button type="button" onClick={onRoot} className="shrink-0">{rootLabel}</button>
               {path.map((item) => (
                 <span key={item.id} className="flex min-w-0 items-center gap-1.5">
                   <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                  {onPathFolder ? <button
-                    type="button"
-                    onClick={() => onPathFolder(item.id)}
-                    className="max-w-[10rem] truncate"
-                  >
-                    {item.name}
-                  </button> : <span className="max-w-[10rem] truncate">{item.name}</span>}
+                  {onPathFolder ? <button type="button" onClick={() => onPathFolder(item.id)} className="max-w-[10rem] truncate">{item.name}</button> : <span className="max-w-[10rem] truncate">{item.name}</span>}
                 </span>
               ))}
             </div>
-
-            <div className="ml-auto flex items-center gap-2">{actions}</div>
+            <button type="button" onClick={sidebar.onCreate} aria-label={sidebar.actionLabel ?? "新增收藏"} className="icon-button mobile-primary-action md:hidden">{sidebar.kind === "skill" ? <SearchIcon size={20} /> : sidebar.kind === "memos" ? <NotebookPenIcon size={20} /> : <PlusIcon size={20} />}</button>
+            <div className="ml-auto hidden items-center gap-2 md:flex">{actions}</div>
           </div>
         </Topbar>
-
         <div className={contentClassName}>{children}</div>
       </main>
-
+      <MobileBottomNav active={sidebar.kind} memosInbox={sidebar.memosInbox} />
       {overlay}
-    </div>
-  );
-}
-
-function MobileMenu({
-  sidebar,
-  onClose,
-}: {
-  sidebar: SidebarConfig;
-  onClose: () => void;
-}) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  useDialogLayer(panelRef, { onEscape: onClose });
-
-  return (
-    <div className="fade-in fixed inset-0 z-50 md:hidden">
-      <button
-        type="button"
-        aria-label="关闭菜单"
-        onClick={onClose}
-        className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
-      />
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label="导航菜单"
-        className="menu-in absolute inset-y-0 left-0 flex w-[min(20rem,88vw)] flex-col border-r border-border bg-surface px-5 py-6 shadow-float"
-      >
-        <CollectionSidebar {...sidebar} onNavigate={onClose} />
-      </div>
     </div>
   );
 }

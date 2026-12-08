@@ -40,6 +40,13 @@ describe("LogoutButton", () => {
     mocks.countLocalMemos.mockResolvedValue(0);
   });
 
+  it("offers a labeled action for the account page without changing the logout guard", async () => {
+    const user = userEvent.setup();
+    render(<LogoutButton variant="text" />);
+    await user.click(screen.getByRole("button", { name: "退出登录" }));
+    await waitFor(() => expect(mocks.logoutAction).toHaveBeenCalledTimes(1));
+  });
+
   it("warns about pending local records and preserves them when logout is confirmed", async () => {
     mocks.countLocalMemos.mockResolvedValue(2);
     const user = userEvent.setup();

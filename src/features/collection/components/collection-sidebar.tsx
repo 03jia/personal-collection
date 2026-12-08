@@ -4,32 +4,22 @@ import { useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import {
   BookmarkIcon,
-  CalendarIcon,
-  CheckIcon,
-  CircleCheckBigIcon,
-  FolderIcon,
-  InboxIcon,
-  ListIcon,
-  ListTodoIcon,
+  GlobeIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  PenIcon,
   NotebookPenIcon,
   PlusIcon,
   SettingsIcon,
-  SparklesIcon,
   UploadIcon,
   ToolCaseIcon,
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { UNFILED } from "@/features/collection/folders";
 import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
 import type { PublicSettings } from "@/features/settings/types";
 import type { MemoTotals, MemoViewFilter } from "@/features/memos/schema";
 import type { MemoTag, MemoTagType } from "@/server/db/memos";
-import { MemoSidebarTags } from "@/features/memos/components/memo-sidebar-tags";
 import { cn } from "@/lib/utils";
 import {
   collectionKindMeta,
@@ -37,10 +27,8 @@ import {
   type CollectionKind,
 } from "@/lib/kinds";
 import type { Folder } from "@/server/db/bookmarks";
-import { FolderRail } from "./folder-rail";
 import { LogoutButton } from "./logout-button";
-import { SidebarTagsDialog } from "./sidebar-tags-dialog";
-import { GlobeIcon } from "lucide-react";
+import { CollectionDirectory } from "./collection-directory";
 
 type SharedSidebarConfig = {
   email: string;
@@ -92,14 +80,9 @@ export type SidebarProps = SidebarConfig & {
 
 export function CollectionSidebar(props: SidebarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [tagsOpen, setTagsOpen] = useState(false);
-  const { kind, email, settings, tags, tag } = props;
+  const { kind, email, settings } = props;
   const collapsed = props.collapsed ?? false;
 
-  function selectFolder(id: string | null) {
-    if (props.kind !== "memos") props.onFolder(id);
-    props.onNavigate?.();
-  }
 
   return (
     <div
@@ -244,200 +227,7 @@ export function CollectionSidebar(props: SidebarProps) {
         </div>
       )}
 
-      <div className="scroll-area mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border pt-2">
-        {props.kind === "memos" ? (
-          !collapsed && (
-            <>
-              <nav aria-label="随记视图" className="space-y-1">
-                {(
-                  [
-                    [
-                      "all",
-                      "全部随记",
-                      props.memoTotals.note +
-                        props.memoTotals.inbox +
-                        props.memoTotals.done,
-                      <ListIcon key="all" size={16} />,
-                    ],
-                    [
-                      "note",
-                      "笔记",
-                      props.memoTotals.note,
-                      <NotebookPenIcon key="note" size={16} />,
-                    ],
-                  ] as const
-                ).map(([view, label, count, icon]) => (
-                  <RailButton
-                    key={view}
-                    active={props.memoView === view}
-                    label={label}
-                    count={count}
-                    icon={icon}
-                    onClick={() => {
-                      props.onMemoView(view);
-                      props.onNavigate?.();
-                    }}
-                  />
-                ))}
-                <div role="group" aria-label="待办" className="space-y-1">
-                  <div className="side-group mb-0 min-h-9 text-[13px] text-muted">
-                    <span className="flex items-center gap-2">
-                      <ListTodoIcon size={16} />
-                      待办
-                    </span>
-                    <span className="font-mono text-[11px] tabular-nums opacity-55">
-                      {props.memoTotals.inbox + props.memoTotals.done}
-                    </span>
-                  </div>
-                  <div className="ml-4 space-y-1 border-l border-border pl-2">
-                    {(
-                      [
-                        [
-                          "inbox",
-                          "待处理",
-                          props.memoTotals.inbox,
-                          <InboxIcon key="inbox" size={16} />,
-                        ],
-                        [
-                          "done",
-                          "已完成",
-                          props.memoTotals.done,
-                          <CircleCheckBigIcon key="done" size={16} />,
-                        ],
-                      ] as const
-                    ).map(([view, label, count, icon]) => (
-                      <RailButton
-                        key={view}
-                        active={props.memoView === view}
-                        label={label}
-                        count={count}
-                        icon={icon}
-                        onClick={() => {
-                          props.onMemoView(view);
-                          props.onNavigate?.();
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <RailButton
-                  active={props.memoView === "today"}
-                  label="今日记录"
-                  count={props.memoTotals.today}
-                  icon={<CalendarIcon size={16} />}
-                  onClick={() => {
-                    props.onMemoView("today");
-                    props.onNavigate?.();
-                  }}
-                />
-              </nav>
-              <MemoSidebarTags tags={props.memoTags} view={props.memoView} tag={tag ?? undefined} tagType={props.memoTagType}
-                onSelect={props.onMemoTag} onManage={props.onManageMemoTags} onNavigate={props.onNavigate} />
-            </>
-          )
-        ) : (
-          <>
-            <div>
-              {collapsed && (
-                <div className="mb-2 flex justify-center">
-                  <span className="rail-divider" aria-hidden />
-                </div>
-              )}
-              <nav className="space-y-1">
-                <RailButton
-                  active={!props.folder}
-                  onClick={() => selectFolder(null)}
-                  icon={<InboxIcon size={16} />}
-                  label="全部收藏"
-                  count={props.stats.total}
-                  collapsed={collapsed}
-                />
-                <RailButton
-                  active={props.folder === UNFILED}
-                  onClick={() => selectFolder(UNFILED)}
-                  icon={<FolderIcon size={16} />}
-                  label="未分类"
-                  count={props.unfiledCount}
-                  collapsed={collapsed}
-                />
-              </nav>
-            </div>
-
-            {!collapsed && (
-              <>
-                <div className="side-group mt-3">
-                  <span className="section-label">文件夹</span>
-                  <span className="font-mono text-[10px] tabular-nums text-muted/60">
-                    {props.folders.length}
-                  </span>
-                </div>
-                <div className="min-h-0 flex-1">
-                  <FolderRail
-                    kind={props.kind}
-                    folders={props.folders}
-                    selected={props.folder}
-                    onFolderCreated={props.onFolderCreated}
-                    onFolderDeleted={props.onFolderDeleted}
-                    onSelect={(id) => {
-                      selectFolder(id);
-                    }}
-                  />
-                </div>
-              </>
-            )}
-
-            {!collapsed && tags.length > 0 && (
-              <div className="mt-3 border-t border-border pt-3">
-                <div className="side-group">
-                  <span className="section-label">标签</span>
-                  {props.onManageTags && (
-                    <button
-                      type="button"
-                      onClick={props.onManageTags}
-                      className="text-[10px] text-muted transition-colors hover:text-ink"
-                    >
-                      管理
-                    </button>
-                  )}
-                </div>
-                <div className="flex max-h-[3.9rem] flex-wrap gap-1.5 overflow-hidden px-1">
-                  {tags.slice(0, 10).map((item) => (
-                    <button
-                      key={item.name}
-                      type="button"
-                      onClick={() => {
-                        props.onTag(tag === item.name ? null : item.name);
-                        props.onNavigate?.();
-                      }}
-                      title={item.name}
-                      className={cn(
-                        "chip h-7 max-w-[calc(50%-0.375rem)] gap-1.5 px-2.5 text-[12px]",
-                        tag === item.name && "chip-active",
-                      )}
-                    >
-                      <span className="min-w-0 flex-1 truncate text-left">
-                        {item.name}
-                      </span>
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-55">
-                        {item.count}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                {tags.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setTagsOpen(true)}
-                    className="mt-1.5 px-1 text-[10.5px] text-muted transition-colors hover:text-ink"
-                  >
-                    查看全部 {tags.length} 个标签
-                  </button>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      <CollectionDirectory config={props} collapsed={collapsed} onNavigate={props.onNavigate} />
 
       <div
         className={cn(
@@ -493,18 +283,6 @@ export function CollectionSidebar(props: SidebarProps) {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-
-      {tagsOpen && (
-        <SidebarTagsDialog
-          tags={tags}
-          active={tag}
-          onSelect={(name) => {
-            props.onTag(name);
-            props.onNavigate?.();
-          }}
-          onClose={() => setTagsOpen(false)}
-        />
-      )}
     </div>
   );
 }
@@ -519,46 +297,5 @@ function LinkPending() {
         pending ? "animate-pulse opacity-70" : "opacity-0",
       )}
     />
-  );
-}
-
-function RailButton({
-  active,
-  onClick,
-  icon,
-  label,
-  count,
-  collapsed,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  count?: number;
-  collapsed?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      aria-current={active ? "page" : undefined}
-      title={collapsed ? label : undefined}
-      className={cn(
-        "nav-row",
-        collapsed && "is-compact",
-        active && "is-active",
-      )}
-    >
-      <span className="shrink-0 opacity-70">{icon}</span>
-      {!collapsed && (
-        <>
-          <span className="flex-1 truncate">{label}</span>
-          <span className="font-mono text-[11px] tabular-nums opacity-55">
-            {count}
-          </span>
-        </>
-      )}
-    </button>
   );
 }
