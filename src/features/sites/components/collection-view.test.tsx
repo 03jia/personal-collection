@@ -235,7 +235,9 @@ describe("CollectionView folder view mode", () => {
     expect(grid.children).toHaveLength(13);
     expect(grid.children[11]).toHaveAttribute("data-compact-bookmark");
     expect(within(grid as HTMLElement).getByText("条目一")).toBeInTheDocument();
-    for (const action of grid.querySelectorAll(".tip-hint")) {
+    const tips = grid.querySelectorAll(".tip-hint");
+    expect(tips.length).toBeGreaterThan(0);
+    for (const action of tips) {
       expect(action.getAttribute("data-tip")).toBe(action.getAttribute("aria-label"));
       expect(action.getAttribute("data-tip")).toBeTruthy();
     }
@@ -256,7 +258,9 @@ describe("CollectionView folder view mode", () => {
     const panel = document.querySelector(".list-panel")!;
     expect(panel.children).toHaveLength(13);
     expect(panel.children[11]).toHaveAttribute("data-compact-bookmark-row");
-    for (const action of panel.querySelectorAll(".tip-hint")) {
+    const tips = panel.querySelectorAll(".tip-hint");
+    expect(tips.length).toBeGreaterThan(0);
+    for (const action of tips) {
       expect(action.getAttribute("data-tip")).toBe(action.getAttribute("aria-label"));
       expect(action.getAttribute("data-tip")).toBeTruthy();
     }

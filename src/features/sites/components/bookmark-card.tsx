@@ -132,7 +132,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
             target="_blank"
             rel="noopener noreferrer"
             aria-label="打开原站"
-            data-tip="打开"
+            data-tip="打开原站"
             className={ICON_BUTTON}
           >
             <ArrowUpRightIcon size={14} />

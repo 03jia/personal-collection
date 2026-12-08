@@ -227,6 +227,7 @@ describe("CollectionFolderTree", () => {
     const onOpen = renderTree();
 
     await user.click(screen.getByRole("button", { name: "展开 项目" }));
+    await waitFor(() => expect(mocks.listBookmarksAction).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText("加载中…")).not.toBeInTheDocument());
     expect(screen.queryByText("暂无收藏")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /进入文件夹/ })).not.toBeInTheDocument();
