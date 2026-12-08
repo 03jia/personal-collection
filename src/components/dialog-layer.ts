@@ -30,6 +30,9 @@ let bodyState: { overflow: string; paddingRight: string } | null = null;
 function focusableElements(node: HTMLElement): HTMLElement[] {
   const measurable = node.getClientRects().length > 0;
   return Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) => {
+    // Explicit negative tabindex (e.g. a click-only backdrop) is unreachable by Tab,
+    // so it must not become the initial focus or a focus-trap boundary.
+    if (element.matches('[tabindex^="-"]')) return false;
     if (element.closest('[aria-hidden="true"]')) return false;
     if (measurable && element.getClientRects().length === 0) return false;
     return true;

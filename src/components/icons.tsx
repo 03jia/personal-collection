@@ -42,6 +42,7 @@ import {
   TriangleAlert,
   Trash2,
   Upload,
+  UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -100,3 +101,4 @@ export const CornerDownLeftIcon = createIcon(CornerDownLeft, 14);
 export const TagsIcon = createIcon(Tags, 14);
 export const HashIcon = createIcon(Hash, 14);
 export const ToolCaseIcon = createIcon(ToolCase, 14);
+export const UserIcon = createIcon(UserRound, 20);

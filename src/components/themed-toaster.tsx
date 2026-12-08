@@ -25,5 +25,13 @@ export function ThemedToaster() {
     return () => observer.disconnect();
   }, []);
 
-  return <Toaster position="bottom-right" theme={theme} />;
+  // Bottom offsets read CSS variables from layout.css so toasts clear the mobile bottom nav.
+  return (
+    <Toaster
+      position="bottom-right"
+      theme={theme}
+      offset={{ bottom: "var(--toast-offset-bottom, 24px)" }}
+      mobileOffset={{ bottom: "var(--toast-offset-bottom-mobile, 16px)" }}
+    />
+  );
 }

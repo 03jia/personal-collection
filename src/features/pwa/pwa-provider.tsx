@@ -27,6 +27,26 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const prompting = useRef(false);
 
   useEffect(() => {
+    const root = document.documentElement;
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const syncThemeColor = () => {
+      const color = getComputedStyle(root).getPropertyValue("--bg").trim();
+      if (!color) return;
+      document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+        meta.content = color;
+      });
+    };
+    syncThemeColor();
+    const observer = new MutationObserver(syncThemeColor);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    media?.addEventListener("change", syncThemeColor);
+    return () => {
+      observer.disconnect();
+      media?.removeEventListener("change", syncThemeColor);
+    };
+  }, []);
+
+  useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       // 安装能力不阻断正常页面；不强制激活更新或刷新正在编辑的页面。
       void navigator.serviceWorker.register("/sw.js", {
