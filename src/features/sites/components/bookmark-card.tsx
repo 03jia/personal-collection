@@ -132,7 +132,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
             target="_blank"
             rel="noopener noreferrer"
             aria-label="打开原站"
-            data-tip="打开"
+            data-tip="打开原站"
             className={ICON_BUTTON}
           >
             <ArrowUpRightIcon size={14} />
@@ -316,6 +316,7 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
             target="_blank"
             rel="noopener noreferrer"
             aria-label="打开原站"
+            data-tip="打开原站"
             className={ICON_BUTTON}
           >
             <ArrowUpRightIcon size={13} />
@@ -323,6 +324,7 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
           <button
             type="button"
             aria-label="编辑"
+            data-tip="编辑"
             onClick={actions.onEdit}
             className={ICON_BUTTON}
           >
@@ -331,6 +333,7 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
           <button
             type="button"
             aria-label="删除"
+            data-tip="删除"
             onClick={actions.onDelete}
             className={ICON_BUTTON}
           >
@@ -391,6 +394,7 @@ export function BookmarkCompactRow({ item, ...actions }: { item: Bookmark } & Ac
             target="_blank"
             rel="noopener noreferrer"
             aria-label="打开原站"
+            data-tip="打开原站"
             className={ICON_BUTTON}
           >
             <ArrowUpRightIcon size={12} />
@@ -398,6 +402,7 @@ export function BookmarkCompactRow({ item, ...actions }: { item: Bookmark } & Ac
           <button
             type="button"
             aria-label="编辑"
+            data-tip="编辑"
             onClick={actions.onEdit}
             className={ICON_BUTTON}
           >
@@ -406,6 +411,7 @@ export function BookmarkCompactRow({ item, ...actions }: { item: Bookmark } & Ac
           <button
             type="button"
             aria-label="删除"
+            data-tip="删除"
             onClick={actions.onDelete}
             className={ICON_BUTTON}
           >
