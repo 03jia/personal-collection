@@ -35,7 +35,7 @@ describe("local capture and cloud feedback", () => {
     render(<MemosView {...props} />);
     const field = screen.getByRole("textbox", { name: "笔记正文" });
     fireEvent.change(field, { target: { value: "第一条先显示" } });
-    fireEvent.keyDown(field, { key: "Enter" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     await waitFor(() => expect(field).toHaveValue(""));
     expect(screen.getByText("第一条先显示")).toBeInTheDocument();
     expect(field).toBeEnabled();
@@ -55,7 +55,7 @@ describe("local capture and cloud feedback", () => {
     render(<MemosView {...props} />);
     const field = screen.getByRole("textbox", { name: "笔记正文" });
     fireEvent.change(field, { target: { value: "需要重新同步" } });
-    fireEvent.keyDown(field, { key: "Enter" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     expect(await screen.findByRole("status", { name: "本机已保存 · 云端同步失败" })).toBeInTheDocument();
     const local = (await listLocalMemos(userId))[0].memo;
     fireEvent.change(field, { target: { value: "保留下一条" } });
@@ -90,7 +90,7 @@ describe("local capture and cloud feedback", () => {
     });
     const field = screen.getByRole("textbox", { name: "笔记正文" });
     fireEvent.change(field, { target: { value: "本机也失败时保留" } });
-    fireEvent.keyDown(field, { key: "Enter" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     await waitFor(() => expect(field).toBeEnabled());
     expect(field).toHaveValue("本机也失败时保留");
     expect(await listLocalMemos(userId)).toEqual([]);

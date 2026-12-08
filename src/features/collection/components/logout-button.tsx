@@ -9,7 +9,7 @@ import { countLocalMemos } from "@/features/memos/local-outbox";
 import { Confirm } from "@/components/confirm";
 import { useRef, useState, type FormEvent } from "react";
 
-export function LogoutButton({ collapsed }: { collapsed: boolean }) {
+export function LogoutButton({ collapsed = false, variant = "icon" }: { collapsed?: boolean; variant?: "icon" | "text" }) {
   const formRef = useRef<HTMLFormElement>(null);
   const allowedRef = useRef(false);
   const checkingRef = useRef(false);
@@ -47,9 +47,9 @@ export function LogoutButton({ collapsed }: { collapsed: boolean }) {
         type="submit"
         aria-label="退出登录"
         title={collapsed ? "退出登录" : undefined}
-        className="icon-button"
+        className={variant === "text" ? "btn btn-secondary w-full min-h-11" : "icon-button"}
       >
-        <LogoutIcon size={15} />
+        <LogoutIcon size={15} />{variant === "text" && "退出登录"}
       </button>
     </form>
     {confirmation && <Confirm title="退出前检查本机记录" danger={false} confirmLabel="保留本机记录并退出"

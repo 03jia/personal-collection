@@ -42,7 +42,7 @@ function MemoTagGroup({ tags: allTags, view, tag, tagType, onSelect, onManage, o
           <span className="section-label flex items-center gap-2"><TagsIcon size={14} />{scopedType ? label : "标签"}{scopedType && <span className="memo-tag-count">{tags.length}</span>}</span>
           <ChevronIcon size={12} className={cn("transition-transform", expanded && "rotate-90")} />
         </button>
-        <button type="button" className="memo-tag-manage btn btn-ghost btn-sm shrink-0" aria-label={`管理${label}`} onClick={() => { onManage(type); onNavigate?.(); }}>管理</button>
+        <button type="button" className="memo-tag-manage btn btn-ghost btn-sm shrink-0" aria-label={`管理${label}`} onClick={() => onManage(type)}>管理</button>
       </div>
       {!scopedType && <div className="memo-tag-categories" role="group" aria-label="标签分类">
         {(["note", "todo"] as const).map((category) => {

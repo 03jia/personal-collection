@@ -11,6 +11,26 @@ const suggestions = [
 ];
 
 describe("MemoTagPicker", () => {
+  it("opens and reopens without focusing the input or forcing focus there after a pointer selection", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<MemoTagPicker tags={[]} suggestions={suggestions} onChange={onChange} />);
+    const trigger = screen.getByRole("button", { name: "添加标签" });
+    await user.click(trigger);
+    const input = screen.getByRole("textbox", { name: "添加随记标签" });
+    expect(trigger).toHaveFocus();
+    expect(input).not.toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "选择标签 待办" }));
+    expect(onChange).toHaveBeenCalledWith(["待办"]);
+    expect(trigger).toHaveFocus();
+    expect(input).not.toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "完成标签选择" }));
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    expect(trigger).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "添加随记标签" })).not.toHaveFocus();
+  });
+
   it("adds trimmed tags with Enter and reports new tags", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -51,15 +71,16 @@ describe("MemoTagPicker", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("adds on comma and closes on blur without creating an unconfirmed draft", async () => {
+  it.each([",", "，"])("adds on %s and closes on blur without creating an unconfirmed draft", async (comma) => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<MemoTagPicker tags={[]} suggestions={suggestions} onChange={onChange} />);
 
     await user.click(screen.getByRole("button", { name: "添加标签" }));
     const input = screen.getByRole("textbox", { name: "添加随记标签" });
-    await user.type(input, "临时信息,");
+    await user.type(input, `临时信息${comma}`);
     expect(onChange).toHaveBeenLastCalledWith(["临时信息"]);
+    expect(input).toHaveFocus();
     const draftInput = screen.getByRole("textbox", { name: "添加随记标签" });
     await user.type(draftInput, "未完成");
     fireEvent.blur(draftInput, { relatedTarget: document.body });
@@ -97,7 +118,8 @@ describe("MemoTagPicker", () => {
     expect(input).toHaveValue("阅读");
     await user.keyboard("{Enter}");
     expect(onChange).toHaveBeenCalledWith(["阅读"]);
-    expect(input).toHaveFocus();
+    expect(screen.getByRole("button", { name: "选择标签 阅读" })).toHaveFocus();
+    expect(input).not.toHaveFocus();
     expect(input).toHaveValue("");
   });
 
@@ -167,6 +189,8 @@ describe("MemoTagPicker", () => {
 
     await user.click(screen.getByRole("button", { name: "添加标签" }));
     const input = screen.getByRole("textbox", { name: "添加随记标签" });
+    expect(screen.getByRole("button", { name: "添加标签" })).toHaveFocus();
+    await user.tab();
     expect(input).toHaveFocus();
     await user.tab();
 
@@ -176,7 +200,9 @@ describe("MemoTagPicker", () => {
     await user.keyboard("{Enter}");
 
     expect(onChange).toHaveBeenCalledWith(["待办"]);
-    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
+    expect(suggestion).toHaveFocus();
+    expect(input).not.toHaveFocus();
+    expect(input).toBeInTheDocument();
   });
 
   it("does not add duplicate tags", async () => {
