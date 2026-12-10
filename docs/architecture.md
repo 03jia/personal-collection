@@ -620,6 +620,11 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
 - 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页（`BookmarkDialog` 经 `onSaved`、`BookmarkImportDialog` 经 `onImported`、`SkillDrawer` 经 `onSaved`、`TagManagerDialog` 与批量操作经 `onChanged`），而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
 - 写后刷新只走一条服务端路径：Action 内调用了 `revalidatePath` 时，Next 15.5 会在该 Action 的响应里附带当前页面重新渲染的 RSC 树，客户端应用它并清空路由缓存，侧栏文件夹计数、标签、统计随之更新，因此客户端不再额外调用 `router.refresh()`。`router.refresh()` 只保留给没有调用 `revalidatePath` 的 Action（设置弹窗中的 AI 账户、模型与 Prompt 相关操作）以及书签导入请求抛错的分支。
+- 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（侧栏和 `/me`）、书签导入、Bookmarklet、标签管理（`/sites`、`/skills`）。
+  - 所在模块在浏览器加载后，空闲时预取这些 chunk。还没就绪时原位渲染 `null`，不使用 Suspense，所以挂起不会冒泡到路由 `loading.tsx`。
+  - 加载失败时，调用 `notifyFailure()` 提示“加载失败，请检查网络后重试”，再调用弹窗的 `onClose`，下次打开时重新加载，不会进入 `error.tsx`。
+  - 高频或体积小的弹窗保持静态导入：`BookmarkDialog`（快捷键 `n`，`/save` 也在用）、`SkillDrawer`、`FolderDialog`、随记小弹窗、侧栏标签弹窗、`MobileDirectorySheet`。
+  - 不用 `next/dynamic`：`ssr: true` 且不传 `loading` 时它不加 Suspense 边界。
 - 路由级异常由 `src/app/error.tsx`、`src/app/not-found.tsx` 与 `src/app/global-error.tsx` 承载；`error.tsx` 只显示可读文案与可选 `digest`，不把异常 message 暴露给用户。
 - 列表首次加载失败由 `usePagedBookmarks` 的 `error` / `errorCode` 原位呈现，`retry()` 与筛选变化共用同一个加载函数；`loadMore` 失败保留现有条目并单独标记 `loadMoreError`。
 - 客户端处理 Action 失败统一调用 `src/lib/action-feedback.ts` 的 `notifyFailure()`：`UNAUTHENTICATED` 使用固定 id 的持续提示与登录回跳，其他错误显示原可读文案。登录地址由同文件的 `loginHref()` 统一生成，保留当前路径与查询参数。
@@ -717,3 +722,4 @@ npm run build    # 生产构建
 | 2026-12-08 | 计划锚点随标题改为「实施中」；删除确认框说明中的移动端抽屉改为手机目录面板 | 仅文档措辞与链接；架构、认证、数据库与 API 不变 |
 | 2026-12-10 | 写后刷新只保留一条服务端路径：调用 `revalidatePath` 的 Action 不再追加 `router.refresh()`；书签保存与导入改经 `onSaved` / `onImported` 调用列表 `reload()`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 每次写入少一次整页 RSC 渲染；修复 `/sites` 保存与导入后列表不更新；Action、数据库与 API 不变 |
 | 2026-12-10 | 首屏查询合并：`getCollectionOverview` 取代 `listFolders` + `countUnfiled` + `getStats`，`getPublicSettings` 只读一次 `user_settings` 并与 AI 账户并行，`/memos` 三种状态计数合并为 `countMemoStatuses`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | `/sites` 首屏 12→9 次查询、4→3 个顺序阶段；`/memos` 首屏 9→6 次查询；schema、索引、Action 与 API 不变 |
+| 2026-12-10 | 低频弹窗按需加载：设置、书签导入、Bookmarklet、标签管理改经 `lazyDialog` 拆成独立 chunk，空闲时预取，加载失败时提示并关闭（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 首屏 JS（gzip）减少：`/sites` 约 16 kB，`/skills` 约 7.5 kB，`/memos` 约 5.9 kB，`/me` 约 4.2 kB；认证页因 webpack runtime 增加约 0.1 kB；Action、数据库与 API 不变 |

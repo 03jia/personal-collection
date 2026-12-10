@@ -5,6 +5,7 @@ import { InboxIcon, ToolCaseIcon } from "@/components/icons";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
+import { lazyDialog } from "@/components/lazy-dialog";
 import { UNFILED, collectSubtreeIds } from "@/features/collection/folders";
 import {
   toCollectionQuery,
@@ -13,7 +14,6 @@ import {
 import { useCollectionUrlState } from "@/features/collection/use-url-state";
 import { CollectionMasthead } from "@/features/collection/components/collection-parts";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
-import { TagManagerDialog } from "@/features/collection/components/tag-manager-dialog";
 import {
   useBookmarkSelection,
   useFolderNavigation,
@@ -22,6 +22,10 @@ import { usePagedBookmarks } from "@/features/collection/components/use-paged-bo
 import { SkillDiscovery } from "./skill-discovery";
 import { SkillDrawer, type SkillDrawerState } from "./skill-drawer";
 import { SkillsLibraryTab } from "./skills-library-tab";
+
+const TagManagerDialog = lazyDialog(() =>
+  import("@/features/collection/components/tag-manager-dialog").then((m) => m.TagManagerDialog),
+);
 
 type Props = {
   userId: string;

@@ -25,7 +25,7 @@ it("opens each existing settings tab without duplicating its forms", async () =>
 
   for (const [label, tab] of [["个人资料", "个人资料"], ["AI 设置", "AI 设置"], ["账号安全", "安全"], ["数据与备份", "数据"]]) {
     await user.click(screen.getByRole("button", { name: label }));
-    const dialog = screen.getByRole("dialog", { name: "设置" });
+    const dialog = await screen.findByRole("dialog", { name: "设置" });
     expect(within(dialog).getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
     await user.click(within(dialog).getByRole("button", { name: "关闭" }));
   }
@@ -45,7 +45,7 @@ it("keeps the page theme buttons in sync after changing the theme inside setting
   const user = userEvent.setup();
   render(<AccountView email="reader@example.com" settings={settings} memosInbox={0} />);
   await user.click(screen.getByRole("button", { name: "个人资料" }));
-  const dialog = screen.getByRole("dialog", { name: "设置" });
+  const dialog = await screen.findByRole("dialog", { name: "设置" });
   await user.click(within(dialog).getByRole("button", { name: "深色" }));
   await user.click(within(dialog).getByRole("button", { name: "关闭" }));
   const group = screen.getByRole("group", { name: "外观" });
