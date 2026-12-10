@@ -5,7 +5,6 @@ import { bookmarks, folders } from "./schema";
 
 export type { Folder } from "./folders";
 export { importBookmarks } from "./bookmark-import";
-export { getStats } from "./stats";
 
 export type Bookmark = {
   id: string;
@@ -171,20 +170,6 @@ export async function countPartialBookmarks(
         eq(bookmarks.userId, userId),
         eq(bookmarks.kind, kind),
         onlyPartial,
-      ),
-    );
-  return rows[0]?.value ?? 0;
-}
-
-export async function countUnfiled(userId: string, kind: CollectionKind): Promise<number> {
-  const rows = await getDb()
-    .select({ value: sql<number>`count(*)::int` })
-    .from(bookmarks)
-    .where(
-      and(
-        eq(bookmarks.userId, userId),
-        eq(bookmarks.kind, kind),
-        isNull(bookmarks.folderId),
       ),
     );
   return rows[0]?.value ?? 0;

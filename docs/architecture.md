@@ -181,12 +181,12 @@ src/server/mail
 src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
-  bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks、getStats
+  bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks
   memos.ts                # 随记 CRUD、筛选分页、计数、listMemoTags 与 exportMemos，均带 userId
   bookmark-import.ts      # 书签批量导入（含文件夹路径解析与冲突重试）
-  folders.ts              # 文件夹 CRUD、子树查询、重名检查
+  folders.ts              # 文件夹 CRUD、子树查询、重名检查；getCollectionOverview 一次返回文件夹计数、未分类数与统计
   tags.ts                 # 标签列表、重命名、删除
-  stats.ts                # 本周新增等收藏统计
+  stats.ts                # 统计卡片“本周”起点 weekStart()
   users.ts                # 账号读取、创建与验证/密码更新
   auth-tokens.ts          # 验证与重置 token 的签发与消费
   ai-accounts.ts          # DeepSeek 账户、当前账户与模型读写
@@ -593,9 +593,10 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
 - 标签摘要 `listMemoTags` 按 `status=note` 与 `inbox/done` 派生 note/todo，返回 `{type,name,count}`，不新增表或字段；记录/编辑建议按同一分组过滤。全部/今日的精确标签筛选额外使用 `tagType`，类型视图由 status 限定，旧无类型标签 URL 保持兼容。`renameMemoTagAction` 在 requireUser/guard/zod 后调用参数化更新，where 同时限定 userId、对应 status 与原标签；`array_replace` 后按首次位置去重。客户端提交前读取本机队列，存在该类型待上传项时保留输入并要求先同步；不改变不可变上传协议，也不改草稿。成功失效列表缓存、刷新摘要/已加载页并将当前原标签筛选替换为新名称。
 - 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
-- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。两页都调用 `loadCollectionPageData(userId, kind, searchParams)`（`src/features/collection/page-data.ts`）：解析 URL，并行读取文件夹、标签、未分类数、统计、设置快照与未完成待办数，失效文件夹 id 回落为 `null`，Skills 无 `tab` 参数时有收藏用 `library`、否则用 `discover`，再并行执行 `listBookmarks` 与 `countBookmarks`。Skills 页另外并行读取 `listExternalIds` 与 `countPartialBookmarks`。
+- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。两页都调用 `loadCollectionPageData(userId, kind, searchParams)`（`src/features/collection/page-data.ts`）：解析 URL，并行读取 `getCollectionOverview`、标签、设置快照与未完成待办数，失效文件夹 id 回落为 `null`，Skills 无 `tab` 参数时有收藏用 `library`、否则用 `discover`，再并行执行 `listBookmarks` 与 `countBookmarks`。Skills 页另外并行读取 `listExternalIds` 与 `countPartialBookmarks`。
+- `getCollectionOverview(userId, kind)` 并行执行两条查询：文件夹列表，以及按 `folder_id` 分组的收藏计数（同组用 `count(*) filter` 算本周新增，起点为 `weekStart()`：服务器本地时区六天前零点）。文件夹子树计数、未分类数（`folder_id is null` 组）、总数与本周数都由这一次分组结果在内存中得出；`listFolders` 复用它，签名不变。`getPublicSettings` 一次读取 `user_settings`（含当前 AI 账户 id），与 `listAiAccounts` 并行。`/sites` 首屏共 9 次查询、3 个顺序阶段（Session → 6 条并行 → 列表与计数），`/skills` 第一轮另加 2 条。
 - 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取未完成待办数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；笔记不计入提醒，不新增全局状态。
-- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。桌面保留三个功能入口与当前目录侧栏；手机改用四项底部真实路由导航和 `MobileDirectorySheet`，目录选择仍调用原 URL 更新回调。
+- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数（`countMemoStatuses` 一条 `count(*) filter` 查询）、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。桌面保留三个功能入口与当前目录侧栏；手机改用四项底部真实路由导航和 `MobileDirectorySheet`，目录选择仍调用原 URL 更新回调。
 - 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；侧栏将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
 - 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，隐藏入口不可聚焦；挂载、草稿恢复、入口切换与保存结束均不主动聚焦输入。正文保留原生 Enter 换行，仅按钮触发保存；标签面板展开和选择建议不自动聚焦输入，完成仍归还触发按钮焦点。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。侧栏以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
 - 独立 `memo-cache.ts` 使用当前标签页模块级 Map，最多 50 组、按 LRU 淘汰；键为当前用户 id 和 `toMemoQuery` 构造的完整查询（含实际 ISO 日期区间），值为 items / total / pages。同键同 offset 的请求通过 Promise 去重；`clearMemoCache()` 清 Map、在途表并递增 epoch，使写入前响应无法重新填缓存。初次 SSR 保留服务端快照，挂载后恢复缓存并后台重校验；全部成功才写缓存，后台失败保留已有内容。创建、编辑、处理、撤销、删除成功后清空缓存，乐观处理开始时也清空，结束再次失效；退出表单同时清空收藏和随记缓存，不改服务端退出 Action。
@@ -649,6 +650,7 @@ new Pool({
 - 连接串优先级：`DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。
 - 移除 `sslmode` 与 `uselibpqcompat`，避免 Supabase pooler 自签证书校验失败。
 - 模块级单例 Pool，在同一个 Serverless 实例内复用。
+- 首屏第一轮并行查询数：`/sites` 6 条、`/skills` 8 条，仍超过 `max: 5`，多出的会在池内短暂排队；不调大连接池（性能计划非目标），设置改为按需加载后再降。
 - Serverless 必须使用 pooler 端口 `6543`；直连 `5432` 容易耗尽连接。
 
 ## 9. 部署
@@ -714,3 +716,4 @@ npm run build    # 生产构建
 | 2026-12-03 | 更新手机导航、业务目录、随记布局及受保护 `/me` 的当前实现说明 | 共用现有用户 Session、公开设置、Modal、主题和退出流程；未增加 schema、Action 或依赖 |
 | 2026-12-08 | 计划锚点随标题改为「实施中」；删除确认框说明中的移动端抽屉改为手机目录面板 | 仅文档措辞与链接；架构、认证、数据库与 API 不变 |
 | 2026-12-10 | 写后刷新只保留一条服务端路径：调用 `revalidatePath` 的 Action 不再追加 `router.refresh()`；书签保存与导入改经 `onSaved` / `onImported` 调用列表 `reload()`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 每次写入少一次整页 RSC 渲染；修复 `/sites` 保存与导入后列表不更新；Action、数据库与 API 不变 |
+| 2026-12-10 | 首屏查询合并：`getCollectionOverview` 取代 `listFolders` + `countUnfiled` + `getStats`，`getPublicSettings` 只读一次 `user_settings` 并与 AI 账户并行，`/memos` 三种状态计数合并为 `countMemoStatuses`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | `/sites` 首屏 12→9 次查询、4→3 个顺序阶段；`/memos` 首屏 9→6 次查询；schema、索引、Action 与 API 不变 |

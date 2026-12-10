@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "./client";
 import { userSettings } from "./schema";
-import { getActiveAccountId, listAiAccounts } from "./ai-accounts";
+import { listAiAccounts } from "./ai-accounts";
 
 export type PublicUserSettings = {
   displayName: string | null;
@@ -19,26 +19,25 @@ export type PublicUserSettings = {
 };
 
 export async function getPublicSettings(userId: string): Promise<PublicUserSettings> {
-  const rows = await getDb()
-    .select({
-      displayName: userSettings.displayName,
-      avatarUrl: userSettings.avatarUrl,
-      aiPrompt: userSettings.aiPrompt,
-    })
-    .from(userSettings)
-    .where(eq(userSettings.userId, userId))
-    .limit(1);
-
-  const [accounts, activeId] = await Promise.all([
+  const [rows, accounts] = await Promise.all([
+    getDb()
+      .select({
+        displayName: userSettings.displayName,
+        avatarUrl: userSettings.avatarUrl,
+        aiPrompt: userSettings.aiPrompt,
+        aiActiveAccountId: userSettings.aiActiveAccountId,
+      })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId))
+      .limit(1),
     listAiAccounts(userId),
-    getActiveAccountId(userId),
   ]);
 
   return {
     displayName: rows[0]?.displayName ?? null,
     avatarUrl: rows[0]?.avatarUrl ?? null,
     aiPrompt: rows[0]?.aiPrompt ?? null,
-    aiActiveAccountId: activeId,
+    aiActiveAccountId: rows[0]?.aiActiveAccountId ?? null,
     aiAccounts: accounts.map((account) => ({
       ...account,
       createdAt: account.createdAt.toISOString(),

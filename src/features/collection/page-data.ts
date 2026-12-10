@@ -6,8 +6,8 @@ import {
   type CollectionUrlState,
 } from "./url-state";
 import { COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
-import { countBookmarks, countUnfiled, getStats, listBookmarks } from "@/server/db/bookmarks";
-import { listFolders } from "@/server/db/folders";
+import { countBookmarks, listBookmarks } from "@/server/db/bookmarks";
+import { getCollectionOverview } from "@/server/db/folders";
 import { countMemos } from "@/server/db/memos";
 import { listTags } from "@/server/db/tags";
 import { getPublicSettings } from "@/server/db/user-settings";
@@ -20,14 +20,13 @@ export async function loadCollectionPageData(
 ) {
   const parsed = parseCollectionUrlState(searchParams, kind);
 
-  const [folders, tags, unfiledCount, stats, settings, memosInbox] = await Promise.all([
-    listFolders(userId, kind),
+  const [overview, tags, settings, memosInbox] = await Promise.all([
+    getCollectionOverview(userId, kind),
     listTags(userId, kind),
-    countUnfiled(userId, kind),
-    getStats(userId, kind),
     getPublicSettings(userId),
     countMemos({ userId, status: "inbox" }),
   ]);
+  const { folders, unfiledCount, stats } = overview;
 
   const folder =
     parsed.folder && parsed.folder !== UNFILED && !folders.some((item) => item.id === parsed.folder)

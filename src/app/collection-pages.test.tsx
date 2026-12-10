@@ -1,19 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
 import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
-import { countBookmarks, getStats, listBookmarks } from "@/server/db/bookmarks";
-import { listFolders } from "@/server/db/folders";
+import { countBookmarks, listBookmarks } from "@/server/db/bookmarks";
+import { getCollectionOverview } from "@/server/db/folders";
 
 const mocks = vi.hoisted(() => ({ requirePageUser: vi.fn() }));
 vi.mock("@/features/auth/actions", () => ({ requirePageUser: mocks.requirePageUser }));
 vi.mock("@/features/sites/components/collection-view", () => ({ CollectionView: () => null }));
 vi.mock("@/features/skills/components/skills-view", () => ({ SkillsView: () => null }));
 vi.mock("@/server/db/bookmarks", () => ({
-  countBookmarks: vi.fn(async () => 0), countUnfiled: vi.fn(async () => 0),
-  getStats: vi.fn(async () => ({ total: 0, thisWeek: 0 })), listBookmarks: vi.fn(async () => []),
+  countBookmarks: vi.fn(async () => 0), listBookmarks: vi.fn(async () => []),
   countPartialBookmarks: vi.fn(async () => 0), listExternalIds: vi.fn(async () => []),
 }));
-vi.mock("@/server/db/folders", () => ({ listFolders: vi.fn(async () => []) }));
+vi.mock("@/server/db/folders", () => ({
+  getCollectionOverview: vi.fn(async () => ({ folders: [], unfiledCount: 0, stats: { total: 0, thisWeek: 0 } })),
+}));
 vi.mock("@/server/db/tags", () => ({ listTags: vi.fn(async () => []) }));
 vi.mock("@/server/db/memos", () => ({ countMemos: vi.fn(async () => 0) }));
 vi.mock("@/server/db/user-settings", () => ({ getPublicSettings: vi.fn(async () => ({})) }));
@@ -47,7 +48,9 @@ describe("collection page ownership", () => {
 
   it("keeps a folder that belongs to the user", async () => {
     mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
-    vi.mocked(listFolders).mockResolvedValueOnce([{ id: "f1", name: "设计", parentId: null }] as never);
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({
+      folders: [{ id: "f1", name: "设计", parentId: null }], unfiledCount: 0, stats: { total: 0, thisWeek: 0 },
+    } as never);
     const element = await SitesPage({ searchParams: Promise.resolve({ folder: "f1" }) });
     expect(listBookmarks).toHaveBeenCalledWith(expect.objectContaining({ folderIds: ["f1"], unfiled: false }));
     expect(element.props).toMatchObject({ initialUrlState: { folder: "f1" } });
@@ -55,8 +58,16 @@ describe("collection page ownership", () => {
 
   it.each([[0, "discover"], [3, "library"]] as const)("defaults the Skills tab from a library of %i items to %s", async (total, tab) => {
     mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
-    vi.mocked(getStats).mockResolvedValueOnce({ total, thisWeek: 0 });
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({ folders: [], unfiledCount: 0, stats: { total, thisWeek: 0 } });
     const element = await SkillsPage({ searchParams: Promise.resolve({}) });
     expect(element.props).toMatchObject({ initialUrlState: { tab }, savedExternalIds: [], partialCount: 0, stats: { total } });
+  });
+
+  it("passes the unfiled count and stats from the single folder overview", async () => {
+    mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({ folders: [], unfiledCount: 4, stats: { total: 7, thisWeek: 2 } });
+    const element = await SitesPage({ searchParams: Promise.resolve({}) });
+    expect(getCollectionOverview).toHaveBeenCalledExactlyOnceWith("account-a", "site");
+    expect(element.props).toMatchObject({ unfiledCount: 4, stats: { total: 7, thisWeek: 2 } });
   });
 });
