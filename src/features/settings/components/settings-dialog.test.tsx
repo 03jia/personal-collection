@@ -22,8 +22,10 @@ vi.mock("../actions", () => ({
   updateProfileAction: vi.fn(),
 }));
 
+const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: navigation.refresh }),
 }));
 
 const settings: PublicSettings = {
@@ -93,5 +95,22 @@ describe("SettingsDialog", () => {
       expect(settingsActions.updateProfileAction).toHaveBeenCalledTimes(1),
     );
     expect(getCollectionCache("cache-key")).toBeDefined();
+  });
+
+  it("保存资料只使用 Action 返回的页面，不再额外刷新", async () => {
+    navigation.refresh.mockClear();
+    vi.mocked(settingsActions.updateProfileAction).mockClear();
+    vi.mocked(settingsActions.updateProfileAction).mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("显示名称"), "新的名字");
+    await user.click(screen.getByRole("button", { name: "保存资料" }));
+
+    await waitFor(() =>
+      expect(settingsActions.updateProfileAction).toHaveBeenCalledTimes(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(navigation.refresh).not.toHaveBeenCalled();
   });
 });

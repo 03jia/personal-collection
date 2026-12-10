@@ -150,7 +150,7 @@ describe("FolderRail", () => {
     expect(order).toEqual(["created", "select"]);
   });
 
-  it("removes a deleted folder before refreshing", async () => {
+  it("removes a deleted folder without a separate router refresh", async () => {
     mocks.deleteFolderAction.mockResolvedValue({ ok: true });
     const order: string[] = [];
     const onFolderDeleted = vi.fn(() => order.push("deleted"));
@@ -172,6 +172,22 @@ describe("FolderRail", () => {
     await user.click(screen.getByRole("button", { name: "删除" }));
 
     expect(onFolderDeleted).toHaveBeenCalledWith("folder-1");
-    expect(order).toEqual(["deleted", "select", "refresh"]);
+    expect(order).toEqual(["deleted", "select"]);
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("does not refresh the router after creating a folder", async () => {
+    mocks.createFolderAction.mockResolvedValue({ ok: true, id: "folder-2" });
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+
+    render(<FolderRail kind="site" folders={[]} selected={null} onSelect={onSelect} />);
+
+    await user.click(screen.getByRole("button", { name: "新建文件夹" }));
+    await user.type(screen.getByRole("textbox", { name: "文件夹名称" }), "设计");
+    await user.keyboard("{Enter}");
+
+    expect(onSelect).toHaveBeenCalledWith("folder-2");
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });

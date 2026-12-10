@@ -485,7 +485,9 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
       → 按层级批量创建缺失文件夹（同名同父级复用）
       → 分批 insert bookmarks，onConflictDoNothing
       → 返回 created / skipped / foldersCreated
-  → 全部批次完成后 router.refresh()
+  → 有写入的批次由 Action 的 revalidatePath 随响应带回刷新后的页面（侧栏计数等）
+  → 结束或中途失败后 clearCollectionCache()，经 onImported 调用列表 reload()
+  → 仅当请求本身抛错（网络中断等）时额外 router.refresh() 做最终对账
 ```
 
 选择在浏览器解析而不是把文件上传给 Server Action，原因：
@@ -614,8 +616,9 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 客户端列表缓存在 `collection-cache.ts`：模块级 `Map` 只存在于当前标签页，列表、文件夹预览和在途去重统一使用 `collectionCacheKey(userId, query)`（位于 `collection/url-state.ts`），键为 `JSON.stringify([userId, CollectionQuery])`，查询包含 `kind`、`folderIds`、`unfiled`、`tag`、`q`、`sort`、`partialOnly`，值为 `items` / `total` / `pages`；最多 50 条，访问时移到 `Map` 末尾，超出淘汰最旧条目；同一账号同一查询同一页才用 `inFlight` 去重，`clearCollectionCache()` 同时递增 epoch，让旧请求结果失效。
 - `usePagedBookmarks` 在挂载时优先使用本账号同查询的缓存，否则把 SSR 的 `initialItems` 写入缓存；筛选变化时命中缓存就直接显示 `items` / `total` / `pages`，不显示骨架屏，并在后台按已缓存的 `pages` 静默重校验；未命中时清空列表并重新取第 1 页。`loadFirstPage`、`loadMore`、`reload` 成功后写回缓存，`loadMore` 追加去重后把 `pages` 加 1；普通后台错误保留本账号旧数据并调用 `notifyFailure()`，鉴权失败则清空缓存及当前列表，视图卸载后迟到响应不再回填。列表与批量选择 ID Action 必填页面的 `expectedUserId` 并和 `requireUser()` 的会话用户比较，不一致返回 `UNAUTHENTICATED` 且不查询；客户端字段不参与决定数据归属，防止 Cookie 切换后把另一账号的响应写入旧页面缓存。此机制不提供跨标签页即时登出通知。
 - Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后按 2 × `COLLECTION_PAGE_SIZE`（30 条）预取直属收藏，写入与“打开”后列表相同的缓存键，直接渲染紧凑收藏行，仅有更多条目时显示“加载更多”，不提供底部“进入文件夹”。没有直属收藏且无加载或错误状态时，不渲染预览容器或空操作栏，仍保留子文件夹。根层级与有子文件夹的非根层级都使用该组件；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，导航只在侧栏。
-- `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树再刷新，`router.refresh()` 只用于服务端最终对账。
-- 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
+- `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
+- 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页（`BookmarkDialog` 经 `onSaved`、`BookmarkImportDialog` 经 `onImported`、`SkillDrawer` 经 `onSaved`、`TagManagerDialog` 与批量操作经 `onChanged`），而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
+- 写后刷新只走一条服务端路径：Action 内调用了 `revalidatePath` 时，Next 15.5 会在该 Action 的响应里附带当前页面重新渲染的 RSC 树，客户端应用它并清空路由缓存，侧栏文件夹计数、标签、统计随之更新，因此客户端不再额外调用 `router.refresh()`。`router.refresh()` 只保留给没有调用 `revalidatePath` 的 Action（设置弹窗中的 AI 账户、模型与 Prompt 相关操作）以及书签导入请求抛错的分支。
 - 路由级异常由 `src/app/error.tsx`、`src/app/not-found.tsx` 与 `src/app/global-error.tsx` 承载；`error.tsx` 只显示可读文案与可选 `digest`，不把异常 message 暴露给用户。
 - 列表首次加载失败由 `usePagedBookmarks` 的 `error` / `errorCode` 原位呈现，`retry()` 与筛选变化共用同一个加载函数；`loadMore` 失败保留现有条目并单独标记 `loadMoreError`。
 - 客户端处理 Action 失败统一调用 `src/lib/action-feedback.ts` 的 `notifyFailure()`：`UNAUTHENTICATED` 使用固定 id 的持续提示与登录回跳，其他错误显示原可读文案。登录地址由同文件的 `loginHref()` 统一生成，保留当前路径与查询参数。
@@ -710,3 +713,4 @@ npm run build    # 生产构建
 | 2026-12-03 | 在渲染与状态章节链接待确认手机导航和 `/me` 设计；复用当前项目而非拆新客户端 | 当前代码地图、认证、数据库与 API 不变；新路由及组件待实施后回写 |
 | 2026-12-03 | 更新手机导航、业务目录、随记布局及受保护 `/me` 的当前实现说明 | 共用现有用户 Session、公开设置、Modal、主题和退出流程；未增加 schema、Action 或依赖 |
 | 2026-12-08 | 计划锚点随标题改为「实施中」；删除确认框说明中的移动端抽屉改为手机目录面板 | 仅文档措辞与链接；架构、认证、数据库与 API 不变 |
+| 2026-12-10 | 写后刷新只保留一条服务端路径：调用 `revalidatePath` 的 Action 不再追加 `router.refresh()`；书签保存与导入改经 `onSaved` / `onImported` 调用列表 `reload()`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 每次写入少一次整页 RSC 渲染；修复 `/sites` 保存与导入后列表不更新；Action、数据库与 API 不变 |

@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
@@ -50,7 +49,6 @@ type Props = {
 };
 
 export function SkillDrawer({ detail, folders, suggestions, existing, onClose, onSaved }: Props) {
-  const router = useRouter();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const detailHref = isSafeSkillUrl(detail.detailUrl) ? detail.detailUrl : undefined;
@@ -96,7 +94,6 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
     setCreatingFolder(false);
     toast.success("文件夹已创建并选中");
     clearCollectionCache();
-    router.refresh();
     return result;
   }
 
@@ -135,7 +132,6 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
     clearCollectionCache();
     onClose();
     onSaved?.();
-    router.refresh();
   }
 
   return (

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronIcon, FolderIcon, PenIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
@@ -33,7 +32,6 @@ export function FolderRail({
   onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
   onFolderDeleted?: (id: string) => void;
 }) {
-  const router = useRouter();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [creating, setCreating] = useState<{ parentId: string | null } | null>(null);
   const [renaming, setRenaming] = useState<FolderOption | null>(null);
@@ -50,7 +48,6 @@ export function FolderRail({
     onFolderCreated?.({ id: result.id, name, parentId });
     onSelect(result.id);
     clearCollectionCache();
-    router.refresh();
     return result;
   }
 
@@ -59,7 +56,6 @@ export function FolderRail({
     if (!result.ok) return result;
     setRenaming(null);
     clearCollectionCache();
-    router.refresh();
     return result;
   }
 
@@ -71,7 +67,6 @@ export function FolderRail({
     if (selected === folder.id) onSelect(null);
     toast.success(`已删除「${folder.name}」，其中收藏移到未分类`);
     clearCollectionCache();
-    router.refresh();
   }
 
   function renderRows(parentId: string | null, depth: number): React.ReactNode {

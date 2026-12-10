@@ -4,11 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { CollectionUrlState } from "@/features/collection/url-state";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
+import { useHotkey } from "@/components/use-hotkey";
 import { CollectionView } from "./collection-view";
 
 const paged = vi.hoisted(() => ({
   items: [] as Bookmark[],
   total: 0,
+  reload: vi.fn(),
+}));
+
+const dialogState = vi.hoisted(() => ({
+  onSaved: undefined as (() => void) | undefined,
 }));
 
 vi.mock("sonner", () => ({
@@ -69,7 +75,7 @@ vi.mock("@/features/collection/components/use-paged-bookmarks", () => ({
     hasMore: false,
     loadMore: vi.fn(),
     loadAllIds: vi.fn(async () => null),
-    reload: vi.fn(),
+    reload: paged.reload,
   }),
 }));
 
@@ -111,7 +117,12 @@ vi.mock("@/features/collection/use-url-state", async () => {
   };
 });
 
-vi.mock("./bookmark-dialog", () => ({ BookmarkDialog: () => null }));
+vi.mock("./bookmark-dialog", () => ({
+  BookmarkDialog: (props: { onSaved?: () => void }) => {
+    dialogState.onSaved = props.onSaved;
+    return null;
+  },
+}));
 vi.mock("./bookmark-import-dialog", () => ({ BookmarkImportDialog: () => null }));
 vi.mock("./bookmarklet-dialog", () => ({ BookmarkletDialog: () => null }));
 vi.mock("@/features/collection/components/tag-manager-dialog", () => ({
@@ -181,6 +192,25 @@ describe("CollectionView folder view mode", () => {
     paged.items = [];
     paged.total = 0;
     shellState.sidebar = null;
+    paged.reload.mockClear();
+    dialogState.onSaved = undefined;
+  });
+
+  it("reloads the current list after the bookmark dialog saves", async () => {
+    render(<CollectionView {...baseProps} />);
+    const calls = vi.mocked(useHotkey).mock.calls.filter((call) => call[0] === "n");
+    const openCreate = calls[calls.length - 1]?.[1] as (() => void) | undefined;
+    expect(openCreate).toBeTypeOf("function");
+
+    await act(async () => {
+      openCreate?.();
+    });
+    expect(dialogState.onSaved).toBeTypeOf("function");
+
+    await act(async () => {
+      dialogState.onSaved?.();
+    });
+    expect(paged.reload).toHaveBeenCalledTimes(1);
   });
 
   it("passes the server memo count to the sidebar", () => {

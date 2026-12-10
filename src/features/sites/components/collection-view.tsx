@@ -316,10 +316,16 @@ export function CollectionView(props: Props) {
               tagSuggestions={tags.map((item) => item.name)}
               editing={dialog.mode === "edit" ? dialog.item : null}
               onClose={() => setDialog(null)}
+              onSaved={() => void reload()}
             />
           )}
 
-          {importOpen && <BookmarkImportDialog onClose={() => setImportOpen(false)} />}
+          {importOpen && (
+            <BookmarkImportDialog
+              onClose={() => setImportOpen(false)}
+              onImported={() => void reload()}
+            />
+          )}
 
           {bookmarkletOpen && <BookmarkletDialog onClose={() => setBookmarkletOpen(false)} />}
 

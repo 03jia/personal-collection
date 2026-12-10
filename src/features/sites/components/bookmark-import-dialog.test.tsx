@@ -355,4 +355,32 @@ describe("BookmarkImportDialog", () => {
     await waitFor(() => expect(mocks.importBookmarksAction).toHaveBeenCalledTimes(1));
     expect(mocks.fetchImportMetaAction).not.toHaveBeenCalled();
   });
+
+  it("reloads the list once after importing without a router refresh", async () => {
+    const onImported = vi.fn();
+    render(<BookmarkImportDialog onClose={vi.fn()} onImported={onImported} />);
+    const user = await selectFile();
+
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+    await screen.findByText(/导入完成/);
+
+    expect(onImported).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("still refreshes the router when an import request throws", async () => {
+    mocks.importBookmarksAction.mockRejectedValue(new Error("network"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onImported = vi.fn();
+    render(<BookmarkImportDialog onClose={vi.fn()} onImported={onImported} />);
+    const user = await selectFile();
+
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    expect(onImported).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
 });

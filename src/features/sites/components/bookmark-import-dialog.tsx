@@ -30,7 +30,13 @@ type ImportEntryWithMeta = ImportEntry & Partial<Meta>;
 const META_TOTAL_DEADLINE_MS = 60_000;
 const META_RETRY_DEADLINE_MS = 45_000;
 
-export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
+export function BookmarkImportDialog({
+  onClose,
+  onImported,
+}: {
+  onClose: () => void;
+  onImported?: () => void;
+}) {
   const router = useRouter();
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -258,7 +264,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
             toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
           }
           clearCollectionCache();
-          router.refresh();
+          onImported?.();
           return;
         }
         total.created += result.created;
@@ -273,7 +279,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
       setSummary(total);
       setPhase("done");
       clearCollectionCache();
-      router.refresh();
+      onImported?.();
     } catch (error) {
       console.error("[bookmark import]", error);
       total.stopped = true;
@@ -282,6 +288,7 @@ export function BookmarkImportDialog({ onClose }: { onClose: () => void }) {
       toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
       clearCollectionCache();
       router.refresh();
+      onImported?.();
     } finally {
       writingRef.current = false;
     }

@@ -60,4 +60,27 @@ describe("TagManagerDialog cache invalidation", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(getCollectionCache("cache-key")).toBeUndefined();
   });
+
+  it("leaves the refresh to onChanged instead of the router", async () => {
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <TagManagerDialog
+        kind="site"
+        tags={[{ name: "old", count: 2 }]}
+        onClose={vi.fn()}
+        onChanged={onChanged}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "重命名" }));
+    const input = screen.getByLabelText("把标签 old 重命名为");
+    await user.clear(input);
+    await user.type(input, "new");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
 });

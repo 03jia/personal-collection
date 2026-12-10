@@ -14,10 +14,12 @@ const mocks = vi.hoisted(() => ({
   createBookmarkAction: vi.fn(),
   updateBookmarkAction: vi.fn(),
   generateSiteIntroAction: vi.fn(),
+  refresh: vi.fn(),
+  push: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: mocks.refresh, push: mocks.push }),
 }));
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
@@ -108,6 +110,44 @@ describe("BookmarkDialog folder creation", () => {
 
     await waitFor(() => expect(mocks.createBookmarkAction).toHaveBeenCalledTimes(1));
     expect(getCollectionCache("cache-key")).toBeUndefined();
+  });
+
+  it("reloads the list through onSaved without a separate router refresh", async () => {
+    mocks.createBookmarkAction.mockResolvedValue({ ok: true, id: "b1" });
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <BookmarkDialog
+        kind="site"
+        folders={folders}
+        tagSuggestions={[]}
+        editing={null}
+        initial={{ url: "https://example.com", title: "示例" }}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "收藏" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("does not refresh the router after creating a folder", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole("button", { name: "新建文件夹" }));
+    await user.type(screen.getByPlaceholderText("新文件夹名称"), "灵感");
+    await user.click(screen.getByRole("button", { name: "创建" }));
+
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText("新文件夹名称")).not.toBeInTheDocument();
+    });
+    expect(mocks.createFolderAction).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });
 

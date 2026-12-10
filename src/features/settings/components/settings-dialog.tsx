@@ -93,7 +93,6 @@ export function SettingsDialog({
     if (!result.ok) return notifyFailure(result);
 
     toast.success("资料已更新");
-    router.refresh();
   }
 
   async function handleChangePassword() {

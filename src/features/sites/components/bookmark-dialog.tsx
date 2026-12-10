@@ -33,6 +33,7 @@ export function BookmarkDialog({
   initial,
   redirectOnSave,
   onClose,
+  onSaved,
 }: {
   kind: CollectionKind;
   folders: Folder[];
@@ -41,6 +42,7 @@ export function BookmarkDialog({
   initial?: { url: string; title: string };
   redirectOnSave?: string;
   onClose: () => void;
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const [url, setUrl] = useState(editing?.url ?? initial?.url ?? "");
@@ -106,7 +108,6 @@ export function BookmarkDialog({
       setFolderDraft("");
       setCreatingFolder(false);
       clearCollectionCache();
-      router.refresh();
     } finally {
       creatingFolderRef.current = false;
     }
@@ -169,7 +170,7 @@ export function BookmarkDialog({
       return;
     }
     onClose();
-    router.refresh();
+    onSaved?.();
   }
 
   return (
