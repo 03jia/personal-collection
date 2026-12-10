@@ -1,14 +1,15 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "./client";
 import { userSettings } from "./schema";
-import { getActiveAccountId, listAiAccounts } from "./ai-accounts";
+import { listAiAccounts } from "./ai-accounts";
 
 export type PublicUserSettings = {
   displayName: string | null;
   avatarUrl: string | null;
-  aiPrompt: string | null;
-  aiActiveAccountId: string | null;
-  aiAccounts: {
+};
+
+export type UserAiSettings = {
+  accounts: {
     id: string;
     label: string | null;
     keyHint: string;
@@ -16,33 +17,41 @@ export type PublicUserSettings = {
     models: string[];
     createdAt: string;
   }[];
+  activeId: string | null;
+  prompt: string | null;
 };
 
+/** 页面首屏只需要侧栏的头像与名称；AI 设置由设置弹窗按需读取（`getAiSettings`）。 */
 export async function getPublicSettings(userId: string): Promise<PublicUserSettings> {
   const rows = await getDb()
-    .select({
-      displayName: userSettings.displayName,
-      avatarUrl: userSettings.avatarUrl,
-      aiPrompt: userSettings.aiPrompt,
-    })
+    .select({ displayName: userSettings.displayName, avatarUrl: userSettings.avatarUrl })
     .from(userSettings)
     .where(eq(userSettings.userId, userId))
     .limit(1);
 
-  const [accounts, activeId] = await Promise.all([
-    listAiAccounts(userId),
-    getActiveAccountId(userId),
-  ]);
-
   return {
     displayName: rows[0]?.displayName ?? null,
     avatarUrl: rows[0]?.avatarUrl ?? null,
-    aiPrompt: rows[0]?.aiPrompt ?? null,
-    aiActiveAccountId: activeId,
-    aiAccounts: accounts.map((account) => ({
+  };
+}
+
+export async function getAiSettings(userId: string): Promise<UserAiSettings> {
+  const [rows, accounts] = await Promise.all([
+    getDb()
+      .select({ aiPrompt: userSettings.aiPrompt, aiActiveAccountId: userSettings.aiActiveAccountId })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId))
+      .limit(1),
+    listAiAccounts(userId),
+  ]);
+
+  return {
+    accounts: accounts.map((account) => ({
       ...account,
       createdAt: account.createdAt.toISOString(),
     })),
+    activeId: rows[0]?.aiActiveAccountId ?? null,
+    prompt: rows[0]?.aiPrompt ?? null,
   };
 }
 

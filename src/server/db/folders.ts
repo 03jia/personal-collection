@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { CollectionKind } from "@/lib/kinds";
 import { getDb } from "./client";
 import { bookmarks, folders } from "./schema";
+import { weekStart } from "./stats";
 
 export type Folder = {
   id: string;
@@ -11,29 +12,44 @@ export type Folder = {
   count: number;
 };
 
-export async function listFolders(userId: string, kind: CollectionKind): Promise<Folder[]> {
-  const db = getDb();
-  const rows = await db
-    .select({
-      id: folders.id,
-      name: folders.name,
-      parentId: folders.parentId,
-      position: folders.position,
-    })
-    .from(folders)
-    .where(and(eq(folders.userId, userId), eq(folders.kind, kind)))
-    .orderBy(asc(folders.position), asc(folders.name));
+export type CollectionOverview = {
+  folders: Folder[];
+  unfiledCount: number;
+  stats: { total: number; thisWeek: number };
+};
 
-  const directRows = await db
-    .select({ folderId: bookmarks.folderId, value: sql<number>`count(*)::int` })
-    .from(bookmarks)
-    .where(
-      and(
-        eq(bookmarks.userId, userId),
-        eq(bookmarks.kind, kind),
-      ),
-    )
-    .groupBy(bookmarks.folderId);
+/** 首屏概览：文件夹树计数、未分类数与统计共用一次按 folder_id 分组的计数，与文件夹查询并行。 */
+export async function getCollectionOverview(
+  userId: string,
+  kind: CollectionKind,
+): Promise<CollectionOverview> {
+  const db = getDb();
+  const [rows, directRows] = await Promise.all([
+    db
+      .select({
+        id: folders.id,
+        name: folders.name,
+        parentId: folders.parentId,
+        position: folders.position,
+      })
+      .from(folders)
+      .where(and(eq(folders.userId, userId), eq(folders.kind, kind)))
+      .orderBy(asc(folders.position), asc(folders.name)),
+    db
+      .select({
+        folderId: bookmarks.folderId,
+        value: sql<number>`count(*)::int`,
+        thisWeek: sql<number>`count(*) filter (where ${bookmarks.createdAt} >= ${weekStart().toISOString()})::int`,
+      })
+      .from(bookmarks)
+      .where(
+        and(
+          eq(bookmarks.userId, userId),
+          eq(bookmarks.kind, kind),
+        ),
+      )
+      .groupBy(bookmarks.folderId),
+  ]);
 
   const direct = new Map(directRows.map((row) => [row.folderId ?? "", row.value]));
   const children = new Map<string | null, string[]>();
@@ -53,7 +69,24 @@ export async function listFolders(userId: string, kind: CollectionKind): Promise
     return sum;
   }
 
-  return rows.map((row) => ({ ...row, count: total(row.id) }));
+  let unfiledCount = 0;
+  let all = 0;
+  let thisWeek = 0;
+  for (const row of directRows) {
+    all += row.value;
+    thisWeek += row.thisWeek;
+    if (row.folderId === null) unfiledCount = row.value;
+  }
+
+  return {
+    folders: rows.map((row) => ({ ...row, count: total(row.id) })),
+    unfiledCount,
+    stats: { total: all, thisWeek },
+  };
+}
+
+export async function listFolders(userId: string, kind: CollectionKind): Promise<Folder[]> {
+  return (await getCollectionOverview(userId, kind)).folders;
 }
 
 async function assertFolderNameAvailable(

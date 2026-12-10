@@ -15,6 +15,8 @@ const {
   consumeAuthTokenMock,
   createSessionMock,
   deleteUserSessionsMock,
+  revalidatePathMock,
+  destroySessionMock,
 } = vi.hoisted(() => {
   // Next 的 redirect() 会抛出一个特殊错误来中断执行；测试里照样抛出，
   // 这样能在拦截后立刻停止，而不是继续跑到后面的写库逻辑。
@@ -42,6 +44,8 @@ const {
   consumeAuthTokenMock: vi.fn(),
   createSessionMock: vi.fn(async () => {}),
   deleteUserSessionsMock: vi.fn(async () => {}),
+  revalidatePathMock: vi.fn(),
+  destroySessionMock: vi.fn(async () => {}),
   };
 });
 
@@ -58,7 +62,7 @@ vi.mock("@/server/auth/rate-limit", () => ({
   consumeFetchQuota: vi.fn(async () => true),
   FETCH_QUOTA_MESSAGE: "请求过于频繁，请稍后再试",
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/server/db/users", () => ({
   findUserByEmail: findUserByEmailMock,
   createUnverifiedUser: createUnverifiedUserMock,
@@ -83,12 +87,13 @@ vi.mock("@/server/auth/password", () => ({
 vi.mock("@/server/auth/session", () => ({
   createSession: createSessionMock,
   deleteUserSessions: deleteUserSessionsMock,
-  destroySession: vi.fn(async () => {}),
+  destroySession: destroySessionMock,
   getSessionUser: vi.fn(async () => null),
 }));
 
 import {
   loginAction as runLogin,
+  logoutAction as runLogout,
   registerAction as runRegister,
   resetPasswordAction as runReset,
   verifyEmailAction as runVerify,
@@ -454,5 +459,56 @@ describe("resetPasswordAction", () => {
 
     expect(result).toEqual({ error: "新密码至少 10 位" });
     expect(consumeAuthTokenMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("session changes clear the client router cache", () => {
+  // 路由缓存（staleTimes.dynamic = 30）只在 Action 调用 revalidatePath 或改动 cookie 时整体清空；
+  // 切换账号前必须先 revalidate 再跳转，否则可能显示上一个账号的页面。
+  beforeEach(() => {
+    revalidatePathMock.mockClear();
+    redirectMock.mockClear();
+    rateLimitMock.mockReset();
+    rateLimitMock.mockResolvedValue({ ok: true });
+    verifyPasswordMock.mockReset();
+    verifyPasswordMock.mockReturnValue(true);
+    findUserByEmailMock.mockReset();
+    findUserByEmailMock.mockResolvedValue(verifiedUser);
+    consumeAuthTokenMock.mockReset();
+    consumeAuthTokenMock.mockResolvedValue("user-1");
+    destroySessionMock.mockClear();
+  });
+
+  function expectLayoutRevalidatedBeforeRedirect() {
+    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
+    expect(redirectMock).toHaveBeenCalledTimes(1);
+    expect(revalidatePathMock.mock.invocationCallOrder[0]).toBeLessThan(
+      redirectMock.mock.invocationCallOrder[0],
+    );
+  }
+
+  it("login", async () => {
+    await loginAction({ error: null }, form({ email: "user@example.com", password: "correct-horse-1" }));
+    expect(createSessionMock).toHaveBeenCalledWith("user-1");
+    expectLayoutRevalidatedBeforeRedirect();
+  });
+
+  it("email verification", async () => {
+    await verifyEmailAction(form({ token: "raw-token" }));
+    expectLayoutRevalidatedBeforeRedirect();
+  });
+
+  it("password reset", async () => {
+    await resetPasswordAction(
+      { error: null },
+      form({ token: "raw-token", password: "newpassword1", confirmPassword: "newpassword1" }),
+    );
+    expectLayoutRevalidatedBeforeRedirect();
+  });
+
+  it("logout", async () => {
+    await settle(() => runLogout());
+    expect(destroySessionMock).toHaveBeenCalledTimes(1);
+    expectLayoutRevalidatedBeforeRedirect();
   });
 });

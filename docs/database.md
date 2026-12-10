@@ -295,7 +295,7 @@ create index memos_user_status_created_idx on memos (user_id, status, created_at
 - 列表先筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，每页 20 条；置顶笔记独立展示，其余按设备本地创建日期分组，翻页后同一天合组。`done_at` 不参与排序。状态取值扩展未改 schema；后续置顶由 `0010` 新增一列，不新增索引，不重写历史记录。
 - 列表与计数共用当前用户、可选状态、创建时间区间、关键词和标签条件：关键词 trim 后在 `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
 - `exportMemos(userId)` 按用户读取全部状态的随记，不分页；仅 JSON 导出调用，HTML 不查询随记。阶段 B 未修改 schema、索引或迁移，0009 执行记录保持不变。
-- 省略状态时读取全部三种状态；今日使用 `created_at >= createdFrom AND created_at < createdBefore` 的设备本地日历半开区间，不在客户端筛首屏数据。侧栏笔记、待办、已完成、今日数量分别调用不分页的 `countMemos`，不附加页面的关键词和标签；月历 `inbox` 分子只统计未完成待办，`total` 包含三种状态。
+- 省略状态时读取全部三种状态；今日使用 `created_at >= createdFrom AND created_at < createdBefore` 的设备本地日历半开区间，不在客户端筛首屏数据。`getMemoSummaryAction` 的侧栏笔记、待办、已完成、今日数量分别调用不分页的 `countMemos`（`/memos` 首屏的三种状态总数改由 `countMemoStatuses` 用一条 `count(*) filter` 查询返回，结果等价），不附加页面的关键词和标签；月历 `inbox` 分子只统计未完成待办，`total` 包含三种状态。
 - 创建必须显式传入 `note` / `inbox`；笔记与待办不互相转换。`updateMemo` 显式只更新正文、来源、标签和 updated_at，忽略多余属性，不写 status、done_at 或 pinned_at。`setMemoStatus(userId, id, status)` 的目标仅为 inbox/done，WHERE 同时匹配 `(id, user_id)` 与原 status 在 inbox/done 内，笔记不能被命中；完成时写入当前完成时间，重新打开/撤销完成时清空，保留正文、来源、标签与创建时间。没有新增字段、迁移或历史记录重写。
 - `setMemoPinned(userId, id, pinned)` 只匹配 `(id, user_id, status=note)`，命中 0 行返回 null；置顶写 `coalesce(pinned_at, now())`，重复请求保留首次时间，取消写 null，均更新 updated_at。普通编辑保留 pinned_at，待办状态更新不能命中笔记；不依赖客户端类型限制，不改正文、来源、标签或 created_at。
 - `listMemoTags(userId)` 从当前用户全部随记展开 `tags`，按使用次数降序、名称升序返回；标签与收藏标签相互独立。

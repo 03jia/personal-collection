@@ -7,7 +7,7 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countMemos, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, renameMemoTag, setMemoPinned, setMemoStatus, syncMemo, updateMemo } from "./memos";
+import { countMemos, countMemoStatuses, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, renameMemoTag, setMemoPinned, setMemoStatus, syncMemo, updateMemo } from "./memos";
 
 const userB = "11111111-1111-4111-8111-111111111111";
 const memoA = "22222222-2222-4222-8222-222222222222";
@@ -226,5 +226,23 @@ describe("memo queries", () => {
       expect(params).toEqual(expect.arrayContaining([userB, "待办", range.createdFrom, range.createdBefore]));
     }
     expect(queryMock.mock.calls[0][1].slice(-2)).toEqual([20, 20]);
+  });
+});
+
+describe("memo status counts", () => {
+  beforeEach(() => {
+    queryMock.mockReset();
+  });
+
+  it("counts all three statuses for the owner in one query", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [[2, 3, 4]] });
+    expect(await countMemoStatuses(userB)).toEqual({ note: 2, inbox: 3, done: 4 });
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    const [query, params] = queryMock.mock.calls[0];
+    expect(query.text).toContain(`count(*) filter (where "status" = 'note')`);
+    expect(query.text).toContain(`count(*) filter (where "status" = 'inbox')`);
+    expect(query.text).toContain(`count(*) filter (where "status" = 'done')`);
+    expect(query.text).toContain('"memos"."user_id" = $1');
+    expect(params).toEqual([userB]);
   });
 });

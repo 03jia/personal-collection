@@ -181,12 +181,12 @@ src/server/mail
 src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
   schema.ts               # 表定义
-  bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks、getStats
+  bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks
   memos.ts                # 随记 CRUD、筛选分页、计数、listMemoTags 与 exportMemos，均带 userId
   bookmark-import.ts      # 书签批量导入（含文件夹路径解析与冲突重试）
-  folders.ts              # 文件夹 CRUD、子树查询、重名检查
+  folders.ts              # 文件夹 CRUD、子树查询、重名检查；getCollectionOverview 一次返回文件夹计数、未分类数与统计
   tags.ts                 # 标签列表、重命名、删除
-  stats.ts                # 本周新增等收藏统计
+  stats.ts                # 统计卡片“本周”起点 weekStart()
   users.ts                # 账号读取、创建与验证/密码更新
   auth-tokens.ts          # 验证与重置 token 的签发与消费
   ai-accounts.ts          # DeepSeek 账户、当前账户与模型读写
@@ -485,7 +485,9 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
       → 按层级批量创建缺失文件夹（同名同父级复用）
       → 分批 insert bookmarks，onConflictDoNothing
       → 返回 created / skipped / foldersCreated
-  → 全部批次完成后 router.refresh()
+  → 有写入的批次由 Action 的 revalidatePath 随响应带回刷新后的页面（侧栏计数等）
+  → 结束或中途失败后 clearCollectionCache()，经 onImported 调用列表 reload()
+  → 仅当请求本身抛错（网络中断等）时额外 router.refresh() 做最终对账
 ```
 
 选择在浏览器解析而不是把文件上传给 Server Action，原因：
@@ -591,9 +593,10 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
 - 标签摘要 `listMemoTags` 按 `status=note` 与 `inbox/done` 派生 note/todo，返回 `{type,name,count}`，不新增表或字段；记录/编辑建议按同一分组过滤。全部/今日的精确标签筛选额外使用 `tagType`，类型视图由 status 限定，旧无类型标签 URL 保持兼容。`renameMemoTagAction` 在 requireUser/guard/zod 后调用参数化更新，where 同时限定 userId、对应 status 与原标签；`array_replace` 后按首次位置去重。客户端提交前读取本机队列，存在该类型待上传项时保留输入并要求先同步；不改变不可变上传协议，也不改草稿。成功失效列表缓存、刷新摘要/已加载页并将当前原标签筛选替换为新名称。
 - 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
-- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。两页都调用 `loadCollectionPageData(userId, kind, searchParams)`（`src/features/collection/page-data.ts`）：解析 URL，并行读取文件夹、标签、未分类数、统计、设置快照与未完成待办数，失效文件夹 id 回落为 `null`，Skills 无 `tab` 参数时有收藏用 `library`、否则用 `discover`，再并行执行 `listBookmarks` 与 `countBookmarks`。Skills 页另外并行读取 `listExternalIds` 与 `countPartialBookmarks`。
+- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。两页都调用 `loadCollectionPageData(userId, kind, searchParams)`（`src/features/collection/page-data.ts`）：解析 URL，并行读取 `getCollectionOverview`、标签、设置快照与未完成待办数，失效文件夹 id 回落为 `null`，Skills 无 `tab` 参数时有收藏用 `library`、否则用 `discover`，再并行执行 `listBookmarks` 与 `countBookmarks`。Skills 页经 `loadExtra` 回调在第二轮与首屏列表并行读取 `listExternalIds` 与 `countPartialBookmarks`。
+- `getCollectionOverview(userId, kind)` 并行执行两条查询：文件夹列表，以及按 `folder_id` 分组的收藏计数（同组用 `count(*) filter` 算本周新增，起点为 `weekStart()`：服务器本地时区六天前零点）。文件夹子树计数、未分类数（`folder_id is null` 组）、总数与本周数都由这一次分组结果在内存中得出；`listFolders` 复用它，签名不变。`getPublicSettings` 一次读取 `user_settings`（含当前 AI 账户 id），与 `listAiAccounts` 并行。`/sites` 首屏共 9 次查询、3 个顺序阶段（Session → 6 条并行 → 列表与计数），`/skills` 第一轮另加 2 条。
 - 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取未完成待办数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；笔记不计入提醒，不新增全局状态。
-- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。桌面保留三个功能入口与当前目录侧栏；手机改用四项底部真实路由导航和 `MobileDirectorySheet`，目录选择仍调用原 URL 更新回调。
+- `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数（`countMemoStatuses` 一条 `count(*) filter` 查询）、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。桌面保留三个功能入口与当前目录侧栏；手机改用四项底部真实路由导航和 `MobileDirectorySheet`，目录选择仍调用原 URL 更新回调。
 - 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；侧栏将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
 - 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，隐藏入口不可聚焦；挂载、草稿恢复、入口切换与保存结束均不主动聚焦输入。正文保留原生 Enter 换行，仅按钮触发保存；标签面板展开和选择建议不自动聚焦输入，完成仍归还触发按钮焦点。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。侧栏以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
 - 独立 `memo-cache.ts` 使用当前标签页模块级 Map，最多 50 组、按 LRU 淘汰；键为当前用户 id 和 `toMemoQuery` 构造的完整查询（含实际 ISO 日期区间），值为 items / total / pages。同键同 offset 的请求通过 Promise 去重；`clearMemoCache()` 清 Map、在途表并递增 epoch，使写入前响应无法重新填缓存。初次 SSR 保留服务端快照，挂载后恢复缓存并后台重校验；全部成功才写缓存，后台失败保留已有内容。创建、编辑、处理、撤销、删除成功后清空缓存，乐观处理开始时也清空，结束再次失效；退出表单同时清空收藏和随记缓存，不改服务端退出 Action。
@@ -605,6 +608,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 随记的未置顶记录按创建时间倒序，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
 - `MemoDatePicker` 复用 `Modal`，打开或切月时通过 `listMemoDaysAction` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
 - `settings` 快照从 `/sites`、`/skills`、`/memos` 页面传给桌面侧栏；其设置入口仍直接打开现有模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行读取 `getPublicSettings(user.id)` 与未完成待办数，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
+- 页面快照 `PublicSettings` 只含 `displayName`、`avatarUrl`，`getPublicSettings` 只读这两列，1 次查询。AI 账户、当前账户与 Prompt 由 `getAiSettings(userId)` 读取（`user_settings` 与 `ai_accounts` 并行各 1 次，不选密文列），只在设置弹窗第一次进入 AI 分页时经 `getAiSettingsAction` 获取。读取中原位显示“正在读取 AI 设置…”，失败原位显示原因与“重试”，登录失效另用 `notifyFailure()` 提示；同一次打开内切换分页不重复读取，弹窗关闭后不保留。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。
 - 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL。网格 / 列表挂载后应用，接受首帧的一次切换。侧栏折叠（`pc.sidebar`）由 `useSidebarCollapsed` 通过 `useSyncExternalStore` 读取，服务端快照为展开：客户端切页挂载的首帧即为本机偏好，只有刷新后的首次水合先按展开渲染再切换一次；`localStorage` 不可用时用模块内存记住本页内的选择。不监听跨标签页 `storage` 事件。
@@ -614,8 +618,18 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 客户端列表缓存在 `collection-cache.ts`：模块级 `Map` 只存在于当前标签页，列表、文件夹预览和在途去重统一使用 `collectionCacheKey(userId, query)`（位于 `collection/url-state.ts`），键为 `JSON.stringify([userId, CollectionQuery])`，查询包含 `kind`、`folderIds`、`unfiled`、`tag`、`q`、`sort`、`partialOnly`，值为 `items` / `total` / `pages`；最多 50 条，访问时移到 `Map` 末尾，超出淘汰最旧条目；同一账号同一查询同一页才用 `inFlight` 去重，`clearCollectionCache()` 同时递增 epoch，让旧请求结果失效。
 - `usePagedBookmarks` 在挂载时优先使用本账号同查询的缓存，否则把 SSR 的 `initialItems` 写入缓存；筛选变化时命中缓存就直接显示 `items` / `total` / `pages`，不显示骨架屏，并在后台按已缓存的 `pages` 静默重校验；未命中时清空列表并重新取第 1 页。`loadFirstPage`、`loadMore`、`reload` 成功后写回缓存，`loadMore` 追加去重后把 `pages` 加 1；普通后台错误保留本账号旧数据并调用 `notifyFailure()`，鉴权失败则清空缓存及当前列表，视图卸载后迟到响应不再回填。列表与批量选择 ID Action 必填页面的 `expectedUserId` 并和 `requireUser()` 的会话用户比较，不一致返回 `UNAUTHENTICATED` 且不查询；客户端字段不参与决定数据归属，防止 Cookie 切换后把另一账号的响应写入旧页面缓存。此机制不提供跨标签页即时登出通知。
 - Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后按 2 × `COLLECTION_PAGE_SIZE`（30 条）预取直属收藏，写入与“打开”后列表相同的缓存键，直接渲染紧凑收藏行，仅有更多条目时显示“加载更多”，不提供底部“进入文件夹”。没有直属收藏且无加载或错误状态时，不渲染预览容器或空操作栏，仍保留子文件夹。根层级与有子文件夹的非根层级都使用该组件；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，导航只在侧栏。
-- `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树再刷新，`router.refresh()` 只用于服务端最终对账。
-- 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页，而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
+- `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
+- 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页（`BookmarkDialog` 经 `onSaved`、`BookmarkImportDialog` 经 `onImported`、`SkillDrawer` 经 `onSaved`、`TagManagerDialog` 与批量操作经 `onChanged`），而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
+- 写后刷新只走一条服务端路径：Action 内调用了 `revalidatePath` 时，Next 15.5 会在该 Action 的响应里附带当前页面重新渲染的 RSC 树，客户端应用它并清空路由缓存，侧栏文件夹计数、标签、统计随之更新，因此客户端不再额外调用 `router.refresh()`。设置弹窗里的 AI 账户、模型与 Prompt 操作不调用 `revalidatePath`，AI 数据也不在页面快照里，由弹窗更新本地状态，因此同样不调用 `router.refresh()`；`router.refresh()` 只保留给书签导入请求抛错的分支。
+- 客户端路由缓存：`next.config.ts` 设 `experimental.staleTimes.dynamic = 30`。
+  - 访问过的页面（默认预取的链接、首屏页本身，以及 `/memos` 链接和手机底栏）在第一次使用后 30 秒内回访，直接复用缓存，不发 `_rsc` 请求；回访不顺延，超时后重新取数。
+  - 桌面侧栏的分类链接用 `prefetch`（FULL 预取），后台预渲染另一分类页，沿用 Next 默认的 `static` 300 秒：桌面切换分类即时显示，但另一台设备或标签页的改动最长 300 秒后才可见。手机底栏没有 FULL 预取，同类改动最长约 30 秒可见。
+  - Action 调用了 `revalidatePath`，或改动了 cookie，客户端会清空整个路由缓存，所以本标签页写入后回访显示最新数据。登录、邮箱验证、重置密码、退出都先 `revalidatePath("/", "layout")` 再 `redirect`，加上 Session cookie 变化，切换账号后不会复用上一账号的页面。新增改变页面快照的写 Action 必须调用 `revalidate*` 辅助函数。
+- 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（侧栏和 `/me`）、书签导入、Bookmarklet、标签管理（`/sites`、`/skills`）。
+  - 所在模块在浏览器加载后，空闲时预取这些 chunk。还没就绪时原位渲染 `null`，不使用 Suspense，所以挂起不会冒泡到路由 `loading.tsx`。
+  - 加载失败时，调用 `notifyFailure()` 提示“加载失败，请检查网络后重试”，再调用弹窗的 `onClose`，下次打开时重新加载，不会进入 `error.tsx`。
+  - 高频或体积小的弹窗保持静态导入：`BookmarkDialog`（快捷键 `n`，`/save` 也在用）、`SkillDrawer`、`FolderDialog`、随记小弹窗、侧栏标签弹窗、`MobileDirectorySheet`。
+  - 不用 `next/dynamic`：`ssr: true` 且不传 `loading` 时它不加 Suspense 边界。
 - 路由级异常由 `src/app/error.tsx`、`src/app/not-found.tsx` 与 `src/app/global-error.tsx` 承载；`error.tsx` 只显示可读文案与可选 `digest`，不把异常 message 暴露给用户。
 - 列表首次加载失败由 `usePagedBookmarks` 的 `error` / `errorCode` 原位呈现，`retry()` 与筛选变化共用同一个加载函数；`loadMore` 失败保留现有条目并单独标记 `loadMoreError`。
 - 客户端处理 Action 失败统一调用 `src/lib/action-feedback.ts` 的 `notifyFailure()`：`UNAUTHENTICATED` 使用固定 id 的持续提示与登录回跳，其他错误显示原可读文案。登录地址由同文件的 `loginHref()` 统一生成，保留当前路径与查询参数。
@@ -646,6 +660,7 @@ new Pool({
 - 连接串优先级：`DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。
 - 移除 `sslmode` 与 `uselibpqcompat`，避免 Supabase pooler 自签证书校验失败。
 - 模块级单例 Pool，在同一个 Serverless 实例内复用。
+- 首屏每轮并行查询不超过 `max: 5`：`/sites` 第一轮 5 条、第二轮 2 条；`/skills` 第一轮 5 条、第二轮 4 条（Skills 独有的 `listExternalIds`、`countPartialBookmarks` 与首屏列表同轮）。不调大连接池（性能计划非目标）。
 - Serverless 必须使用 pooler 端口 `6543`；直连 `5432` 容易耗尽连接。
 
 ## 9. 部署
@@ -710,3 +725,8 @@ npm run build    # 生产构建
 | 2026-12-03 | 在渲染与状态章节链接待确认手机导航和 `/me` 设计；复用当前项目而非拆新客户端 | 当前代码地图、认证、数据库与 API 不变；新路由及组件待实施后回写 |
 | 2026-12-03 | 更新手机导航、业务目录、随记布局及受保护 `/me` 的当前实现说明 | 共用现有用户 Session、公开设置、Modal、主题和退出流程；未增加 schema、Action 或依赖 |
 | 2026-12-08 | 计划锚点随标题改为「实施中」；删除确认框说明中的移动端抽屉改为手机目录面板 | 仅文档措辞与链接；架构、认证、数据库与 API 不变 |
+| 2026-12-10 | 写后刷新只保留一条服务端路径：调用 `revalidatePath` 的 Action 不再追加 `router.refresh()`；书签保存与导入改经 `onSaved` / `onImported` 调用列表 `reload()`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 每次写入少一次整页 RSC 渲染；修复 `/sites` 保存与导入后列表不更新；Action、数据库与 API 不变 |
+| 2026-12-10 | 首屏查询合并：`getCollectionOverview` 取代 `listFolders` + `countUnfiled` + `getStats`，`getPublicSettings` 只读一次 `user_settings` 并与 AI 账户并行，`/memos` 三种状态计数合并为 `countMemoStatuses`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | `/sites` 首屏 12→9 次查询、4→3 个顺序阶段；`/memos` 首屏 9→6 次查询；schema、索引、Action 与 API 不变 |
+| 2026-12-10 | 低频弹窗按需加载：设置、书签导入、Bookmarklet、标签管理改经 `lazyDialog` 拆成独立 chunk，空闲时预取，加载失败时提示并关闭（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 首屏 JS（gzip）减少：`/sites` 约 16 kB，`/skills` 约 7.5 kB，`/memos` 约 5.9 kB，`/me` 约 4.2 kB；认证页因 webpack runtime 增加约 0.1 kB；Action、数据库与 API 不变 |
+| 2026-12-10 | 设置按需加载：页面快照只含显示名称与头像，AI 账户、当前账户与 Prompt 改为第一次进入设置的 AI 分页时经 `getAiSettingsAction` 读取；AI 写入不再 `router.refresh()`；`/skills` 独有查询移到第二轮（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 首屏不再查询 `ai_accounts`，每轮并发不超过连接池 5；AI 写入每次少一次整页渲染；AI 分页首次打开多一次 Action 往返；schema 与 Key 加密不变 |
+| 2026-12-10 | 客户端路由缓存：`staleTimes.dynamic = 30`，访问过的页面 30 秒内回访不再请求 RSC；桌面侧栏 FULL 预取沿用 300 秒，差异写入渲染与状态章节（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 回访省一次整页渲染与该页首屏查询；跨设备改动在 AUTO 页面最长约 30 秒可见；写入与切换账号经 `revalidatePath` 清空缓存；Action、数据库与 API 不变 |

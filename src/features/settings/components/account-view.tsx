@@ -3,14 +3,18 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRightIcon } from "@/components/icons";
+import { lazyDialog } from "@/components/lazy-dialog";
 import { Topbar } from "@/components/topbar";
 import { MobileBottomNav } from "@/features/collection/components/mobile-bottom-nav";
 import { LogoutButton } from "@/features/collection/components/logout-button";
 import { PwaInstallSection } from "@/features/pwa/pwa-install-section";
-import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
 import { getThemePreference, setThemePreference, type ThemePreference } from "@/lib/theme";
 import type { PublicSettings } from "../types";
+
+const SettingsDialog = lazyDialog(() =>
+  import("@/features/settings/components/settings-dialog").then((m) => m.SettingsDialog),
+);
 
 const tabs = [
   ["个人资料", "profile"],

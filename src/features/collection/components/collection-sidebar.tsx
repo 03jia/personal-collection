@@ -14,8 +14,8 @@ import {
   ToolCaseIcon,
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
+import { lazyDialog } from "@/components/lazy-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
 import type { PublicSettings } from "@/features/settings/types";
 import type { MemoTotals, MemoViewFilter } from "@/features/memos/schema";
@@ -29,6 +29,10 @@ import {
 import type { Folder } from "@/server/db/bookmarks";
 import { LogoutButton } from "./logout-button";
 import { CollectionDirectory } from "./collection-directory";
+
+const SettingsDialog = lazyDialog(() =>
+  import("@/features/settings/components/settings-dialog").then((m) => m.SettingsDialog),
+);
 
 type SharedSidebarConfig = {
   email: string;

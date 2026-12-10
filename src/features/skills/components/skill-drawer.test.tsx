@@ -12,10 +12,11 @@ const mocks = vi.hoisted(() => ({
   saveSkillAction: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  refresh: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: mocks.refresh }),
 }));
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: mocks.success, error: mocks.error }),
@@ -97,5 +98,26 @@ describe("SkillDrawer SKILL.md copy", () => {
 
     await waitFor(() => expect(mocks.saveSkillAction).toHaveBeenCalledTimes(1));
     expect(getCollectionCache("cache-key")).toBeUndefined();
+  });
+
+  it("reloads through onSaved without a separate router refresh", async () => {
+    mocks.refresh.mockClear();
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SkillDrawer
+        detail={detail}
+        folders={[]}
+        suggestions={[]}
+        existing={null}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存到我的 Skills" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });

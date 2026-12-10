@@ -11,6 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { readPreference, writePreference } from "@/lib/preferences";
 import { Confirm } from "@/components/confirm";
+import { lazyDialog } from "@/components/lazy-dialog";
 import { useHotkey } from "@/components/use-hotkey";
 import type { CollectionKind } from "@/lib/kinds";
 import { UNFILED, collectSubtreeIds } from "@/features/collection/folders";
@@ -28,11 +29,8 @@ import {
   BookmarkRow,
 } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
-import { BookmarkImportDialog } from "./bookmark-import-dialog";
-import { BookmarkletDialog } from "./bookmarklet-dialog";
 import { CommandSearch } from "@/features/collection/components/command-search";
 import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
-import { TagManagerDialog } from "@/features/collection/components/tag-manager-dialog";
 import {
   CollectionLoadError,
   CollectionMasthead,
@@ -43,6 +41,12 @@ import {
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import { useBookmarkSelection, useFolderNavigation } from "@/features/collection/components/use-collection";
 import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
+
+const BookmarkImportDialog = lazyDialog(() => import("./bookmark-import-dialog").then((m) => m.BookmarkImportDialog));
+const BookmarkletDialog = lazyDialog(() => import("./bookmarklet-dialog").then((m) => m.BookmarkletDialog));
+const TagManagerDialog = lazyDialog(() =>
+  import("@/features/collection/components/tag-manager-dialog").then((m) => m.TagManagerDialog),
+);
 
 type Props = {
   userId: string;
@@ -316,10 +320,16 @@ export function CollectionView(props: Props) {
               tagSuggestions={tags.map((item) => item.name)}
               editing={dialog.mode === "edit" ? dialog.item : null}
               onClose={() => setDialog(null)}
+              onSaved={() => void reload()}
             />
           )}
 
-          {importOpen && <BookmarkImportDialog onClose={() => setImportOpen(false)} />}
+          {importOpen && (
+            <BookmarkImportDialog
+              onClose={() => setImportOpen(false)}
+              onImported={() => void reload()}
+            />
+          )}
 
           {bookmarkletOpen && <BookmarkletDialog onClose={() => setBookmarkletOpen(false)} />}
 

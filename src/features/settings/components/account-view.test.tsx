@@ -6,14 +6,14 @@ import type { PublicSettings } from "../types";
 
 vi.mock("next/link", () => ({ default: "a" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/me", useSearchParams: () => new URLSearchParams() }));
-vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), getAiSettingsAction: vi.fn(), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateAiPromptAction: vi.fn(), updateProfileAction: vi.fn() }));
+vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), getAiSettingsAction: vi.fn(async () => ({ ok: true, value: { accounts: [], activeId: null, prompt: null } })), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateAiPromptAction: vi.fn(), updateProfileAction: vi.fn() }));
 vi.mock("@/features/auth/actions", () => ({ logoutAction: vi.fn() }));
 vi.mock("@/features/collection/components/collection-cache", () => ({ clearCollectionCache: vi.fn() }));
 vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: vi.fn() }));
 vi.mock("@/features/memos/components/use-memo-draft", () => ({ clearMemoDrafts: vi.fn() }));
 vi.mock("@/features/memos/local-outbox", () => ({ countLocalMemos: vi.fn(async () => 0) }));
 
-const settings: PublicSettings = { displayName: "收藏者", avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [] };
+const settings: PublicSettings = { displayName: "收藏者", avatarUrl: null };
 beforeEach(() => { window.localStorage.clear(); delete document.documentElement.dataset.theme; });
 
 it("opens each existing settings tab without duplicating its forms", async () => {
@@ -25,7 +25,7 @@ it("opens each existing settings tab without duplicating its forms", async () =>
 
   for (const [label, tab] of [["个人资料", "个人资料"], ["AI 设置", "AI 设置"], ["账号安全", "安全"], ["数据与备份", "数据"]]) {
     await user.click(screen.getByRole("button", { name: label }));
-    const dialog = screen.getByRole("dialog", { name: "设置" });
+    const dialog = await screen.findByRole("dialog", { name: "设置" });
     expect(within(dialog).getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
     await user.click(within(dialog).getByRole("button", { name: "关闭" }));
   }
@@ -45,7 +45,7 @@ it("keeps the page theme buttons in sync after changing the theme inside setting
   const user = userEvent.setup();
   render(<AccountView email="reader@example.com" settings={settings} memosInbox={0} />);
   await user.click(screen.getByRole("button", { name: "个人资料" }));
-  const dialog = screen.getByRole("dialog", { name: "设置" });
+  const dialog = await screen.findByRole("dialog", { name: "设置" });
   await user.click(within(dialog).getByRole("button", { name: "深色" }));
   await user.click(within(dialog).getByRole("button", { name: "关闭" }));
   const group = screen.getByRole("group", { name: "外观" });

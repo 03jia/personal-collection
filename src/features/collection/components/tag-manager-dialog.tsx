@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
@@ -20,7 +19,6 @@ type Props = {
 type Editing = { from: string; value: string };
 
 export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
-  const router = useRouter();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<{ name: string; count: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +31,6 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
     setError(null);
     clearCollectionCache();
     onChanged();
-    router.refresh();
   }
 
   async function saveRename() {

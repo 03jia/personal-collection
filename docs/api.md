@@ -918,15 +918,15 @@ updateProfileAction(input: unknown): Promise<Result>
 | `avatarUrl` | 最多 500 字符；非空时必须是 `http` / `https` URL；空字符串存为 `null` |
 
 - 只写当前用户的 `user_settings`，使用 upsert。
-- 成功后重新校验 `/sites` 与 `/skills`，侧栏在 `router.refresh()` 后显示新资料。
+- 成功后重新校验 `/sites` 与 `/skills`，Action 响应附带的页面更新侧栏资料，客户端不再调用 `router.refresh()`。
 - 错误：`填写内容不完整`、`头像链接需为 http/https 地址`。
 
 ### 5.2 `getAiSettingsAction`
 
-读取当前用户的账户列表与当前账户，用于设置弹窗在增删改后刷新。
+读取当前用户的 AI 账户列表、当前账户与用户 Prompt。设置弹窗第一次进入 AI 分页时调用，增删账户后也用它重新读取；页面首屏不携带这些数据。
 
 ```ts
-getAiSettingsAction(): Promise<Result<{ accounts: PublicAiAccount[]; activeId: string | null }>>
+getAiSettingsAction(): Promise<Result<{ accounts: PublicAiAccount[]; activeId: string | null; prompt: string | null }>>
 ```
 
 - 只返回 Key 末 4 位、模型列表与添加时间，不含密文。

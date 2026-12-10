@@ -1,6 +1,6 @@
 import { requirePageUser } from "@/features/auth/actions";
 import { MemosView } from "@/features/memos/components/memos-view";
-import { countMemos, listMemos, listMemoTags } from "@/server/db/memos";
+import { countMemos, countMemoStatuses, listMemos, listMemoTags } from "@/server/db/memos";
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { getPublicSettings } from "@/server/db/user-settings";
 import { parseMemoUrlState, toMemoQuery } from "@/features/memos/url-state";
@@ -15,18 +15,14 @@ export default async function MemosPage({ searchParams }: {
   const initialState = parseMemoUrlState(await searchParams);
   const initialReady = initialState.view !== "today" && !initialState.date;
   const query = initialReady ? toMemoQuery(initialState) : null;
-  const inboxCount = countMemos({ userId: user.id, status: "inbox" });
-  const doneCount = countMemos({ userId: user.id, status: "done" });
-  const noteCount = countMemos({ userId: user.id, status: "note" });
+  const statusCounts = countMemoStatuses(user.id);
+  const status = query?.status;
   const filteredCount = !query ? Promise.resolve(0) : !query.q && !query.tag
-    ? (query.status ? { inbox: inboxCount, done: doneCount, note: noteCount }[query.status]
-      : Promise.all([inboxCount, doneCount, noteCount]).then((counts) => counts.reduce((sum, count) => sum + count, 0)))
+    ? statusCounts.then((counts) => (status ? counts[status] : counts.inbox + counts.done + counts.note))
     : countMemos({ userId: user.id, ...query });
-  const [items, inboxTotal, doneTotal, noteTotal, tags, settings, filteredTotal] = await Promise.all([
+  const [items, counts, tags, settings, filteredTotal] = await Promise.all([
     query ? listMemos({ userId: user.id, ...query, limit: MEMO_PAGE_SIZE }) : Promise.resolve([]),
-    inboxCount,
-    doneCount,
-    noteCount,
+    statusCounts,
     listMemoTags(user.id),
     getPublicSettings(user.id),
     filteredCount,
@@ -39,9 +35,9 @@ export default async function MemosPage({ searchParams }: {
       email={user.email}
       settings={settings}
       initialItems={items}
-      initialInboxTotal={inboxTotal}
-      initialDoneTotal={doneTotal}
-      initialNoteTotal={noteTotal}
+      initialInboxTotal={counts.inbox}
+      initialDoneTotal={counts.done}
+      initialNoteTotal={counts.note}
       initialTags={tags}
       initialState={initialState}
       initialTotal={filteredTotal}
