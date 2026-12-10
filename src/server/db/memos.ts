@@ -85,17 +85,24 @@ export async function countMemos(
   return rows[0]?.value ?? 0;
 }
 
-/** 一次查询返回三种状态各自的总数，等价于分别调用不带筛选的 countMemos({ status })。 */
-export async function countMemoStatuses(userId: string): Promise<Record<MemoStatus, number>> {
+/**
+ * 一次查询返回三种状态各自的总数和 today 区间内的记录数，
+ * 等价于分别调用不带筛选的 countMemos({ status }) 与 countMemos({ createdFrom, createdBefore })。
+ */
+export async function countMemoTotals(
+  userId: string,
+  today: { createdFrom: string; createdBefore: string },
+): Promise<Record<MemoStatus | "today", number>> {
   const rows = await getDb()
     .select({
       note: sql<number>`(count(*) filter (where ${memos.status} = 'note'))::int`,
       inbox: sql<number>`(count(*) filter (where ${memos.status} = 'inbox'))::int`,
       done: sql<number>`(count(*) filter (where ${memos.status} = 'done'))::int`,
+      today: sql<number>`(count(*) filter (where ${memos.createdAt} >= ${today.createdFrom} and ${memos.createdAt} < ${today.createdBefore}))::int`,
     })
     .from(memos)
     .where(eq(memos.userId, userId));
-  return rows[0] ?? { note: 0, inbox: 0, done: 0 };
+  return rows[0] ?? { note: 0, inbox: 0, done: 0, today: 0 };
 }
 
 export async function listMemoDays(input: { userId: string; timeZone: string; createdFrom: string; createdBefore: string }): Promise<MemoDayCount[]> {

@@ -1,17 +1,30 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { countMemos, countMemoStatuses, listMemos } from "@/server/db/memos";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { countMemos, countMemoTotals, listMemos } from "@/server/db/memos";
 import MemosPage from "./page";
 
 vi.mock("@/features/auth/actions", () => ({ requirePageUser: vi.fn(async () => ({ id: "user-a", email: "preview@example.com" })) }));
 vi.mock("@/server/db/memos", () => ({
   listMemos: vi.fn(async () => []), countMemos: vi.fn(async () => 9), listMemoTags: vi.fn(async () => []),
-  countMemoStatuses: vi.fn(async () => ({ note: 9, inbox: 9, done: 9 })),
+  countMemoTotals: vi.fn(async () => ({ note: 9, inbox: 9, done: 9, today: 5 })),
 }));
 vi.mock("@/server/db/user-settings", () => ({ getPublicSettings: vi.fn(async () => ({})) }));
 vi.mock("@/features/memos/components/memos-view", () => ({ MemosView: vi.fn() }));
 
+// 上海 2026-12-10 23:30；“今日”是上海当天的半开区间
+const todayRange = { createdFrom: "2026-12-09T16:00:00.000Z", createdBefore: "2026-12-10T16:00:00.000Z" };
+
 describe("memos server page", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T15:30:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("passes the Shanghai day's count and range so the browser can skip its first summary request", async () => {
+    const page = await MemosPage({ searchParams: Promise.resolve({}) });
+    expect(page.props).toMatchObject({ initialToday: { range: todayRange, total: 5 } });
+  });
 
   it("queries the authenticated user's nondate URL filters and passes matching first-page state", async () => {
     const page = await MemosPage({ searchParams: Promise.resolve({ view: "done", tag: " 待办 ", q: " 水费 " }) });
@@ -25,7 +38,7 @@ describe("memos server page", () => {
     const page = await MemosPage({ searchParams: Promise.resolve(params) });
     expect(listMemos).not.toHaveBeenCalled();
     expect(page.props).toMatchObject({ initialReady: false, initialItems: [], initialTotal: 0 });
-    expect(countMemoStatuses).toHaveBeenCalledExactlyOnceWith("user-a");
+    expect(countMemoTotals).toHaveBeenCalledExactlyOnceWith("user-a", todayRange);
     expect(countMemos).not.toHaveBeenCalled();
   });
 
@@ -33,7 +46,7 @@ describe("memos server page", () => {
     const page = await MemosPage({ searchParams: Promise.resolve({}) });
     expect(listMemos).toHaveBeenCalledWith({ userId: "user-a", limit: 20 });
     expect(page.props).toMatchObject({ initialState: { view: "all", q: "" }, initialNoteTotal: 9, initialTotal: 27 });
-    expect(countMemoStatuses).toHaveBeenCalledExactlyOnceWith("user-a");
+    expect(countMemoTotals).toHaveBeenCalledExactlyOnceWith("user-a", todayRange);
     expect(countMemos).not.toHaveBeenCalled();
   });
 
@@ -41,12 +54,12 @@ describe("memos server page", () => {
     const page = await MemosPage({ searchParams: Promise.resolve({ view }) });
     expect(listMemos).toHaveBeenCalledWith({ userId: "user-a", status: view, limit: 20 });
     expect(page.props).toMatchObject({ initialTotal: 9, initialState: { view, q: "" } });
-    expect(countMemoStatuses).toHaveBeenCalledExactlyOnceWith("user-a");
+    expect(countMemoTotals).toHaveBeenCalledExactlyOnceWith("user-a", todayRange);
     expect(countMemos).not.toHaveBeenCalled();
   });
 
   it.each([["all", 9], ["note", 2], ["inbox", 3], ["done", 4]] as const)("maps the combined status counts for the %s view", async (view, total) => {
-    vi.mocked(countMemoStatuses).mockResolvedValueOnce({ note: 2, inbox: 3, done: 4 });
+    vi.mocked(countMemoTotals).mockResolvedValueOnce({ note: 2, inbox: 3, done: 4, today: 1 });
     const page = await MemosPage({ searchParams: Promise.resolve(view === "all" ? {} : { view }) });
     expect(page.props).toMatchObject({ initialNoteTotal: 2, initialInboxTotal: 3, initialDoneTotal: 4, initialTotal: total });
   });

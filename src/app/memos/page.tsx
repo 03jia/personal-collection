@@ -1,6 +1,7 @@
 import { requirePageUser } from "@/features/auth/actions";
 import { MemosView } from "@/features/memos/components/memos-view";
-import { countMemos, countMemoStatuses, listMemos, listMemoTags } from "@/server/db/memos";
+import { countMemos, countMemoTotals, listMemos, listMemoTags } from "@/server/db/memos";
+import { shanghaiDayRange } from "@/server/db/stats";
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { getPublicSettings } from "@/server/db/user-settings";
 import { parseMemoUrlState, toMemoQuery } from "@/features/memos/url-state";
@@ -15,7 +16,8 @@ export default async function MemosPage({ searchParams }: {
   const initialState = parseMemoUrlState(await searchParams);
   const initialReady = initialState.view !== "today" && !initialState.date;
   const query = initialReady ? toMemoQuery(initialState) : null;
-  const statusCounts = countMemoStatuses(user.id);
+  const todayRange = shanghaiDayRange();
+  const statusCounts = countMemoTotals(user.id, todayRange);
   const status = query?.status;
   const filteredCount = !query ? Promise.resolve(0) : !query.q && !query.tag
     ? statusCounts.then((counts) => (status ? counts[status] : counts.inbox + counts.done + counts.note))
@@ -42,6 +44,7 @@ export default async function MemosPage({ searchParams }: {
       initialState={initialState}
       initialTotal={filteredTotal}
       initialReady={initialReady}
+      initialToday={{ range: todayRange, total: counts.today }}
     />
   );
 }

@@ -5,6 +5,7 @@ import {
   clearCollectionCache,
   getCollectionCache,
   isCollectionCacheEpochCurrent,
+  isCollectionCacheFresh,
   requestCollectionPage,
   setCollectionCache,
   type CollectionCacheEntry,
@@ -130,5 +131,21 @@ describe("collection-cache", () => {
     expect(first.result).toBe("page-1");
     expect(second.result).toBe("page-2");
     expect(task).toHaveBeenCalledTimes(2);
+  });
+
+  it("stamps each write and treats entries older than 30 seconds as stale", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+      setCollectionCache("k1", entry("a"));
+      const cached = getCollectionCache("k1")!;
+      expect(cached.savedAt).toBe(Date.parse("2026-12-10T12:00:00Z"));
+      vi.setSystemTime(new Date("2026-12-10T12:00:29Z"));
+      expect(isCollectionCacheFresh(cached)).toBe(true);
+      vi.setSystemTime(new Date("2026-12-10T12:00:31Z"));
+      expect(isCollectionCacheFresh(cached)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

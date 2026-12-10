@@ -10,11 +10,21 @@ import { addLocalMemo } from "../local-outbox";
 import { MemosView as ActualMemosView } from "./memos-view";
 import { clearMemoCache, getMemoCache, memoCacheKey, setMemoCache } from "./memo-cache";
 import { parseMemoUrlState } from "../url-state";
+import { memoDayRange } from "../dates";
 
 function MemosView(props: Omit<ComponentProps<typeof ActualMemosView>, "email" | "settings" | "userId"> & { userId?: string }) {
   return <ActualMemosView userId="11111111-1111-4111-8111-111111111111" initialState={parseMemoUrlState(new URLSearchParams(window.location.search))} {...props} email="preview@example.com" settings={{
     displayName: "预览账号", avatarUrl: null,
   }} />;
+}
+
+/** 写入一条 31 秒前的缓存，模拟已过新鲜期、挂载时仍需后台复查的情况。 */
+function setStaleMemoCache(key: string, entry: Parameters<typeof setMemoCache>[1]) {
+  const now = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now - 31_000);
+  setMemoCache(key, entry);
+  vi.useRealTimers();
 }
 
 vi.mock("@/features/collection/components/logout-button", () => ({ LogoutButton: () => null }));
@@ -357,6 +367,19 @@ describe("MemosView filters", () => {
     expect(screen.queryByRole("dialog", { name: "目录" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "已完成", level: 1 })).toBeInTheDocument();
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "done", offset: 0 });
+  });
+
+  it("uses the server's today count on mount when the device day matches", async () => {
+    render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={2} initialTags={[]}
+      initialToday={{ range: memoDayRange(), total: 7 }} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "今日记录" })).toHaveTextContent("7"));
+    expect(getMemoSummaryAction).not.toHaveBeenCalled();
+  });
+
+  it("still requests the summary on mount when the server day differs from the device day", async () => {
+    render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={2} initialTags={[]}
+      initialToday={{ range: { createdFrom: "2000-01-01T00:00:00.000Z", createdBefore: "2000-01-02T00:00:00.000Z" }, total: 7 }} />);
+    await waitFor(() => expect(getMemoSummaryAction).toHaveBeenCalledTimes(1));
   });
 
   it("refreshes global counts and tags after saving without changing the selected view", async () => {
@@ -791,7 +814,7 @@ describe("MemosView cache", () => {
   it("restores a mounted user's cached pages without sharing them with another user", async () => {
     const key = memoCacheKey(memo.userId, { status: "inbox" });
     const cached = { ...memo, body: "仅属于用户 A 的缓存" };
-    setMemoCache(key, { items: [cached], total: 22, pages: 2 });
+    setStaleMemoCache(key, { items: [cached], total: 22, pages: 2 });
     vi.mocked(listMemosAction).mockResolvedValue({ ok: false, message: "后台读取失败" });
     const first = render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
     expect(screen.getByText(cached.body)).toBeInTheDocument();
@@ -800,6 +823,17 @@ describe("MemosView cache", () => {
     first.unmount();
     render(<MemosView userId="user-b" initialItems={[]} initialInboxTotal={0} initialDoneTotal={0} initialTags={[]} />);
     expect(screen.queryByText(cached.body)).not.toBeInTheDocument();
+  });
+
+  it("restores a memo cache entry written in the last 30 seconds without refetching", async () => {
+    const key = memoCacheKey(memo.userId, { status: "inbox" });
+    setMemoCache(key, { items: [{ ...memo, body: "30 秒内写入的缓存" }], total: 22, pages: 2 });
+    render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
+    expect(screen.getByText("30 秒内写入的缓存")).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(listMemosAction).not.toHaveBeenCalled();
   });
 });
 

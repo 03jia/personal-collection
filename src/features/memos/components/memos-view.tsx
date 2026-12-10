@@ -27,7 +27,7 @@ import { MemoItem } from "./memo-item";
 import { MemoDatePicker } from "./memo-date-picker";
 import { memoDayRange } from "../dates";
 import { MemoTagPicker, type MemoTagSuggestion } from "./memo-tag-picker";
-import { clearMemoCache, getMemoCache, isMemoCacheEpochCurrent, memoCacheKey, requestMemoPage, setMemoCache } from "./memo-cache";
+import { clearMemoCache, getMemoCache, isMemoCacheEpochCurrent, isMemoCacheFresh, memoCacheKey, requestMemoPage, setMemoCache } from "./memo-cache";
 import { DEFAULT_MEMO_URL_STATE, serializeMemoUrlState, toMemoQuery, type MemoUrlState } from "../url-state";
 import { useMemoUrlState } from "../use-url-state";
 import { useMemoOutbox } from "./use-memo-outbox";
@@ -72,6 +72,7 @@ export function MemosView({
   initialState = DEFAULT_MEMO_URL_STATE,
   initialTotal = initialState.view === "inbox" ? initialInboxTotal : initialState.view === "done" ? initialDoneTotal : initialState.view === "note" ? initialNoteTotal : initialInboxTotal + initialDoneTotal + initialNoteTotal,
   initialReady = true,
+  initialToday,
 }: {
   userId: string;
   email: string;
@@ -84,6 +85,8 @@ export function MemosView({
   initialState?: MemoUrlState;
   initialTotal?: number;
   initialReady?: boolean;
+  /** 服务端按 Asia/Shanghai 算出的“今日”区间和计数；与设备当天一致时，挂载时不再请求汇总。 */
+  initialToday?: { range: MemoDateRange; total: number };
 }) {
   const { state, update } = useMemoUrlState(initialState);
   const { view, q: appliedQuery, tag, tagType, date: selectedDate } = state;
@@ -117,6 +120,7 @@ export function MemosView({
   const filtersRef = useRef<Omit<MemoUrlState, "view">>(initialState);
   const appliedStateRef = useRef(serializeMemoUrlState(initialState));
   const initialPageRef = useRef({ items: initialItems, total: initialTotal, ready: initialReady });
+  const initialTodayRef = useRef(initialToday);
   const deletingRef = useRef(false);
   const loadedPagesRef = useRef(1);
   const loadedQueryRef = useRef<string | null>(initialReady ? memoCacheKey(userId, toMemoQuery(initialState)) : null);
@@ -235,7 +239,15 @@ export function MemosView({
   useEffect(() => {
     const key = memoCacheKey(userId, toMemoQuery({ ...filtersRef.current, view: viewRef.current }));
     const first = initialPageRef.current;
-    if (!first.ready || getMemoCache(key)) void load(viewRef.current);
+    const cached = getMemoCache(key);
+    if (cached && isMemoCacheFresh(cached)) {
+      // 30 秒内写入的缓存：重新挂载时直接使用，不发读取请求，避免切走时被丢弃而清空路由缓存。
+      loadedQueryRef.current = key;
+      loadedPagesRef.current = cached.pages;
+      setItems(cached.items);
+      setTotal(cached.total);
+      setLoading(false);
+    } else if (!first.ready || cached) void load(viewRef.current);
     else setMemoCache(key, { items: first.items, total: first.total, pages: 1 });
     return () => { requestRef.current += 1; summaryRequestRef.current += 1; };
   }, [userId, load]);
@@ -254,8 +266,15 @@ export function MemosView({
     let timer: ReturnType<typeof setTimeout>;
     function updateDay() {
       setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
-      dayRangeRef.current = memoDayRange();
-      void refreshSummary();
+      const range = memoDayRange();
+      dayRangeRef.current = range;
+      const first = initialTodayRef.current;
+      initialTodayRef.current = undefined;
+      if (first && first.range.createdFrom === range.createdFrom && first.range.createdBefore === range.createdBefore) {
+        setTotals((current) => ({ ...current, today: first.total }));
+      } else {
+        void refreshSummary();
+      }
       if (viewRef.current === "today" && loadedQueryRef.current !== null) void load("today", 0, true);
       timer = setTimeout(updateDay, Date.parse(dayRangeRef.current.createdBefore) - Date.now() + 50);
     }

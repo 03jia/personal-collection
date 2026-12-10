@@ -13,8 +13,12 @@ type PageResponse<T> = {
   epoch: number;
 };
 
+export type StoredMemoCacheEntry = MemoCacheEntry & { savedAt: number };
+
 const MAX_ENTRIES = 50;
-const cache = new Map<string, MemoCacheEntry>();
+/** 与路由缓存 staleTimes.dynamic 相同：30 秒内写入的条目重新挂载时直接使用，不再后台复查。 */
+const FRESH_MS = 30_000;
+const cache = new Map<string, StoredMemoCacheEntry>();
 const inFlight = new Map<string, { promise: Promise<PageResponse<unknown>>; epoch: number }>();
 let epoch = 0;
 
@@ -22,7 +26,7 @@ function isBrowser() {
   return typeof window !== "undefined";
 }
 
-export function getMemoCache(key: string): MemoCacheEntry | undefined {
+export function getMemoCache(key: string): StoredMemoCacheEntry | undefined {
   if (!isBrowser()) return undefined;
   const entry = cache.get(key);
   if (!entry) return undefined;
@@ -38,7 +42,7 @@ export function setMemoCache(
 ): boolean {
   if (!isBrowser() || expectedEpoch !== epoch) return false;
   cache.delete(key);
-  cache.set(key, entry);
+  cache.set(key, { ...entry, savedAt: Date.now() });
   while (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next().value;
     if (oldest === undefined) break;
@@ -51,6 +55,10 @@ export function clearMemoCache(): void {
   cache.clear();
   inFlight.clear();
   epoch += 1;
+}
+
+export function isMemoCacheFresh(entry: { savedAt: number }): boolean {
+  return Date.now() - entry.savedAt < FRESH_MS;
 }
 
 export function isMemoCacheEpochCurrent(value: number): boolean {

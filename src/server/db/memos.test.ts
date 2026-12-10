@@ -7,7 +7,7 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countMemos, countMemoStatuses, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, renameMemoTag, setMemoPinned, setMemoStatus, syncMemo, updateMemo } from "./memos";
+import { countMemos, countMemoTotals, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, renameMemoTag, setMemoPinned, setMemoStatus, syncMemo, updateMemo } from "./memos";
 
 const userB = "11111111-1111-4111-8111-111111111111";
 const memoA = "22222222-2222-4222-8222-222222222222";
@@ -229,20 +229,24 @@ describe("memo queries", () => {
   });
 });
 
-describe("memo status counts", () => {
+describe("memo totals", () => {
   beforeEach(() => {
     queryMock.mockReset();
   });
 
-  it("counts all three statuses for the owner in one query", async () => {
-    queryMock.mockResolvedValueOnce({ rows: [[2, 3, 4]] });
-    expect(await countMemoStatuses(userB)).toEqual({ note: 2, inbox: 3, done: 4 });
+  it("counts all three statuses and the given day for the owner in one query", async () => {
+    const range = { createdFrom: "2026-12-09T16:00:00.000Z", createdBefore: "2026-12-10T16:00:00.000Z" };
+    queryMock.mockResolvedValueOnce({ rows: [[2, 3, 4, 5]] });
+    expect(await countMemoTotals(userB, range)).toEqual({ note: 2, inbox: 3, done: 4, today: 5 });
     expect(queryMock).toHaveBeenCalledTimes(1);
     const [query, params] = queryMock.mock.calls[0];
     expect(query.text).toContain(`count(*) filter (where "status" = 'note')`);
     expect(query.text).toContain(`count(*) filter (where "status" = 'inbox')`);
     expect(query.text).toContain(`count(*) filter (where "status" = 'done')`);
-    expect(query.text).toContain('"memos"."user_id" = $1');
-    expect(params).toEqual([userB]);
+    expect(query.text).toContain('"created_at" >=');
+    expect(query.text).toContain('"created_at" <');
+    expect(query.text).toContain('"memos"."user_id" = $');
+    expect(params).toHaveLength(3);
+    expect(params).toContain(userB);
   });
 });

@@ -5,6 +5,7 @@ import {
   clearCollectionCache,
   getCollectionCache,
   setCollectionCache,
+  type CollectionCacheEntry,
 } from "./collection-cache";
 
 const { listBookmarksAction, listBookmarkIdsAction, toastError } = vi.hoisted(() => ({
@@ -56,6 +57,15 @@ const initialQuery: CollectionQuery = {
   sort: "recent",
 };
 
+/** 写入一条 31 秒前的缓存，模拟已过新鲜期、挂载时仍需后台复查的情况。 */
+function setStaleCollectionCache(key: string, entry: CollectionCacheEntry) {
+  const now = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now - 31_000);
+  setCollectionCache(key, entry);
+  vi.useRealTimers();
+}
+
 describe("usePagedBookmarks", () => {
   beforeEach(() => {
     clearCollectionCache();
@@ -85,7 +95,7 @@ describe("usePagedBookmarks", () => {
   });
 
   it("never shows another user's cache even when background refresh fails", async () => {
-    setCollectionCache(cacheKey(initialQuery, "other-user"), {
+    setStaleCollectionCache(cacheKey(initialQuery, "other-user"), {
       items: [bookmark("private-old-account")], total: 1, pages: 1,
     });
     listBookmarksAction.mockResolvedValue({ ok: false, code: "UNKNOWN", message: "刷新失败" });
@@ -103,7 +113,7 @@ describe("usePagedBookmarks", () => {
 
   it("clears cached data and displayed items when the session expires during refresh", async () => {
     const key = cacheKey(initialQuery);
-    setCollectionCache(key, { items: [bookmark("cached-private")], total: 1, pages: 1 });
+    setStaleCollectionCache(key, { items: [bookmark("cached-private")], total: 1, pages: 1 });
     listBookmarksAction.mockResolvedValue({ ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" });
     const { result } = renderHook(() => usePagedBookmarks({
       userId, initialItems: [], initialTotal: 0, initialKey: key, query: initialQuery,
@@ -116,7 +126,7 @@ describe("usePagedBookmarks", () => {
 
   it("prioritizes session expiry over another page's ordinary refresh failure", async () => {
     const key = cacheKey(initialQuery);
-    setCollectionCache(key, { items: [bookmark("cached-private")], total: 30, pages: 2 });
+    setStaleCollectionCache(key, { items: [bookmark("cached-private")], total: 30, pages: 2 });
     listBookmarksAction
       .mockResolvedValueOnce({ ok: false, code: "UNKNOWN", message: "加载失败" })
       .mockResolvedValueOnce({ ok: false, code: "UNAUTHENTICATED", message: "账号已切换" });
@@ -144,7 +154,7 @@ describe("usePagedBookmarks", () => {
 
   it("discards a response that arrives after the old account view unmounts", async () => {
     let resolve!: (value: object) => void;
-    setCollectionCache(cacheKey(initialQuery), { items: [bookmark("old")], total: 1, pages: 1 });
+    setStaleCollectionCache(cacheKey(initialQuery), { items: [bookmark("old")], total: 1, pages: 1 });
     listBookmarksAction.mockImplementation(() => new Promise((done) => { resolve = done; }));
     const { unmount } = renderHook(() => usePagedBookmarks({
       userId, initialItems: [], initialTotal: 0, initialKey: cacheKey(initialQuery), query: initialQuery,
@@ -375,7 +385,7 @@ describe("usePagedBookmarks", () => {
 
   it("hydrates from cache and silently revalidates every cached page", async () => {
     const key = cacheKey(initialQuery);
-    setCollectionCache(key, {
+    setStaleCollectionCache(key, {
       items: [bookmark("cached-1"), bookmark("cached-2")],
       total: 30,
       pages: 2,
@@ -411,7 +421,7 @@ describe("usePagedBookmarks", () => {
 
   it("keeps cached items when silent revalidation fails", async () => {
     const key = cacheKey(initialQuery);
-    setCollectionCache(key, {
+    setStaleCollectionCache(key, {
       items: [bookmark("cached")],
       total: 1,
       pages: 1,
@@ -441,7 +451,7 @@ describe("usePagedBookmarks", () => {
   it("shows a cached key immediately when filters change", async () => {
     const cachedQuery = { ...initialQuery, q: "cached" };
     const key = cacheKey(cachedQuery);
-    setCollectionCache(key, {
+    setStaleCollectionCache(key, {
       items: [bookmark("cached")],
       total: 1,
       pages: 1,
@@ -474,5 +484,19 @@ describe("usePagedBookmarks", () => {
     await waitFor(() =>
       expect(result.current.items.map((item) => item.id)).toEqual(["fresh"]),
     );
+  });
+
+  it("reuses a cache entry written in the last 30 seconds on remount without revalidating", async () => {
+    const key = cacheKey(initialQuery);
+    setCollectionCache(key, { items: [bookmark("cached-1"), bookmark("cached-2")], total: 30, pages: 2 });
+    const { result } = renderHook(() =>
+      usePagedBookmarks({ userId, initialItems: [bookmark("ssr")], initialTotal: 30, initialKey: key, query: initialQuery }),
+    );
+    expect(result.current.items.map((item) => item.id)).toEqual(["cached-1", "cached-2"]);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(listBookmarksAction).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(false);
   });
 });

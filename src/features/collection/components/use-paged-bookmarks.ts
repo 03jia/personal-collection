@@ -11,9 +11,10 @@ import {
   clearCollectionCache,
   getCollectionCache,
   isCollectionCacheEpochCurrent,
+  isCollectionCacheFresh,
   requestCollectionPage,
   setCollectionCache,
-  type CollectionCacheEntry,
+  type StoredCollectionCacheEntry,
 } from "./collection-cache";
 
 export type { CollectionQuery };
@@ -31,7 +32,7 @@ export function usePagedBookmarks({
   initialKey: string;
   query: CollectionQuery;
 }) {
-  const [mountedEntry] = useState<CollectionCacheEntry | null>(
+  const [mountedEntry] = useState<StoredCollectionCacheEntry | null>(
     () => getCollectionCache(initialKey) ?? null,
   );
   const [items, setItems] = useState<Bookmark[]>(() => mountedEntry?.items ?? initialItems);
@@ -186,7 +187,7 @@ export function usePagedBookmarks({
     if (didInitRef.current) return;
     didInitRef.current = true;
     if (mountedEntry) {
-      void refreshPages(mountedEntry.pages, true);
+      if (!isCollectionCacheFresh(mountedEntry)) void refreshPages(mountedEntry.pages, true);
       return;
     }
     setCollectionCache(initialKey, {

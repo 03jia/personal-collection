@@ -11,7 +11,7 @@ const {
   deleteMemoMock,
   listMemosMock,
   countMemosMock,
-  countMemoStatusesMock,
+  countMemoTotalsMock,
   listMemoTagsMock,
   listMemoDaysMock,
   getFirstMemoCreatedAtMock,
@@ -27,7 +27,7 @@ const {
   deleteMemoMock: vi.fn(),
   listMemosMock: vi.fn(),
   countMemosMock: vi.fn(),
-  countMemoStatusesMock: vi.fn(),
+  countMemoTotalsMock: vi.fn(),
   listMemoTagsMock: vi.fn(),
   listMemoDaysMock: vi.fn(),
   getFirstMemoCreatedAtMock: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock("@/server/db/memos", () => ({
   deleteMemo: deleteMemoMock,
   listMemos: listMemosMock,
   countMemos: countMemosMock,
-  countMemoStatuses: countMemoStatusesMock,
+  countMemoTotals: countMemoTotalsMock,
   listMemoTags: listMemoTagsMock,
   listMemoDays: listMemoDaysMock,
   getFirstMemoCreatedAt: getFirstMemoCreatedAtMock,
@@ -377,19 +377,18 @@ describe("memos actions", () => {
 
   it("returns unfiltered sidebar counts and tags for only the authenticated user", async () => {
     const range = { createdFrom: "2026-11-28T16:00:00.000Z", createdBefore: "2026-11-29T16:00:00.000Z" };
-    countMemoStatusesMock.mockResolvedValueOnce({ note: 6, inbox: 4, done: 7 });
-    countMemosMock.mockResolvedValueOnce(3);
+    countMemoTotalsMock.mockResolvedValueOnce({ note: 6, inbox: 4, done: 7, today: 3 });
     await expect(getMemoSummaryAction({ ...range, userId: "another-user", tag: "ignored" })).resolves.toEqual({
       ok: true, totals: { note: 6, inbox: 4, done: 7, today: 3 }, tags: [{ type: "todo", name: "待办", count: 4 }],
     });
-    expect(countMemoStatusesMock).toHaveBeenCalledWith(userId);
-    expect(countMemosMock.mock.calls.map(([input]) => input)).toEqual([{ userId, ...range }]);
+    expect(countMemoTotalsMock).toHaveBeenCalledWith(userId, range);
+    expect(countMemosMock).not.toHaveBeenCalled();
     expect(listMemoTagsMock).toHaveBeenCalledWith(userId);
     expect(listMemosMock).not.toHaveBeenCalled();
     requireUserMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
     await expect(getMemoSummaryAction(range)).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
-    expect(countMemoStatusesMock).toHaveBeenCalledTimes(1);
-    expect(countMemosMock).toHaveBeenCalledTimes(1);
+    expect(countMemoTotalsMock).toHaveBeenCalledTimes(1);
+    expect(countMemosMock).not.toHaveBeenCalled();
   });
 
   it("treats a missing row as a user-safe not-found result", async () => {

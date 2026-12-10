@@ -1192,7 +1192,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 类型独立于主题标签：`note` 为笔记，`inbox` 为待处理待办，`done` 为已完成待办。新建默认 note、可显式传 inbox，拒绝直接创建 done；旧记录不重写。笔记与待办不互转，状态接口拒绝目标 note，SQL 同时限定原记录 status 在 inbox/done 内，不能通过旧请求把笔记改为待办。
 - 更新只保存正文、来源、标签与 `updatedAt`，旧请求附带的 status 作为多余字段忽略，不传入数据层；记录类型、状态、完成时间、置顶时间保持。待办独立切换到 done 时写入完成时间，重新打开/撤销完成为 inbox 时清空 `doneAt`，同时更新 `updatedAt`；保留正文、来源、标签与创建时间。删除为硬删除，客户端使用 `Confirm` 确认。
 - 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
-- 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；挂载和成功写入后由 `getMemoSummaryAction` 更新侧栏统计与标签。该 Action 先鉴权、校验日期区间，并行执行三条查询：当前用户笔记、待办、已完成的合并计数（`countMemoStatuses`），区间内记录数，以及全部标签；不接受客户端 userId。标签按次数降序、名称升序。
+- 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；成功写入后，以及挂载时设备当天区间与服务端 `initialToday`（Asia/Shanghai 当天）不同时，由 `getMemoSummaryAction` 更新侧栏统计与标签。该 Action 先鉴权、校验日期区间，并行执行两条查询：当前用户笔记、待办、已完成与区间内记录数的合并计数（`countMemoTotals`），以及全部标签；不接受客户端 userId。标签按次数降序、名称升序。
 - 列表省略 `status` 时查询三种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
 - `q` trim 后最多 120 字符，在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；不单独转义 `%` / `_`。页面 URL 裁剪与服务端 schema 复用 `MEMO_SEARCH_MAX`，直接调用 Action 超长会被拒绝。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合；列表与计数使用相同条件。offset 的服务端业务上限为 `MEMO_OFFSET_MAX = 100000`，非法或超限在列表/计数查询前拒绝；不截断 total、限制存储总量或改变完整导出。
 - 列表先按当前用户与全部筛选条件过滤，再按 pinnedAt 倒序且 null 最后、createdAt 倒序、id 倒序分页；页面将置顶笔记单独置于日期组之前，未置顶记录以设备本地创建日期分组。处理时间不参与排序。
