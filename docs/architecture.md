@@ -621,6 +621,10 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
 - 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页（`BookmarkDialog` 经 `onSaved`、`BookmarkImportDialog` 经 `onImported`、`SkillDrawer` 经 `onSaved`、`TagManagerDialog` 与批量操作经 `onChanged`），而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
 - 写后刷新只走一条服务端路径：Action 内调用了 `revalidatePath` 时，Next 15.5 会在该 Action 的响应里附带当前页面重新渲染的 RSC 树，客户端应用它并清空路由缓存，侧栏文件夹计数、标签、统计随之更新，因此客户端不再额外调用 `router.refresh()`。设置弹窗里的 AI 账户、模型与 Prompt 操作不调用 `revalidatePath`，AI 数据也不在页面快照里，由弹窗更新本地状态，因此同样不调用 `router.refresh()`；`router.refresh()` 只保留给书签导入请求抛错的分支。
+- 客户端路由缓存：`next.config.ts` 设 `experimental.staleTimes.dynamic = 30`。
+  - 访问过的页面（默认预取的链接、首屏页本身，以及 `/memos` 链接和手机底栏）在第一次使用后 30 秒内回访，直接复用缓存，不发 `_rsc` 请求；回访不顺延，超时后重新取数。
+  - 桌面侧栏的分类链接用 `prefetch`（FULL 预取），后台预渲染另一分类页，沿用 Next 默认的 `static` 300 秒：桌面切换分类即时显示，但另一台设备或标签页的改动最长 300 秒后才可见。手机底栏没有 FULL 预取，同类改动最长约 30 秒可见。
+  - Action 调用了 `revalidatePath`，或改动了 cookie，客户端会清空整个路由缓存，所以本标签页写入后回访显示最新数据。登录、邮箱验证、重置密码、退出都先 `revalidatePath("/", "layout")` 再 `redirect`，加上 Session cookie 变化，切换账号后不会复用上一账号的页面。新增改变页面快照的写 Action 必须调用 `revalidate*` 辅助函数。
 - 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（侧栏和 `/me`）、书签导入、Bookmarklet、标签管理（`/sites`、`/skills`）。
   - 所在模块在浏览器加载后，空闲时预取这些 chunk。还没就绪时原位渲染 `null`，不使用 Suspense，所以挂起不会冒泡到路由 `loading.tsx`。
   - 加载失败时，调用 `notifyFailure()` 提示“加载失败，请检查网络后重试”，再调用弹窗的 `onClose`，下次打开时重新加载，不会进入 `error.tsx`。
@@ -725,3 +729,4 @@ npm run build    # 生产构建
 | 2026-12-10 | 首屏查询合并：`getCollectionOverview` 取代 `listFolders` + `countUnfiled` + `getStats`，`getPublicSettings` 只读一次 `user_settings` 并与 AI 账户并行，`/memos` 三种状态计数合并为 `countMemoStatuses`（见[性能计划](./plans/plan-2026-12-10-0351.md)） | `/sites` 首屏 12→9 次查询、4→3 个顺序阶段；`/memos` 首屏 9→6 次查询；schema、索引、Action 与 API 不变 |
 | 2026-12-10 | 低频弹窗按需加载：设置、书签导入、Bookmarklet、标签管理改经 `lazyDialog` 拆成独立 chunk，空闲时预取，加载失败时提示并关闭（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 首屏 JS（gzip）减少：`/sites` 约 16 kB，`/skills` 约 7.5 kB，`/memos` 约 5.9 kB，`/me` 约 4.2 kB；认证页因 webpack runtime 增加约 0.1 kB；Action、数据库与 API 不变 |
 | 2026-12-10 | 设置按需加载：页面快照只含显示名称与头像，AI 账户、当前账户与 Prompt 改为第一次进入设置的 AI 分页时经 `getAiSettingsAction` 读取；AI 写入不再 `router.refresh()`；`/skills` 独有查询移到第二轮（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 首屏不再查询 `ai_accounts`，每轮并发不超过连接池 5；AI 写入每次少一次整页渲染；AI 分页首次打开多一次 Action 往返；schema 与 Key 加密不变 |
+| 2026-12-10 | 客户端路由缓存：`staleTimes.dynamic = 30`，访问过的页面 30 秒内回访不再请求 RSC；桌面侧栏 FULL 预取沿用 300 秒，差异写入渲染与状态章节（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 回访省一次整页渲染与该页首屏查询；跨设备改动在 AUTO 页面最长约 30 秒可见；写入与切换账号经 `revalidatePath` 清空缓存；Action、数据库与 API 不变 |

@@ -36,6 +36,12 @@ const nextConfig: NextConfig = {
   // Next 15 流式 metadata 会把 manifest 放入 body，Chrome 无法识别安装。
   // 当前 metadata 均为静态声明；让 manifest 与 Apple 标签在初始 head 中输出。
   htmlLimitedBots: /.*/,
+  experimental: {
+    // 回访 30 秒内复用路由缓存里的页面，不再请求 RSC；从第一次使用起算，不顺延。
+    // 调用 revalidatePath 或改动 cookie 的 Action 会清空整个路由缓存（写后新鲜度、切换账号）。
+    // 侧栏 prefetch={true} 的分类页沿用 Next 默认的 static 300 秒。见 docs/architecture.md §7。
+    staleTimes: { dynamic: 30 },
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
