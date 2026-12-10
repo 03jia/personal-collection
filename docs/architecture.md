@@ -622,7 +622,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 ### 7.1 PWA 安装与公开离线回退
 
-- 使用 Next.js 15 内置 `MetadataRoute.Manifest`，无需 PWA 依赖。应用 ID `/`、scope `/`、启动页 `/memos`，根布局声明 manifest、图标、Apple Web App、`viewportFit: cover` 与浅深色 theme-color；`PwaProvider` 挂载后读取 CSS `--bg` 同步两个 theme-color 元标签，监听 `data-theme` 和系统主题变化并在卸载时清理。手机目录面板复用 `Modal` 管理焦点、Escape 与背景滚动锁，按断点卸载面板；顶栏和正文底部同步安全区留白。图标由现有 `public/icon.svg` 派生；maskable 的原标识缩至 384px 后置于 512px 不透明白底中央，主体位于中心安全区。
+- 使用 Next.js 15 内置 `MetadataRoute.Manifest`，无需 PWA 依赖。应用 ID `/`、scope `/`、启动页 `/memos`，根布局声明 manifest、图标、Apple Web App、`viewportFit: cover` 与浅深色 theme-color；`PwaProvider` 挂载后读取 CSS `--bg` 同步两个 theme-color 元标签，监听 `data-theme`、系统主题变化，以及 `<head>` 中 theme-color 被路由切换重新渲染（`content` 改回根布局的值或元素被替换），值不同时才写入，卸载时清理。手机目录面板复用 `Modal` 管理焦点、Escape 与背景滚动锁，按断点卸载面板；顶栏和正文底部同步安全区留白。图标由现有 `public/icon.svg` 派生；maskable 的原标识缩至 384px 后置于 512px 不透明白底中央，主体位于中心安全区。
 - 实际生产浏览器验收发现 Next.js 15 的流式 metadata 把 manifest 放入 body，Chrome 报 `no-manifest`；使用官方 `htmlLimitedBots: /.*/` 配置关闭 metadata 流式输出，使 manifest 与 Apple 标签位于初始 head。当前页面 metadata 均为静态声明，没有新增取数；今后引入异步 `generateMetadata` 时需同时评估其阻塞首字节的代价。
 - 根布局的客户端 `PwaProvider` 在设置未打开时也接收 `beforeinstallprompt`，只在用户点击后使用一次安装事件；处理取消、失败、`appinstalled`、`display-mode: standalone` 和 iOS `navigator.standalone`，卸载时移除监听。支持情况不影响页面取数、认证或原同步。
 - 只在 production 且支持 Service Worker 时注册 `/sw.js`，scope 为 `/`，`updateViaCache: none`；注册失败不阻断原功能。`/sw.js` 下发 JavaScript 内容类型、`no-cache, no-store, must-revalidate` 和局部 worker CSP，其他安全头保留。
