@@ -1,10 +1,16 @@
-export function CollectionSkeleton() {
+"use client";
+
+import { useSidebarCollapsed } from "@/components/use-sidebar-collapsed";
+import { cn } from "@/lib/utils";
+
+export function CollectionSkeleton({ variant = "collection" }: { variant?: "collection" | "memos" }) {
+  const [collapsed] = useSidebarCollapsed();
   return (
-    <div className="flex min-h-screen animate-pulse" aria-busy="true" aria-label="正在加载收藏">
-      <aside className="app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex">
+    <div className="flex min-h-screen animate-pulse" aria-busy="true" aria-label={variant === "memos" ? "正在加载随记" : "正在加载收藏"}>
+      <aside className={cn("app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col md:flex", collapsed && "is-collapsed")}>
         <div className="flex items-center gap-2.5 px-1">
           <span className="size-[34px] rounded-[10px] bg-subtle" />
-          <span className="space-y-1.5">
+          <span className={cn("space-y-1.5", collapsed && "hidden")}>
             <span className="block h-3 w-16 rounded bg-subtle" />
             <span className="block h-2 w-24 rounded bg-subtle/70" />
           </span>
@@ -34,7 +40,7 @@ export function CollectionSkeleton() {
           </div>
         </header>
 
-        <div className="page-content">
+        {variant === "memos" ? <MemosSkeletonContent /> : <div className="page-content">
           <div className="masthead">
             <div>
               <div className="h-3 w-16 rounded bg-subtle/70" />
@@ -90,8 +96,38 @@ export function CollectionSkeleton() {
               </div>
             ))}
           </div>
-        </div>
+        </div>}
       </main>
+    </div>
+  );
+}
+
+function MemosSkeletonContent() {
+  return (
+    <div className="memo-page">
+      <div className="memo-heading">
+        <div className="h-10 w-40 rounded bg-subtle" />
+        <div className="mt-3 h-3.5 w-[min(22rem,70vw)] rounded bg-subtle/55" />
+      </div>
+      <div className="mt-5 flex gap-2">
+        <div className="h-9 w-24 rounded-control bg-subtle/60" />
+        <div className="h-9 w-24 rounded-control bg-subtle/45" />
+      </div>
+      <div className="memo-capture">
+        <div className="h-3 w-16 rounded bg-subtle/70" />
+        <div className="mt-4 h-20 rounded bg-subtle/40" />
+      </div>
+      <div className="memo-toolbar items-center pb-3">
+        <div className="h-3 w-20 rounded bg-subtle/60" />
+        <div className="ml-auto h-9 w-[min(16rem,50vw)] rounded-control bg-subtle/50" />
+      </div>
+      <div className="memo-days">
+        <div className="memo-list">
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="h-36 rounded-card border border-border bg-surface/70" />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

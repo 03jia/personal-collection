@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronIcon, MenuIcon, NotebookPenIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import { Topbar } from "@/components/topbar";
 import { cn } from "@/lib/utils";
-import { readPreference, writePreference } from "@/lib/preferences";
+import { useSidebarCollapsed } from "@/components/use-sidebar-collapsed";
 import { CollectionSidebar, type SidebarConfig } from "./collection-sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { MobileDirectorySheet } from "./mobile-directory-sheet";
@@ -24,16 +24,12 @@ export function CollectionShell({
   contentClassName?: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
   const menuOpenRef = useRef(false);
 
   useEffect(() => {
     menuOpenRef.current = menuOpen;
   }, [menuOpen]);
-
-  useEffect(() => {
-    setSidebarCollapsed(readPreference("pc.sidebar", ["open", "collapsed"] as const, "open") === "collapsed");
-  }, []);
 
   useEffect(() => {
     const media = window.matchMedia?.("(min-width: 768px)");
@@ -49,9 +45,7 @@ export function CollectionShell({
   }, []);
 
   function toggleSidebar() {
-    const next = !sidebarCollapsed;
-    setSidebarCollapsed(next);
-    writePreference("pc.sidebar", next ? "collapsed" : "open");
+    setSidebarCollapsed(!sidebarCollapsed);
   }
 
   return (

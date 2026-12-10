@@ -64,8 +64,8 @@ src/app
   globals.css             # 只含 Tailwind 与本地样式 @import
   styles/                 # 按段落拆分的全局样式，见下
   page.tsx                # 重定向到 /sites
-  sites/page.tsx          # 网站收藏页，服务端取数
-  skills/page.tsx         # Skills 收藏页，服务端取数
+  sites/page.tsx          # 网站收藏页，loadCollectionPageData 取首屏
+  skills/page.tsx         # Skills 收藏页，loadCollectionPageData 取首屏
   save/page.tsx           # Bookmarklet 保存页，服务端鉴权并预填
   memos/page.tsx          # 随记页，requirePageUser("/memos") 后取首屏与标签建议
   me/page.tsx             # 个人中心，requirePageUser("/me") 后取当前用户公开资料与待办数
@@ -82,6 +82,7 @@ src/features/collection
   action-guard.ts         # Action 异常统一转换
   url-state.ts            # 筛选状态解析与序列化
   use-url-state.ts        # 客户端 URL 状态同步
+  page-data.ts            # /sites、/skills 共用首屏取数
   components/
     collection-shell.tsx  # 桌面侧栏、手机导航/目录面板与顶栏
     collection-directory.tsx # 桌面/手机复用的当前业务目录
@@ -200,6 +201,7 @@ src/lib
 src/components
   icons.tsx               # 共享 SVG 图标
   confirm.tsx             # 通用删除确认框
+  use-sidebar-collapsed.ts # 侧栏折叠偏好（useSyncExternalStore）
 ```
 
 `src/app/styles/` 按原 `globals.css` 的段落顺序拆分，`@import` 顺序即层叠优先级：
@@ -457,7 +459,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与手机目录面板的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，用于提前返回可读提示，并发窗口由数据库唯一索引兜住（根级为 `folders_user_root_name_unique`，生产库已于 2026-11-27 执行迁移 `0008`）。
 
-`/sites` 与 `/skills` 各自提供 `loading.tsx` 骨架屏；分类导航使用 `useLinkStatus` 显示 pending 指示，切换时先给出即时反馈，再等待服务端数据。
+`/sites`、`/skills` 与 `/memos` 各自提供 `loading.tsx` 骨架屏；`/memos` 使用 `CollectionSkeleton variant="memos"`，复用随记页标题、记录入口、工具条与列表的类名，不画文件夹带。骨架侧栏与 `CollectionShell` 共用 `useSidebarCollapsed`，跟随本机折叠偏好。分类导航使用 `useLinkStatus` 显示 pending 指示，切换时先给出即时反馈，再等待服务端数据。
 
 ### 5.6 浏览器书签导入
 
@@ -589,7 +591,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
 - 标签摘要 `listMemoTags` 按 `status=note` 与 `inbox/done` 派生 note/todo，返回 `{type,name,count}`，不新增表或字段；记录/编辑建议按同一分组过滤。全部/今日的精确标签筛选额外使用 `tagType`，类型视图由 status 限定，旧无类型标签 URL 保持兼容。`renameMemoTagAction` 在 requireUser/guard/zod 后调用参数化更新，where 同时限定 userId、对应 status 与原标签；`array_replace` 后按首次位置去重。客户端提交前读取本机队列，存在该类型待上传项时保留输入并要求先同步；不改变不可变上传协议，也不改草稿。成功失效列表缓存、刷新摘要/已加载页并将当前原标签筛选替换为新名称。
 - 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
-- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。
+- `/sites` 与 `/skills` 为 Server Component，`dynamic = "force-dynamic"`；首屏只取当前账号、当前分类的前 15 条收藏，以及文件夹、标签、统计、计数与公开的设置快照。两页都调用 `loadCollectionPageData(userId, kind, searchParams)`（`src/features/collection/page-data.ts`）：解析 URL，并行读取文件夹、标签、未分类数、统计、设置快照与未完成待办数，失效文件夹 id 回落为 `null`，Skills 无 `tab` 参数时有收藏用 `library`、否则用 `discover`，再并行执行 `listBookmarks` 与 `countBookmarks`。Skills 页另外并行读取 `listExternalIds` 与 `countPartialBookmarks`。
 - 两页在现有 `Promise.all` 中用 `countMemos({ userId: user.id, status: "inbox" })` 获取未完成待办数量，经视图 props、`SidebarConfig.memosInbox?: number` 传入侧栏；笔记不计入提醒，不新增全局状态。
 - `/memos` 用 `parseMemoUrlState` 解析 URL，非日期筛选由服务端并行读取匹配的前 20 条与筛选总数、三种状态总数、全部标签和公开设置快照；无额外筛选时复用状态计数，全部数由三状态相加，不重复查库。涉及设备日期的深链接由首屏加载态等待挂载后取数，避免服务端时区替代设备时区。使用同一 `CollectionShell`，侧栏配置用 `kind: "memos"` 分支表示独立功能，不扩展 `collectionKinds`；服务端将当前用户 id 传给列表作为缓存隔离键。桌面保留三个功能入口与当前目录侧栏；手机改用四项底部真实路由导航和 `MobileDirectorySheet`，目录选择仍调用原 URL 更新回调。
 - 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；侧栏将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
@@ -605,7 +607,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - `settings` 快照从 `/sites`、`/skills`、`/memos` 页面传给桌面侧栏；其设置入口仍直接打开现有模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行读取 `getPublicSettings(user.id)` 与未完成待办数，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。
-- 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL；挂载后应用，接受首帧的一次切换。
+- 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL。网格 / 列表挂载后应用，接受首帧的一次切换。侧栏折叠（`pc.sidebar`）由 `useSidebarCollapsed` 通过 `useSyncExternalStore` 读取，服务端快照为展开：客户端切页挂载的首帧即为本机偏好，只有刷新后的首次水合先按展开渲染再切换一次；`localStorage` 不可用时用模块内存记住本页内的选择。不监听跨标签页 `storage` 事件。
 - 主题偏好存 `localStorage` 的 `pc.theme`（`light` / `dark`，缺失即跟随系统）；根布局 `<head>` 的内联脚本在首屏绘制前读取并设置 `<html data-theme>`，避免闪烁；`ThemedToaster` 监听 `data-theme` 同步 sonner 的明暗主题。
 - 共享 `ThemeToggle` 位于侧栏底部，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改、桌面与手机两处实例和系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
