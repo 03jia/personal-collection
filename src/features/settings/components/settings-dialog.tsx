@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
@@ -21,6 +20,7 @@ import {
   updateAiPromptAction,
   updateProfileAction,
 } from "../actions";
+import type { Failure } from "@/features/collection/action-guard";
 import type { PublicAiAccount, PublicSettings } from "../types";
 import { SettingsAiTab } from "./settings-ai-tab";
 import { SettingsDataTab } from "./settings-data-tab";
@@ -28,6 +28,8 @@ import { SettingsProfileTab } from "./settings-profile-tab";
 import { SettingsSecurityTab } from "./settings-security-tab";
 
 type Tab = "profile" | "ai" | "security" | "data";
+
+const AI_LOAD_FAILED = "AI 设置读取失败，请检查网络后重试";
 
 export function SettingsDialog({
   email,
@@ -40,7 +42,6 @@ export function SettingsDialog({
   initialTab?: Tab;
   onClose: () => void;
 }) {
-  const router = useRouter();
   const titleId = useId();
   const [tab, setTab] = useState<Tab>(initialTab);
   const [theme, setTheme] = useState<ThemePreference>("system");
@@ -53,22 +54,47 @@ export function SettingsDialog({
   const [avatarUrl, setAvatarUrl] = useState(settings.avatarUrl ?? "");
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [accounts, setAccounts] = useState<PublicAiAccount[]>(settings.aiAccounts);
-  const [activeId, setActiveId] = useState(settings.aiActiveAccountId);
-  const [adding, setAdding] = useState(settings.aiAccounts.length === 0);
+  const [aiStatus, setAiStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [aiError, setAiError] = useState("");
+  const [accounts, setAccounts] = useState<PublicAiAccount[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [labelInput, setLabelInput] = useState("");
   const [savingKey, setSavingKey] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PublicAiAccount | null>(null);
 
-  const [prompt, setPrompt] = useState(settings.aiPrompt ?? "");
+  const [prompt, setPrompt] = useState("");
   const [savingPrompt, setSavingPrompt] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
+
+  // AI 账户与 Prompt 不在页面快照里，第一次进入 AI 分页时读取；失败后点“重试”回到 idle 再读一次。
+  useEffect(() => {
+    if (tab !== "ai" || aiStatus !== "idle") return;
+    setAiStatus("loading");
+    void getAiSettingsAction()
+      .catch((): Failure => ({ ok: false, message: AI_LOAD_FAILED }))
+      .then((result) => {
+        if (!result.ok || !result.value) {
+          const failure: Failure = result.ok ? { ok: false, message: AI_LOAD_FAILED } : result;
+          if (failure.code === "UNAUTHENTICATED") notifyFailure(failure);
+          setAiError(failure.message);
+          setAiStatus("error");
+          return;
+        }
+        const loaded = result.value;
+        setAccounts(loaded.accounts);
+        setActiveId(loaded.activeId);
+        setAdding(loaded.accounts.length === 0);
+        setPrompt(loaded.prompt ?? "");
+        setAiStatus("ready");
+      });
+  }, [tab, aiStatus]);
 
   function applyAccounts(next: PublicAiAccount[], nextActive?: string | null) {
     setAccounts(next);
@@ -80,7 +106,6 @@ export function SettingsDialog({
     if (!result.ok) return notifyFailure(result);
     if (!result.value) return toast.error("读取账户失败，请重新打开设置");
     applyAccounts(result.value.accounts, result.value.activeId);
-    router.refresh();
   }
 
   async function handleSaveProfile() {
@@ -150,7 +175,6 @@ export function SettingsDialog({
     if (!result.ok) return notifyFailure(result);
 
     setActiveId(account.id);
-    router.refresh();
   }
 
   async function handleModelChange(account: PublicAiAccount, model: string) {
@@ -162,7 +186,6 @@ export function SettingsDialog({
     setAccounts((prev) =>
       prev.map((item) => (item.id === account.id ? { ...item, model } : item)),
     );
-    router.refresh();
   }
 
   async function handleRefreshModels(account: PublicAiAccount) {
@@ -180,7 +203,6 @@ export function SettingsDialog({
       ),
     );
     toast.success(`已读取 ${models.length} 个可用模型`);
-    router.refresh();
   }
 
   async function handleTest(account: PublicAiAccount) {
@@ -197,7 +219,6 @@ export function SettingsDialog({
     setSavingPrompt(false);
     if (!result.ok) return notifyFailure(result);
     toast.success("Prompt 已保存");
-    router.refresh();
   }
 
   return (
@@ -260,6 +281,23 @@ export function SettingsDialog({
             setTheme={setTheme}
             setThemePreference={setThemePreference}
           />
+        ) : tab === "ai" && aiStatus === "error" ? (
+          <div
+            role="alert"
+            className="mt-5 rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted"
+          >
+            <p>{aiError}</p>
+            <button type="button" onClick={() => setAiStatus("idle")} className="btn btn-secondary btn-sm mt-3">
+              重试
+            </button>
+          </div>
+        ) : tab === "ai" && aiStatus !== "ready" ? (
+          <p
+            role="status"
+            className="mt-5 rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted"
+          >
+            正在读取 AI 设置…
+          </p>
         ) : tab === "ai" ? (
           <SettingsAiTab
             accounts={accounts}

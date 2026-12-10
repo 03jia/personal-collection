@@ -11,7 +11,7 @@ vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn(), rename
 const folderSelected = vi.fn();
 const base = {
   kind: "site" as const, email: "test@example.com",
-  settings: { displayName: null, avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [] },
+  settings: { displayName: null, avatarUrl: null },
   folders: [{ id: "parent", name: "设计", parentId: null, position: 0, count: 2 }, { id: "child", name: "参考", parentId: "parent", position: 0, count: 1 }],
   folder: null, tags: [{ name: "阅读", count: 2 }], tag: null,
   stats: { total: 3, thisWeek: 0 }, unfiledCount: 0,

@@ -15,7 +15,7 @@ vi.mock("../actions", () => ({ syncMemoAction: vi.fn(), getMemoSummaryAction: vi
   deleteMemoAction: vi.fn(), updateMemoAction: vi.fn(), setMemoStatusAction: vi.fn(), setMemoPinnedAction: vi.fn() }));
 vi.mock("@/lib/action-feedback", () => ({ notifyFailure: vi.fn() }));
 const userId = "11111111-1111-4111-8111-111111111111";
-const props = { userId, email: "test@example.com", settings: { displayName: null, avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [] },
+const props = { userId, email: "test@example.com", settings: { displayName: null, avatarUrl: null },
   initialItems: [] as Memo[], initialInboxTotal: 0, initialDoneTotal: 0, initialTags: [] };
 
 beforeEach(() => {

@@ -13,7 +13,7 @@ import { parseMemoUrlState } from "../url-state";
 
 function MemosView(props: Omit<ComponentProps<typeof ActualMemosView>, "email" | "settings" | "userId"> & { userId?: string }) {
   return <ActualMemosView userId="11111111-1111-4111-8111-111111111111" initialState={parseMemoUrlState(new URLSearchParams(window.location.search))} {...props} email="preview@example.com" settings={{
-    displayName: "预览账号", avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [],
+    displayName: "预览账号", avatarUrl: null,
   }} />;
 }
 

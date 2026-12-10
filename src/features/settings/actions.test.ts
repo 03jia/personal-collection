@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   decryptApiKey: vi.fn(() => "sk-test"),
   apiKeyHint: vi.fn(() => "test"),
   pickDefaultModel: vi.fn(() => "deepseek-chat"),
+  getAiSettings: vi.fn(),
 }));
 
 vi.mock("@/server/auth/session", () => ({ requireUser: mocks.requireUser }));
@@ -35,7 +36,7 @@ vi.mock("@/server/db/ai-accounts", () => ({
   updateAiAccountModel: mocks.updateAiAccountModel,
 }));
 vi.mock("@/server/db/user-settings", () => ({
-  getPublicSettings: vi.fn(),
+  getAiSettings: mocks.getAiSettings,
   saveAiPrompt: vi.fn(),
   saveProfile: vi.fn(),
 }));
@@ -63,6 +64,7 @@ vi.mock("@/server/ai/key-crypto", () => ({
 
 import {
   addAiAccountAction,
+  getAiSettingsAction,
   testAiAccountAction,
   updateAiModelAction,
 } from "./actions";
@@ -120,5 +122,14 @@ describe("AI account actions", () => {
 
     expect(result).toEqual({ ok: false, message: "请求过于频繁，请 120 秒后再试" });
     expect(mocks.testDeepSeekKey).not.toHaveBeenCalled();
+  });
+
+  it("reads the AI settings of the session user only when the settings tab asks for them", async () => {
+    const value = { accounts: [], activeId: null, prompt: "只写一句" };
+    mocks.getAiSettings.mockResolvedValue(value);
+
+    expect(await getAiSettingsAction()).toEqual({ ok: true, value });
+    expect(mocks.requireUser).toHaveBeenCalledTimes(1);
+    expect(mocks.getAiSettings).toHaveBeenCalledExactlyOnceWith(user.id);
   });
 });

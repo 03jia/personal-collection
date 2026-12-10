@@ -6,14 +6,14 @@ import type { PublicSettings } from "../types";
 
 vi.mock("next/link", () => ({ default: "a" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/me", useSearchParams: () => new URLSearchParams() }));
-vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), getAiSettingsAction: vi.fn(), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateAiPromptAction: vi.fn(), updateProfileAction: vi.fn() }));
+vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), getAiSettingsAction: vi.fn(async () => ({ ok: true, value: { accounts: [], activeId: null, prompt: null } })), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateAiPromptAction: vi.fn(), updateProfileAction: vi.fn() }));
 vi.mock("@/features/auth/actions", () => ({ logoutAction: vi.fn() }));
 vi.mock("@/features/collection/components/collection-cache", () => ({ clearCollectionCache: vi.fn() }));
 vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: vi.fn() }));
 vi.mock("@/features/memos/components/use-memo-draft", () => ({ clearMemoDrafts: vi.fn() }));
 vi.mock("@/features/memos/local-outbox", () => ({ countLocalMemos: vi.fn(async () => 0) }));
 
-const settings: PublicSettings = { displayName: "收藏者", avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [] };
+const settings: PublicSettings = { displayName: "收藏者", avatarUrl: null };
 beforeEach(() => { window.localStorage.clear(); delete document.documentElement.dataset.theme; });
 
 it("opens each existing settings tab without duplicating its forms", async () => {

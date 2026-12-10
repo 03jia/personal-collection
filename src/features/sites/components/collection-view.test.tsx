@@ -147,9 +147,6 @@ const baseProps = {
   settings: {
     displayName: null,
     avatarUrl: null,
-    aiPrompt: null,
-    aiActiveAccountId: null,
-    aiAccounts: [],
   },
   initialItems: [],
   initialTotal: 0,

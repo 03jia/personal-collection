@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
 import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
-import { countBookmarks, listBookmarks } from "@/server/db/bookmarks";
+import { countBookmarks, countPartialBookmarks, listBookmarks, listExternalIds } from "@/server/db/bookmarks";
 import { getCollectionOverview } from "@/server/db/folders";
 
 const mocks = vi.hoisted(() => ({ requirePageUser: vi.fn() }));
@@ -69,5 +69,28 @@ describe("collection page ownership", () => {
     const element = await SitesPage({ searchParams: Promise.resolve({}) });
     expect(getCollectionOverview).toHaveBeenCalledExactlyOnceWith("account-a", "site");
     expect(element.props).toMatchObject({ unfiledCount: 4, stats: { total: 7, thisWeek: 2 } });
+  });
+
+  it("reads the Skills-only data with the first-page list after the first round, and never for sites", async () => {
+    mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
+    let finishOverview!: (value: Awaited<ReturnType<typeof getCollectionOverview>>) => void;
+    vi.mocked(getCollectionOverview).mockImplementationOnce(
+      () => new Promise((done) => { finishOverview = done; }),
+    );
+    const pending = SkillsPage({ searchParams: Promise.resolve({}) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(getCollectionOverview).toHaveBeenCalledTimes(1);
+    expect(listExternalIds).not.toHaveBeenCalled();
+    expect(countPartialBookmarks).not.toHaveBeenCalled();
+
+    finishOverview({ folders: [], unfiledCount: 0, stats: { total: 0, thisWeek: 0 } });
+    await pending;
+    expect(listExternalIds).toHaveBeenCalledExactlyOnceWith("account-a", "skill");
+    expect(countPartialBookmarks).toHaveBeenCalledExactlyOnceWith("account-a", "skill");
+
+    vi.clearAllMocks();
+    await SitesPage({ searchParams: Promise.resolve({}) });
+    expect(listExternalIds).not.toHaveBeenCalled();
+    expect(countPartialBookmarks).not.toHaveBeenCalled();
   });
 });

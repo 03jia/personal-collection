@@ -20,10 +20,10 @@ import {
   setActiveAccount,
   updateAiAccountModel,
 } from "@/server/db/ai-accounts";
-import { getPublicSettings, saveAiPrompt, saveProfile } from "@/server/db/user-settings";
+import { getAiSettings, saveAiPrompt, saveProfile } from "@/server/db/user-settings";
 import { findUserById, updatePasswordHash } from "@/server/db/users";
 import { deleteUserAuthTokens } from "@/server/db/auth-tokens";
-import type { PublicSettings } from "./types";
+import type { AiSettings } from "./types";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
 import { parseSkillMeta } from "@/lib/kinds";
 import { isHttpUrl, normalizeUrl } from "@/lib/validation";
@@ -104,16 +104,10 @@ const run = <T,>(fn: () => Promise<T>) =>
       error instanceof AiError || error instanceof AiKeyConfigError ? error.message : null,
   });
 
-export async function getAiSettingsAction(): Promise<
-  Result<{ accounts: PublicSettings["aiAccounts"]; activeId: string | null }>
-> {
+export async function getAiSettingsAction(): Promise<Result<AiSettings>> {
   return run(async () => {
     const user = await requireUser();
-    const settings = await getPublicSettings(user.id);
-    return {
-      ok: true as const,
-      value: { accounts: settings.aiAccounts, activeId: settings.aiActiveAccountId },
-    };
+    return { ok: true as const, value: await getAiSettings(user.id) };
   });
 }
 

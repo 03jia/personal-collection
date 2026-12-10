@@ -12,11 +12,15 @@ import { countMemos } from "@/server/db/memos";
 import { listTags } from "@/server/db/tags";
 import { getPublicSettings } from "@/server/db/user-settings";
 
-/** 网站与 Skills 页面共用的首屏取数；调用方须先完成 requirePageUser()。 */
-export async function loadCollectionPageData(
+/**
+ * 网站与 Skills 页面共用的首屏取数；调用方须先完成 requirePageUser()。
+ * `loadExtra` 放在第二轮与首屏列表并行（Skills 用），让第一轮并发不超过连接池上限 5。
+ */
+export async function loadCollectionPageData<E extends object = Record<never, never>>(
   userId: string,
   kind: CollectionKind,
   searchParams: Record<string, string | string[] | undefined>,
+  loadExtra?: () => Promise<E>,
 ) {
   const parsed = parseCollectionUrlState(searchParams, kind);
 
@@ -38,12 +42,14 @@ export async function loadCollectionPageData(
   }
   const query = toCollectionQuery(initialUrlState, folders, kind);
 
-  const [initialItems, initialTotal] = await Promise.all([
+  const [initialItems, initialTotal, extra] = await Promise.all([
     listBookmarks({ userId, ...query, limit: COLLECTION_PAGE_SIZE }),
     countBookmarks({ userId, ...query }),
+    loadExtra ? loadExtra() : ({} as E),
   ]);
 
   return {
+    ...extra,
     folders,
     tags,
     unfiledCount,

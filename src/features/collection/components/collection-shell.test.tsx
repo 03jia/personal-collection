@@ -12,7 +12,7 @@ vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialo
 
 const sidebar: SidebarConfig = {
   kind: "site", email: "test@example.com",
-  settings: { displayName: null, avatarUrl: null, aiPrompt: null, aiActiveAccountId: null, aiAccounts: [] },
+  settings: { displayName: null, avatarUrl: null },
   folders: [], tags: [], folder: null, tag: null,
   stats: { total: 0, thisWeek: 0 }, unfiledCount: 0,
   onCreate: vi.fn(), onFolder: vi.fn(), onTag: vi.fn(),
