@@ -11,16 +11,12 @@ import {
 const mocks = vi.hoisted(() => ({
   deleteBookmarksAction: vi.fn(),
   moveBookmarksAction: vi.fn(),
-  refresh: vi.fn(),
+  onChanged: vi.fn(),
 }));
 
 vi.mock("@/features/sites/actions", () => ({
   deleteBookmarksAction: mocks.deleteBookmarksAction,
   moveBookmarksAction: mocks.moveBookmarksAction,
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: mocks.refresh }),
 }));
 
 vi.mock("sonner", () => ({
@@ -37,12 +33,19 @@ describe("useBookmarkSelection cache invalidation", () => {
     vi.clearAllMocks();
   });
 
+  it("requires an onChanged callback", () => {
+    type Options = Parameters<typeof useBookmarkSelection>[0];
+    // @ts-expect-error onChanged 必填：写入后由调用方刷新列表
+    const options: Options = { kind: "site", folders };
+    expect(options.kind).toBe("site");
+  });
+
   it("clears the collection cache after deleting bookmarks", async () => {
     mocks.deleteBookmarksAction.mockResolvedValue({ ok: true });
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
 
     const { result } = renderHook(() =>
-      useBookmarkSelection({ kind: "site", folders }),
+      useBookmarkSelection({ kind: "site", folders, onChanged: mocks.onChanged }),
     );
 
     await act(async () => {
@@ -51,7 +54,7 @@ describe("useBookmarkSelection cache invalidation", () => {
 
     expect(mocks.deleteBookmarksAction).toHaveBeenCalledWith("site", ["b1"]);
     expect(getCollectionCache("cache-key")).toBeUndefined();
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.onChanged).toHaveBeenCalledTimes(1);
   });
 
   it("clears the collection cache after moving bookmarks", async () => {
@@ -59,7 +62,7 @@ describe("useBookmarkSelection cache invalidation", () => {
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
 
     const { result } = renderHook(() =>
-      useBookmarkSelection({ kind: "site", folders }),
+      useBookmarkSelection({ kind: "site", folders, onChanged: mocks.onChanged }),
     );
 
     act(() => {
@@ -71,6 +74,6 @@ describe("useBookmarkSelection cache invalidation", () => {
 
     expect(mocks.moveBookmarksAction).toHaveBeenCalledWith("site", ["b1"], "f1");
     expect(getCollectionCache("cache-key")).toBeUndefined();
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.onChanged).toHaveBeenCalledTimes(1);
   });
 });

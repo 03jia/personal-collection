@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { notifyFailure } from "@/lib/action-feedback";
 import { UNFILED, collectSubtreeIds, folderPathOf } from "@/features/collection/folders";
@@ -36,13 +35,11 @@ export function useBookmarkSelection({
   kind: CollectionKind;
   folders: Folder[];
   clearSelectingOnDelete?: boolean;
-  onChanged?: () => void;
+  onChanged: () => void;
 }) {
-  const router = useRouter();
-  const refresh = onChanged ?? (() => router.refresh());
   const refreshAfterWrite = () => {
     clearCollectionCache();
-    refresh();
+    onChanged();
   };
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());

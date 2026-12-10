@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
 import {
   countMemos,
+  countMemoStatuses,
   createMemo,
   syncMemo,
   deleteMemo,
@@ -221,14 +222,12 @@ export async function getMemoSummaryAction(
       const user = await requireUser();
       const parsed = memoDateRangeSchema.safeParse(input);
       if (!parsed.success) return { ok: false as const, message: "日期范围不正确" };
-      const [note, inbox, done, today, tags] = await Promise.all([
-        countMemos({ userId: user.id, status: "note" }),
-        countMemos({ userId: user.id, status: "inbox" }),
-        countMemos({ userId: user.id, status: "done" }),
+      const [statuses, today, tags] = await Promise.all([
+        countMemoStatuses(user.id),
         countMemos({ userId: user.id, ...parsed.data }),
         listMemoTags(user.id),
       ]);
-      return { ok: true as const, totals: { note, inbox, done, today }, tags };
+      return { ok: true as const, totals: { ...statuses, today }, tags };
     },
     { scope: "memos.summary" },
   );
