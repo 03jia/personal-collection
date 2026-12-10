@@ -33,12 +33,15 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       const color = getComputedStyle(root).getPropertyValue("--bg").trim();
       if (!color) return;
       document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
-        meta.content = color;
+        // 值相同时不写，避免监听 head 时自我触发。
+        if (meta.content !== color) meta.content = color;
       });
     };
     syncThemeColor();
     const observer = new MutationObserver(syncThemeColor);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    // 路由切换时 Next 会重新渲染 head 里的 metadata，把 theme-color 改回根布局的值或替换元素。
+    observer.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
     media?.addEventListener("change", syncThemeColor);
     return () => {
       observer.disconnect();
