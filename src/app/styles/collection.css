@@ -3,8 +3,7 @@
 /* ---------- Folder band ---------- */
 
 .folder-band {
-  margin-top: 36px;
-  border-top: 1px solid color-mix(in srgb, var(--ink) 68%, var(--border));
+  margin-top: 20px;
 }
 
 .folder-band-head {
@@ -30,9 +29,8 @@
 .folder-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
-  border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--border) 82%, transparent);
+  gap: 16px 12px;
+  padding-top: 6px;
 }
 
 @media (min-width: 620px) {
@@ -53,71 +51,76 @@
   }
 }
 
+/* 档案夹磁贴：纸纹 + 纸边 + 顶部凸耳；紧凑收藏卡共用此样式但没有凸耳 */
 .folder-tile {
   position: relative;
   display: grid;
   min-width: 0;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  border: 0;
-  border-radius: 0;
-  background: color-mix(in srgb, var(--bg) 88%, var(--surface));
-  padding: 18px 16px;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 92%, transparent);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 13px 14px 13px 12px;
   text-align: left;
-  box-shadow: none;
+  box-shadow: var(--inner-highlight), var(--sheet-edge), var(--sheet-shadow);
   transition:
-    background-color 220ms ease,
-    color 220ms ease;
+    border-color 220ms ease,
+    box-shadow 260ms ease;
 }
 
-.folder-tile::before {
+.folder-tile:not([data-compact-bookmark])::after {
   content: "";
   position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  background: var(--ink);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 320ms var(--ease-out-soft);
+  top: -6px;
+  left: 14px;
+  width: 38px;
+  height: 7px;
+  border: 1px solid color-mix(in srgb, var(--border) 92%, transparent);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(var(--kind-site) 0 2px, var(--surface) 2px);
+  pointer-events: none;
+}
+
+.folder-tile.is-unfiled::after {
+  background: linear-gradient(var(--muted) 0 2px, var(--surface) 2px);
 }
 
 @media (hover: hover) {
   .folder-tile:hover {
-    background: color-mix(in srgb, var(--surface) 82%, var(--bg));
-  }
-
-  .folder-tile:hover::before {
-    transform: scaleX(1);
+    border-color: color-mix(in srgb, var(--ink) 22%, var(--border));
+    box-shadow: var(--inner-highlight), var(--sheet-edge-lifted), var(--sheet-shadow-lifted);
   }
 
   .folder-tile:hover .folder-plate {
     color: var(--ink);
-    transform: translateY(var(--lift-md)) rotate(-5deg);
   }
 
   .folder-tile:hover .folder-arrow {
     opacity: 1;
-    transform: translateX(0);
   }
 }
 
 .folder-plate {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--subtle) 82%, transparent);
-  color: var(--muted);
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--subtle) 70%, var(--surface));
+  color: color-mix(in srgb, var(--kind-site) 72%, var(--ink));
+  box-shadow: var(--inner-highlight);
   transition:
     background-color 200ms ease,
-    color 200ms ease,
-    transform 300ms var(--ease-spring);
+    color 200ms ease;
 }
 
-.folder-tile.is-unfiled .folder-plate {
-  background: color-mix(in srgb, var(--ink) 8%, var(--subtle));
+.folder-tile.is-unfiled .folder-plate,
+[data-compact-bookmark] .folder-plate {
+  color: var(--muted);
 }
 
 .folder-name {
@@ -125,7 +128,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
   letter-spacing: -0.012em;
 }
@@ -151,20 +154,16 @@
   place-items: center;
   color: var(--muted);
   opacity: 0;
-  transform: translateX(-6px);
-  transition:
-    opacity 200ms ease,
-    transform 260ms var(--ease-out-soft);
+  transition: opacity 200ms ease;
 }
 
 @media (max-width: 767px) {
   .folder-arrow {
     opacity: 1;
-    transform: none;
   }
 }
 
-/* ---------- Bookmark cards ---------- */
+/* ---------- Archive cards (design.md §5.2) ---------- */
 
 .card-grid {
   display: grid;
@@ -191,26 +190,35 @@
   display: flex;
   height: 100%;
   flex-direction: column;
-  overflow: hidden;
-  border-radius: var(--radius-card);
+  border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--border) 92%, transparent);
   background: var(--surface);
-  box-shadow: var(--shadow-card);
+  padding: 16px 18px 18px;
+  box-shadow: var(--inner-highlight), var(--sheet-edge), var(--sheet-shadow);
   transition:
-    transform 260ms var(--ease-out-soft),
     border-color 260ms ease,
     box-shadow 260ms ease;
 }
 
+/* 纸纹：2% 不透明度的 SVG 噪点，覆盖整张纸但不拦截指针 */
+.bookmark-card::before,
+.folder-tile::before,
+.list-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--paper-grain);
+  background-size: 160px 160px;
+  opacity: var(--grain-opacity);
+  filter: var(--grain-filter);
+  pointer-events: none;
+}
+
 @media (hover: hover) {
   .bookmark-card:hover {
-    transform: translateY(var(--lift-lg));
-    border-color: color-mix(in srgb, var(--ink) 30%, var(--border));
-    box-shadow: var(--shadow-float);
-  }
-
-  .bookmark-card:hover .cover-frame img {
-    transform: scale(1.045);
+    border-color: color-mix(in srgb, var(--ink) 24%, var(--border));
+    box-shadow: var(--inner-highlight), var(--sheet-edge-lifted), var(--sheet-shadow-lifted);
   }
 
   .bookmark-card:hover .card-title a {
@@ -222,35 +230,80 @@
   border-color: color-mix(in srgb, var(--ink) 58%, var(--border));
   box-shadow:
     0 0 0 1.5px color-mix(in srgb, var(--ink) 55%, transparent),
-    var(--shadow-float);
+    var(--sheet-edge),
+    var(--sheet-shadow-lifted);
 }
 
-.cover-frame {
-  position: relative;
-  overflow: hidden;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
-  background: var(--subtle);
-  aspect-ratio: 16 / 8.8;
-  max-height: 210px;
-}
-
-.cover-frame img {
-  transition: transform 900ms var(--ease-out-soft);
-}
-
-.card-body {
+.card-head {
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  padding: 19px 20px 18px;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 767px) {
+  .bookmark-card:has(> .action-bar) .card-head {
+    padding-right: 108px;
+  }
+}
+
+.card-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* favicon 视觉锚点：左侧 2px 分类色细线 */
+.favicon-plate {
+  position: relative;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  background: color-mix(in srgb, var(--bg) 55%, var(--surface));
+  box-shadow: var(--inner-highlight);
+}
+
+.favicon-plate::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--kind-site);
+}
+
+.favicon-plate.is-sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+
+.favicon-plate.is-sm::before {
+  top: 6px;
+  bottom: 6px;
 }
 
 .card-title {
-  margin-top: 11px;
-  font-size: 19px;
-  font-weight: 550;
-  line-height: 1.38;
-  letter-spacing: -0.02em;
+  margin-top: 14px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+  color: var(--ink);
 }
 
 .card-title a {
@@ -263,20 +316,44 @@
     color 200ms ease;
 }
 
+/* 封面：像照片一样嵌在纸上 */
+.cover-frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  margin-top: 12px;
+  aspect-ratio: 16 / 9;
+  max-height: 180px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  background: var(--subtle);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.cover-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .card-summary {
-  margin-top: 9px;
-  font-size: 14px;
-  line-height: 1.68;
+  margin-top: 10px;
+  font-size: 13.5px;
+  line-height: 1.65;
   color: var(--muted);
 }
 
 .card-note {
-  margin-top: 13px;
+  margin-top: 12px;
   border-left: 2px solid color-mix(in srgb, var(--border) 90%, transparent);
   padding-left: 11px;
   font-size: 13px;
   line-height: 1.65;
   color: var(--muted);
+}
+
+.card-foot {
+  margin-top: auto;
 }
 
 .tag {
@@ -319,7 +396,6 @@
   .group .action-bar {
     opacity: 0;
     pointer-events: none;
-    transform: translateY(var(--lift-lg));
   }
 
   .group:hover .action-bar,
@@ -349,11 +425,12 @@
 /* ---------- List ---------- */
 
 .list-panel {
+  position: relative;
   overflow: hidden;
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
   background: var(--surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--inner-highlight), var(--sheet-edge), var(--sheet-shadow);
 }
 
 .list-row {
@@ -421,4 +498,11 @@
   box-shadow: 0 18px 36px -32px color-mix(in srgb, var(--ink) 70%, transparent);
 }
 
+}
+
+/* Unlayered on purpose: motion 的 hover 位移写在行内 transform 上；入场动画结束后
+   不能继续用 fill-mode 占住 transform，否则弹簧 hover 无效。 */
+.stagger > .bookmark-card,
+.stagger > .folder-tile {
+  animation-fill-mode: backwards;
 }

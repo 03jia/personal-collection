@@ -30,3 +30,20 @@ export function formatRelativeTime(value: string | Date, now = new Date()): stri
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
+
+const cardDateFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** 卡片上的收藏日期，如 2026.12.03；固定上海时区，服务端与客户端输出一致。 */
+export function formatCardDate(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = Object.fromEntries(
+    cardDateFormat.formatToParts(date).map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}.${parts.month}.${parts.day}`;
+}

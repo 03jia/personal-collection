@@ -1,5 +1,6 @@
 "use client";
 
+import * as m from "motion/react-m";
 import {
   ChevronIcon,
   FolderIcon,
@@ -11,6 +12,7 @@ import {
 } from "@/components/icons";
 import { UNFILED } from "@/features/collection/folders";
 import { loginHref } from "@/lib/action-feedback";
+import { spring } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { FolderPicker } from "./folder-picker";
@@ -40,11 +42,13 @@ export function FolderBand({
       )}
       <div className="folder-grid stagger">
         {folders.map((item) => (
-          <button
+          <m.button
             key={item.id}
             type="button"
             onClick={() => onSelect(item.id)}
             className="folder-tile group"
+            whileHover={{ y: -2 }}
+            transition={spring}
           >
             <span className="folder-plate">
               <FolderIcon size={17} />
@@ -58,13 +62,15 @@ export function FolderBand({
             <span className="folder-arrow">
               <ChevronIcon size={13} />
             </span>
-          </button>
+          </m.button>
         ))}
         {unfiledCount > 0 && (
-          <button
+          <m.button
             type="button"
             onClick={() => onSelect(UNFILED)}
             className="folder-tile group is-unfiled"
+            whileHover={{ y: -2 }}
+            transition={spring}
           >
             <span className="folder-plate">
               <InboxIcon size={17} />
@@ -78,7 +84,7 @@ export function FolderBand({
             <span className="folder-arrow">
               <ChevronIcon size={13} />
             </span>
-          </button>
+          </m.button>
         )}
         {children}
       </div>

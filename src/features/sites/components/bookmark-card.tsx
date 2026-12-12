@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import * as m from "motion/react-m";
 import {
   ArrowUpRightIcon,
   CheckIcon,
   PenIcon,
   TrashIcon,
 } from "@/components/icons";
+import { formatCardDate } from "@/lib/format";
+import { spring } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { safeHttpUrl, siteDomain } from "@/lib/validation";
 import type { Bookmark } from "@/server/db/bookmarks";
@@ -22,9 +25,17 @@ type Actions = {
 const ICON_BUTTON =
   "tip-hint grid size-8 place-items-center rounded-[8px] text-muted transition-colors hover:bg-subtle hover:text-ink";
 
-function Favicon({ item }: { item: Bookmark }) {
+/** 档案卡 hover：父级弹簧上移，封面跟随父级 hover 状态在框内放大（design.md §5.2）。 */
+const CARD_VARIANTS = { hover: { y: -4 } };
+const COVER_VARIANTS = { hover: { scale: 1.03 } };
+const TILE_HOVER = { y: -2 };
+
+function siteLetter(item: Bookmark): string {
+  return (item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase();
+}
+
+function Favicon({ item, size = 18, plain = false }: { item: Bookmark; size?: number; plain?: boolean }) {
   const [broken, setBroken] = useState(false);
-  const letter = (item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase();
   const faviconUrl = safeHttpUrl(item.faviconUrl);
 
   if (faviconUrl && !broken) {
@@ -36,42 +47,59 @@ function Favicon({ item }: { item: Bookmark }) {
         loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => setBroken(true)}
-        className="size-[18px] rounded-[4px] object-contain"
+        style={{ width: size, height: size }}
+        className="rounded-[4px] object-contain"
       />
     );
   }
 
   return (
-    <span className="grid size-[18px] place-items-center rounded-[4px] bg-subtle font-mono text-[10px] font-semibold text-muted">
-      {letter}
+    <span
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.58) }}
+      className={cn(
+        "grid place-items-center rounded-[4px] font-mono font-semibold text-muted",
+        !plain && "bg-subtle",
+      )}
+    >
+      {siteLetter(item)}
     </span>
   );
 }
 
-function Cover({ item }: { item: Bookmark }) {
+/** 左上角视觉锚点：带分类色细线的 favicon 底板。 */
+function FaviconPlate({ item, small = false }: { item: Bookmark; small?: boolean }) {
+  return (
+    <span className={cn("favicon-plate", small && "is-sm")} aria-hidden>
+      <Favicon item={item} size={small ? 14 : 16} plain />
+    </span>
+  );
+}
+
+/** 有封面时像照片一样嵌在卡片里；无封面或加载失败时整块不渲染。 */
+function CoverPhoto({ item, href }: { item: Bookmark; href?: string }) {
   const [broken, setBroken] = useState(false);
   const coverUrl = safeHttpUrl(item.coverUrl);
+  if (!coverUrl || broken) return null;
 
-  if (coverUrl && !broken) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      tabIndex={-1}
+      aria-hidden
+      className="cover-frame"
+    >
+      <m.img
         src={coverUrl}
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => setBroken(true)}
-        className="h-full w-full object-cover"
+        variants={COVER_VARIANTS}
+        transition={spring}
       />
-    );
-  }
-
-  return (
-    <div className="paper-grid flex h-full w-full items-center justify-center">
-      <span className="rounded-[10px] bg-surface/85 px-3.5 py-1.5 font-mono text-[22px] font-semibold text-muted">
-        {(item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase()}
-      </span>
-    </div>
+    </a>
   );
 }
 
@@ -91,41 +119,16 @@ function Tags({ tags }: { tags: string[] }) {
 export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions) {
   const domain = siteDomain(item.url);
   const href = safeHttpUrl(item.url) ?? undefined;
+  const date = formatCardDate(item.createdAt);
 
   return (
-    <article
-      className={cn(
-        "bookmark-card group",
-        actions.selected && "is-selected",
-      )}
+    <m.article
+      className={cn("bookmark-card group", actions.selected && "is-selected")}
+      variants={CARD_VARIANTS}
+      whileHover="hover"
+      transition={spring}
     >
-      <div className="cover-frame">
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          tabIndex={actions.selecting ? -1 : 0}
-          className="block h-full w-full"
-        >
-          <Cover item={item} />
-        </a>
-      </div>
-
-      {actions.selecting ? (
-        <button
-          type="button"
-          aria-label={actions.selected ? "取消选择" : "选择"}
-          onClick={() => actions.onToggleSelect(item.id)}
-          className={cn(
-            "absolute left-3 top-3 z-10 grid size-8 place-items-center rounded-[9px] border shadow-[0_8px_18px_-14px_rgb(28_25_23/0.7)] transition-colors",
-            actions.selected
-              ? "border-ink bg-ink text-bg"
-              : "border-ink/20 bg-surface/92 text-transparent backdrop-blur-md",
-          )}
-        >
-          <CheckIcon size={13} />
-        </button>
-      ) : (
+      {!actions.selecting && (
         <div className="action-bar absolute right-3 top-3 z-10 max-md:opacity-100">
           <a
             href={href}
@@ -158,32 +161,56 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
         </div>
       )}
 
-      <div className="card-body">
-        <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.02em] text-muted">
-          <Favicon item={item} />
-          <span className="truncate">{domain}</span>
-        </div>
-        <h3 className="card-title line-clamp-2">
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-colors"
+      <header className="card-head">
+        {actions.selecting ? (
+          <button
+            type="button"
+            aria-label={actions.selected ? "取消选择" : "选择"}
+            onClick={() => actions.onToggleSelect(item.id)}
+            className={cn(
+              "grid size-[30px] shrink-0 place-items-center rounded-[8px] border transition-colors",
+              actions.selected
+                ? "border-ink bg-ink text-bg"
+                : "border-ink/25 bg-surface text-transparent",
+            )}
           >
-            {item.title}
-          </a>
-        </h3>
-        {item.summary && (
-          <p className="card-summary line-clamp-3">{item.summary}</p>
+            <CheckIcon size={13} />
+          </button>
+        ) : (
+          <FaviconPlate item={item} />
         )}
-        {item.note && (
-          <p className="card-note line-clamp-2">{item.note}</p>
-        )}
-        <div className="mt-auto">
-          <Tags tags={item.tags} />
-        </div>
+        <p className="card-meta">
+          <span className="truncate">{domain}</span>
+          {date && (
+            <>
+              <span aria-hidden className="opacity-50">·</span>
+              <time dateTime={item.createdAt} className="shrink-0">{date}</time>
+            </>
+          )}
+        </p>
+      </header>
+
+      <h3 className="card-title line-clamp-2">
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          tabIndex={actions.selecting ? -1 : 0}
+          className="transition-colors"
+        >
+          {item.title}
+        </a>
+      </h3>
+
+      <CoverPhoto item={item} href={href} />
+
+      {item.summary && <p className="card-summary line-clamp-2">{item.summary}</p>}
+      {item.note && <p className="card-note line-clamp-2">{item.note}</p>}
+
+      <div className="card-foot">
+        <Tags tags={item.tags} />
       </div>
-    </article>
+    </m.article>
   );
 }
 
@@ -214,7 +241,7 @@ export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) 
         </button>
       )}
 
-      <Favicon item={item} />
+      <FaviconPlate item={item} small />
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
@@ -272,7 +299,12 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
   const href = safeHttpUrl(item.url) ?? undefined;
 
   return (
-    <article className="folder-tile group" data-compact-bookmark>
+    <m.article
+      className="folder-tile group"
+      data-compact-bookmark
+      whileHover={TILE_HOVER}
+      transition={spring}
+    >
       {actions.selecting ? (
         <button
           type="button"
@@ -289,7 +321,7 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
         </button>
       ) : (
         <span className="folder-plate">
-          <Favicon item={item} />
+          <Favicon item={item} plain />
         </span>
       )}
 
@@ -341,7 +373,7 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
           </button>
         </span>
       )}
-    </article>
+    </m.article>
   );
 }
 
