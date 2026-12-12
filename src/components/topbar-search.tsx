@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import * as m from "motion/react-m";
 import { SearchIcon } from "@/components/icons";
+import { hasOpenDialog } from "@/components/dialog-layer";
 import { useHotkey } from "@/components/use-hotkey";
 import { useMediaQuery } from "@/components/use-media-query";
 import { springSnappy } from "@/lib/motion";
@@ -67,6 +68,23 @@ export function TopbarSearch({
     inputRef.current?.focus();
     inputRef.current?.select();
   });
+
+  // ⌘K / Ctrl+K 与 `/` 等效；有弹窗或输入法组字时不抢焦点。
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "k" || event.isComposing || hasOpenDialog()) return;
+      event.preventDefault();
+      if (collapsed) {
+        setExpanded(true);
+        return;
+      }
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [collapsed]);
 
   const draft = value.trim();
   const applied = (appliedValue ?? "").trim();

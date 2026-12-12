@@ -1,13 +1,16 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
-import { ChevronIcon, MenuIcon } from "@/components/icons";
-import { PrimaryAction, type PrimaryActionConfig } from "@/components/primary-action";
+import { Fragment, useState } from "react";
+import * as m from "motion/react-m";
+import { Brand } from "@/components/brand";
+import { ChevronDownIcon, ChevronIcon } from "@/components/icons";
+import type { PrimaryActionConfig } from "@/components/primary-action";
 import { Topbar } from "@/components/topbar";
-import { useSidebarCollapsed } from "@/components/use-sidebar-collapsed";
+import type { MemoViewFilter } from "@/features/memos/schema";
+import { springSnappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { CollectionSidebar, type SidebarConfig } from "./collection-sidebar";
-import { MobileBottomNav } from "./mobile-bottom-nav";
+import { AppDock } from "./app-dock";
+import type { SidebarConfig } from "./collection-sidebar";
 import { MobileDirectorySheet } from "./mobile-directory-sheet";
 
 const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", memos: "随记" } as const;
@@ -15,11 +18,11 @@ const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", memos: "随�
 type Crumb = { id: string; name: string };
 
 /**
- * 页面骨架：侧栏 + 64px 顶栏（位置·条数 ｜ 唯一搜索 ｜ 唯一主操作）+ 正文。
- * 见 docs/design.md §5.0。
+ * 页面骨架（布局重构步骤 1）：顶部栏（品牌 ｜ 类型导航 ｜ 视图工具）+ 正文 + 底部 Dock。
+ * 侧栏已退役；文件夹、标签与管理入口暂由「打开目录」面板承载，步骤 2–3 改为悬浮浮层。
  */
 export function CollectionShell({
-  sidebar, path, onRoot, onPathFolder, count, search, primary, overlay, children,
+  sidebar, path, onRoot, onPathFolder, count, search, primary, tools, overlay, children,
   rootLabel, contentClassName = "page-content",
 }: {
   sidebar: SidebarConfig;
@@ -30,86 +33,145 @@ export function CollectionShell({
   count?: number | null;
   search: React.ReactNode;
   primary: PrimaryActionConfig;
+  /** 顶部栏右侧的视图工具（排序、视图、日期）。 */
+  tools?: React.ReactNode;
   overlay?: React.ReactNode;
   children: React.ReactNode;
   rootLabel?: string;
   contentClassName?: string;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
-  const menuOpenRef = useRef(false);
-
-  useEffect(() => {
-    menuOpenRef.current = menuOpen;
-  }, [menuOpen]);
-
-  useEffect(() => {
-    const media = window.matchMedia?.("(min-width: 768px)");
-    const closeOnDesktop = () => {
-      if (!media?.matches || !menuOpenRef.current) return;
-      setMenuOpen(false);
-      // The mobile trigger is hidden at >=768px, so focus a visible region instead.
-      window.setTimeout(() => document.getElementById("main")?.focus({ preventScroll: true }), 0);
-    };
-    closeOnDesktop();
-    media?.addEventListener("change", closeOnDesktop);
-    return () => media?.removeEventListener("change", closeOnDesktop);
-  }, []);
-
-  function toggleSidebar() {
-    setSidebarCollapsed(!sidebarCollapsed);
-  }
+  const [directoryOpen, setDirectoryOpen] = useState(false);
 
   const root = rootLabel ?? ROOT_LABELS[sidebar.kind];
   const current = path.at(-1);
   const ancestors = path.slice(0, -1);
+  const total = sidebar.kind === "memos"
+    ? sidebar.memoTotals.note + sidebar.memoTotals.inbox + sidebar.memoTotals.done
+    : sidebar.stats.total;
+  const meta = `PRIVATE LIBRARY · ${total} ${sidebar.kind === "memos" ? "条随记" : "项收录"}`;
 
   return (
-    <div className="app-bg mobile-app-shell flex min-h-screen" data-sidebar={sidebarCollapsed ? "collapsed" : "open"}>
+    <div className="app-bg app-shell min-h-screen">
       <a href="#main" className="skip-link">跳到主要内容</a>
-      <aside className={cn("app-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col md:flex", sidebarCollapsed && "is-collapsed")}>
-        <CollectionSidebar {...sidebar} collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar} />
-      </aside>
-      {menuOpen && <MobileDirectorySheet sidebar={sidebar} onClose={() => setMenuOpen(false)} />}
-      <main id="main" tabIndex={-1} className="min-w-0 flex-1">
-        <Topbar>
-          <div className="topbar-inner">
-            <button type="button" onClick={() => setMenuOpen(true)} aria-label="打开目录" aria-haspopup="dialog" aria-expanded={menuOpen} className="mobile-directory-trigger md:hidden">
-              <MenuIcon size={18} /><span>目录</span>
-            </button>
-            <div className="topbar-trail" data-kind={sidebar.kind}>
-              <span className="kind-dot" aria-hidden />
-              {current && (
-                <nav aria-label="上级位置" className="topbar-crumbs">
-                  <button type="button" onClick={onRoot}>{root}</button>
-                  {ancestors.map((item) => (
-                    <Fragment key={item.id}>
-                      <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                      {onPathFolder
-                        ? <button type="button" onClick={() => onPathFolder(item.id)}>{item.name}</button>
-                        : <span className="truncate">{item.name}</span>}
-                    </Fragment>
-                  ))}
-                  <ChevronIcon size={11} className="shrink-0 opacity-45" />
-                </nav>
-              )}
-              <h1 className="topbar-title" title={current?.name ?? root}>
-                {current ? current.name : <button type="button" onClick={onRoot}>{root}</button>}
-              </h1>
-              {count !== undefined && (
-                <span className="topbar-count">
-                  <span className="sr-only">共 </span>{count ?? "—"}<span className="sr-only"> 条</span>
-                </span>
-              )}
-            </div>
-            <div className="topbar-search-slot">{search}</div>
-            <PrimaryAction {...primary} />
+      <Topbar>
+        <div className="topbar-inner app-topbar">
+          <Brand href="/" subtitle={meta} className="app-brand min-w-0" />
+          <ShellNav
+            sidebar={sidebar}
+            onRoot={onRoot}
+            directoryOpen={directoryOpen}
+            onOpenDirectory={() => setDirectoryOpen(true)}
+          />
+          <div className="app-topbar-tools">{tools}</div>
+        </div>
+      </Topbar>
+      {directoryOpen && <MobileDirectorySheet sidebar={sidebar} onClose={() => setDirectoryOpen(false)} />}
+      <main id="main" tabIndex={-1} className="min-w-0">
+        <div className={contentClassName}>
+          <div className="path-bar" data-kind={sidebar.kind}>
+            <span className="kind-dot" aria-hidden />
+            {current && (
+              <nav aria-label="上级位置" className="topbar-crumbs">
+                <button type="button" onClick={onRoot}>{root}</button>
+                {ancestors.map((item) => (
+                  <Fragment key={item.id}>
+                    <ChevronIcon size={11} className="shrink-0 opacity-45" />
+                    {onPathFolder
+                      ? <button type="button" onClick={() => onPathFolder(item.id)}>{item.name}</button>
+                      : <span className="truncate">{item.name}</span>}
+                  </Fragment>
+                ))}
+                <ChevronIcon size={11} className="shrink-0 opacity-45" />
+              </nav>
+            )}
+            <h1 className="topbar-title" title={current?.name ?? root}>{current ? current.name : root}</h1>
+            {count !== undefined && (
+              <span className="topbar-count">
+                <span className="sr-only">共 </span>{count ?? "—"}<span className="sr-only"> 条</span>
+              </span>
+            )}
           </div>
-        </Topbar>
-        <div className={contentClassName}>{children}</div>
+          {children}
+        </div>
       </main>
-      <MobileBottomNav active={sidebar.kind} memosInbox={sidebar.memosInbox} />
+      <AppDock active={sidebar.kind} memosInbox={sidebar.memosInbox} search={search} primary={primary} />
       {overlay}
     </div>
+  );
+}
+
+/** 顶部类型导航（步骤 1 简版）：随记视图直接成组；文件夹与标签先由目录面板承载。 */
+function ShellNav({ sidebar, onRoot, directoryOpen, onOpenDirectory }: {
+  sidebar: SidebarConfig;
+  onRoot: () => void;
+  directoryOpen: boolean;
+  onOpenDirectory: () => void;
+}) {
+  const directory = (label: string) => (
+    <button
+      type="button"
+      onClick={onOpenDirectory}
+      aria-label="打开目录"
+      aria-haspopup="dialog"
+      aria-expanded={directoryOpen}
+      className="top-nav-item"
+    >
+      <span>{label}</span>
+      <ChevronDownIcon size={12} className="opacity-60" />
+    </button>
+  );
+
+  if (sidebar.kind === "memos") {
+    const totals = sidebar.memoTotals;
+    const chip = (view: MemoViewFilter, label: string, count: number | undefined) => (
+      <NavChip
+        key={view}
+        label={label}
+        count={count}
+        active={sidebar.memoView === view}
+        onClick={() => sidebar.onMemoView(view)}
+      />
+    );
+    return (
+      <nav aria-label="随记导航" className="top-nav">
+        {chip("all", "全部随记", totals.note + totals.inbox + totals.done)}
+        {chip("note", "笔记", totals.note)}
+        <div role="group" aria-label="待办" className="top-nav-group">
+          <span className="top-nav-group-label" aria-hidden>待办<span className="top-nav-count">{totals.inbox + totals.done}</span></span>
+          {chip("inbox", "待处理", totals.inbox)}
+          {chip("done", "已完成", totals.done)}
+        </div>
+        {chip("today", "今日记录", totals.today)}
+        {directory("标签")}
+      </nav>
+    );
+  }
+
+  return (
+    <nav aria-label="收藏导航" className="top-nav">
+      <NavChip label="全部" count={sidebar.stats.total} active={!sidebar.folder && !sidebar.tag} onClick={onRoot} />
+      {directory("文件夹 · 标签")}
+    </nav>
+  );
+}
+
+function NavChip({ label, count, active, onClick }: {
+  label: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      className={cn("top-nav-item", active && "is-active")}
+    >
+      {active && <m.span layoutId="top-nav-pill" className="top-nav-pill" transition={springSnappy} aria-hidden />}
+      <span>{label}</span>
+      {count !== undefined && <span className="top-nav-count">{count}</span>}
+    </button>
   );
 }

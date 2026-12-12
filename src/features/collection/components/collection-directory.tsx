@@ -48,7 +48,7 @@ export function CollectionDirectory({
         )}
       >
         {mobile && (props.onImport || props.onBookmarklet) && (
-          <div className="mb-3 grid grid-cols-2 gap-2 border-b border-border pb-3">
+          <div className="mb-3 grid grid-cols-2 gap-2 border-b border-border pb-3 md:hidden">
             {props.onImport && (
               <button
                 type="button"

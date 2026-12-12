@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRightIcon } from "@/components/icons";
 import { lazyDialog } from "@/components/lazy-dialog";
 import { Topbar } from "@/components/topbar";
-import { MobileBottomNav } from "@/features/collection/components/mobile-bottom-nav";
+import { AppDock } from "@/features/collection/components/app-dock";
 import { LogoutButton } from "@/features/collection/components/logout-button";
 import { PwaInstallSection } from "@/features/pwa/pwa-install-section";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
@@ -38,7 +38,7 @@ export function AccountView({ email, settings, memosInbox }: {
   useEffect(() => setTheme(getThemePreference()), []);
 
   return (
-    <div className="app-bg mobile-app-shell min-h-screen">
+    <div className="app-bg app-shell min-h-screen">
       <Topbar>
         <div className="topbar-inner">
           <Link href="/sites" aria-label="返回网站" className="flex min-h-11 items-center text-sm text-muted">
@@ -106,7 +106,7 @@ export function AccountView({ email, settings, memosInbox }: {
           />
         )}
       </main>
-      <MobileBottomNav active="me" memosInbox={memosInbox} />
+      <AppDock active="me" memosInbox={memosInbox} />
     </div>
   );
 }

@@ -90,6 +90,13 @@ describe("TopbarSearch", () => {
     expect(box()).not.toHaveFocus();
   });
 
+  it("focuses the field with Ctrl+K", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSearch={vi.fn()} />);
+    await user.keyboard("{Control>}k{/Control}");
+    expect(box()).toHaveFocus();
+  });
+
   it("does not ask for Enter in live mode", async () => {
     const user = userEvent.setup();
     render(<Harness live onSearch={vi.fn()} />);

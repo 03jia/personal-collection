@@ -23,10 +23,10 @@ describe("CollectionSkeleton", () => {
     expect(container.querySelector(".folder-grid")).toBeNull();
   });
 
-  it("follows the collapsed sidebar preference on the client but not in server markup", () => {
-    window.localStorage.setItem("pc.sidebar", "collapsed");
+  it("renders the topbar and dock skeleton without a sidebar", () => {
     const { container } = render(<CollectionSkeleton variant="memos" />);
-    expect(container.querySelector("aside")).toHaveClass("is-collapsed");
-    expect(renderToString(<CollectionSkeleton variant="memos" />)).not.toContain("is-collapsed");
+    expect(container.querySelector("aside")).toBeNull();
+    expect(container.querySelector(".app-dock")).not.toBeNull();
+    expect(renderToString(<CollectionSkeleton />)).toContain("app-dock");
   });
 });

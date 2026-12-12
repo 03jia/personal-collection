@@ -83,6 +83,14 @@ const memo: Memo = {
   updatedAt: "2026-11-28T01:00:00.000Z",
 };
 
+/** 返回已打开的目录面板；未打开时从顶部导航打开。 */
+async function directory(user: ReturnType<typeof userEvent.setup>) {
+  const open = screen.queryByRole("dialog", { name: "目录" });
+  if (open) return within(open);
+  await user.click(screen.getByRole("button", { name: "打开目录" }));
+  return within(screen.getByRole("dialog", { name: "目录" }));
+}
+
 describe("MemosView tags", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -116,7 +124,7 @@ describe("MemosView tags", () => {
     vi.mocked(renameMemoTagAction).mockResolvedValue({ ok: true, updated: 1 });
     render(<MemosView initialItems={[]} initialInboxTotal={1} initialNoteTotal={1} initialDoneTotal={0}
       initialTags={[{ type: "note", name: "工作", count: 1 }, { type: "todo", name: "工作", count: 1 }]} />);
-    await user.click(screen.getByRole("button", { name: "管理笔记标签" }));
+    await user.click((await directory(user)).getByRole("button", { name: "管理笔记标签" }));
     await user.click(screen.getByRole("button", { name: "重命名标签 工作" }));
     const field = screen.getByLabelText("把标签 工作 重命名为");
     await user.clear(field);
@@ -125,8 +133,9 @@ describe("MemosView tags", () => {
     await waitFor(() => expect(listMemosAction).toHaveBeenLastCalledWith({ tag: "项目", tagType: "note", offset: 0 }));
     expect(new URLSearchParams(window.location.search).get("tag")).toBe("项目");
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "待办标签" }));
-    expect(within(screen.getByRole("group", { name: "待办标签筛选" })).getByRole("button", { name: "筛选随记标签 工作" })).toBeInTheDocument();
+    const tagPanel = await directory(user);
+    await user.click(tagPanel.getByRole("button", { name: "待办标签" }));
+    expect(within(tagPanel.getByRole("group", { name: "待办标签筛选" })).getByRole("button", { name: "筛选随记标签 工作" })).toBeInTheDocument();
   });
 
   it("keeps immutable unsynced uploads intact and asks to sync before renaming their category", async () => {
@@ -134,7 +143,7 @@ describe("MemosView tags", () => {
     await addLocalMemo(memo.userId, { body: "未同步待办", tags: ["工作"], status: "inbox" });
     const user = userEvent.setup();
     render(<MemosView initialItems={[]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[{ type: "todo", name: "工作", count: 1 }]} />);
-    await user.click(screen.getByRole("button", { name: "管理待办标签" }));
+    await user.click((await directory(user)).getByRole("button", { name: "管理待办标签" }));
     await user.click(screen.getByRole("button", { name: "重命名标签 工作" }));
     const field = screen.getByLabelText("把标签 工作 重命名为");
     await user.clear(field);
@@ -208,15 +217,16 @@ describe("MemosView tags", () => {
       />,
     );
 
-    const filters = within(screen.getByRole("group", { name: "待办标签筛选" }));
-    const todoTag = filters.getByRole("button", { name: "筛选随记标签 待办" });
-    await user.click(todoTag);
+    // 选中标签后目录面板关闭，每次重新打开取最新按钮。
+    const todoTag = async () =>
+      within((await directory(user)).getByRole("group", { name: "待办标签筛选" })).getByRole("button", { name: "筛选随记标签 待办" });
+    await user.click(await todoTag());
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "inbox", tag: "待办", offset: 0 });
-    expect(todoTag).toHaveAttribute("aria-pressed", "true");
+    expect(await todoTag()).toHaveAttribute("aria-pressed", "true");
 
-    await user.click(todoTag);
+    await user.click(await todoTag());
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "inbox", offset: 0 });
-    expect(todoTag).toHaveAttribute("aria-pressed", "false");
+    expect(await todoTag()).toHaveAttribute("aria-pressed", "false");
   });
 
   it.each(["inbox", "done"] as const)("groups %s memos by local creation date and order", async (status) => {
@@ -350,11 +360,6 @@ describe("MemosView filters", () => {
       tag: "待办", tagType: "todo", offset: 0, createdFrom: start.toISOString(), createdBefore: end.toISOString(),
     });
     expect(screen.getByRole("heading", { level: 1, name: "今日记录" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "收起侧栏" }));
-    expect(window.localStorage.getItem("pc.sidebar")).toBe("collapsed");
-    expect(screen.queryByRole("navigation", { name: "随记视图" })).not.toBeInTheDocument();
-    expect(within(screen.getByRole("navigation", { name: "主要导航" })).getByRole("link", { name: "随记" })).toHaveAttribute("title", "随记");
-    await user.click(screen.getByRole("button", { name: "展开侧栏" }));
     expect(screen.getByRole("button", { name: "今日记录" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -388,7 +393,8 @@ describe("MemosView filters", () => {
       ok: true, totals: { note: 0, inbox: 40, done: 20, today: 35 }, tags: [{ type: "todo", name: "服务端标签", count: 30 }],
     });
     renderView();
-    expect(await screen.findByRole("button", { name: "筛选随记标签 服务端标签" })).toHaveTextContent("30");
+    expect(await (await directory(user)).findByRole("button", { name: "筛选随记标签 服务端标签" })).toHaveTextContent("30");
+    await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "今日记录" })).toHaveTextContent("35");
     await user.click(screen.getByRole("button", { name: "全部随记" }));
     await user.click(within(screen.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
@@ -474,7 +480,7 @@ describe("MemosView filters", () => {
     });
     await user.click(within(screen.getByRole("dialog", { name: "删除这条随记？" })).getByRole("button", { name: "删除" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("0"));
-    expect(within(screen.getByRole("navigation", { name: "手机主导航" })).getByRole("link", { name: "随记" })).toHaveTextContent(/^随记$/);
+    expect(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("link", { name: "随记" })).toHaveTextContent(/^随记$/);
     expect(getMemoSummaryAction).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -850,7 +856,7 @@ describe("MemosView URL", () => {
     const initialLength = window.history.length;
     await user.click(screen.getByRole("button", { name: "已完成" }));
     expect(window.location.search).toBe("?view=done");
-    await user.click(screen.getByRole("button", { name: "筛选随记标签 待办" }));
+    await user.click((await directory(user)).getByRole("button", { name: "筛选随记标签 待办" }));
     expect(new URLSearchParams(window.location.search).get("tag")).toBe("待办");
     expect(window.history.length).toBe(initialLength + 2);
     await user.type(screen.getByRole("searchbox", { name: "搜索随记" }), "水费");

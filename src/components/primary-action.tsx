@@ -21,7 +21,14 @@ export type PrimaryActionConfig = {
 };
 
 /** 每页唯一的主操作。 */
-export function PrimaryAction({ label, icon, onClick, menu = [] }: PrimaryActionConfig) {
+export function PrimaryAction({
+  label,
+  icon,
+  onClick,
+  menu = [],
+  placement = "bottom",
+}: PrimaryActionConfig & { placement?: "top" | "bottom" }) {
+  const offset = placement === "top" ? 4 : -4;
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -97,11 +104,11 @@ export function PrimaryAction({ label, icon, onClick, menu = [] }: PrimaryAction
             id={menuId}
             role="menu"
             aria-label="更多操作"
-            className="primary-action-menu"
-            style={{ transformOrigin: "top right" }}
-            initial={{ opacity: 0, scale: 0.96, y: -4 }}
+            className={placement === "top" ? "primary-action-menu is-top" : "primary-action-menu"}
+            style={{ transformOrigin: placement === "top" ? "bottom right" : "top right" }}
+            initial={{ opacity: 0, scale: 0.96, y: offset }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -4 }}
+            exit={{ opacity: 0, scale: 0.96, y: offset }}
             transition={springSnappy}
             onKeyDown={onMenuKeyDown}
           >

@@ -21,7 +21,7 @@ it("opens each existing settings tab without duplicating its forms", async () =>
   render(<AccountView email="reader@example.com" settings={settings} memosInbox={2} />);
   expect(screen.getByText("reader@example.com")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "返回网站" })).toHaveAttribute("href", "/sites");
-  expect(screen.getByRole("navigation", { name: "手机主导航" })).toBeInTheDocument();
+  expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
 
   for (const [label, tab] of [["个人资料", "个人资料"], ["AI 设置", "AI 设置"], ["账号安全", "安全"], ["数据与备份", "数据"]]) {
     await user.click(screen.getByRole("button", { name: label }));

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { CollectionShell } from "./collection-shell";
@@ -18,9 +18,17 @@ const sidebar: SidebarConfig = {
   onFolder: vi.fn(), onTag: vi.fn(),
 };
 
-it("closes mobile navigation from inside or with Escape and returns focus to its trigger", async () => {
+function renderShell(props: Partial<React.ComponentProps<typeof CollectionShell>> = {}) {
+  return render(
+    <CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} search={null} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }} {...props}>
+      内容
+    </CollectionShell>,
+  );
+}
+
+it("opens the directory from the topbar, traps focus and returns it to the trigger", async () => {
   const user = userEvent.setup();
-  render(<CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} search={null} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }}>内容</CollectionShell>);
+  renderShell();
   const trigger = screen.getByRole("button", { name: "打开目录" });
   await user.click(trigger);
   let dialog = screen.getByRole("dialog", { name: "目录" });
@@ -42,18 +50,23 @@ it("closes mobile navigation from inside or with Escape and returns focus to its
   expect(trigger).toHaveFocus();
 });
 
-it("closes the directory and releases scroll lock when switching to desktop, then removes the listener", async () => {
-  const listeners = new Set<() => void>();
-  const media = { matches: false, addEventListener: (_: string, fn: () => void) => listeners.add(fn), removeEventListener: (_: string, fn: () => void) => listeners.delete(fn) };
-  vi.stubGlobal("matchMedia", () => media);
-  try {
-    const { unmount } = render(<CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} search={null} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }}>内容</CollectionShell>);
-    await userEvent.setup().click(screen.getByRole("button", { name: "打开目录" }));
-    expect(document.body.style.overflow).toBe("hidden");
-    act(() => { media.matches = true; listeners.forEach((fn) => fn()); });
-    expect(screen.queryByRole("dialog", { name: "目录" })).not.toBeInTheDocument();
-    expect(document.body.style.overflow).not.toBe("hidden");
-    await waitFor(() => expect(document.getElementById("main")).toHaveFocus());
-    unmount(); expect(listeners.size).toBe(0);
-  } finally { vi.unstubAllGlobals(); }
+it("replaces the sidebar with a bottom dock that keeps the active page's filters", () => {
+  const { container } = renderShell();
+  expect(container.querySelector("aside")).toBeNull();
+  const dock = within(screen.getByRole("navigation", { name: "主导航" }));
+  expect(dock.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+    "/sites?folder=design",
+    "/skills",
+    "/memos",
+    "/me",
+  ]);
+  expect(dock.getByRole("link", { name: "网站" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getAllByRole("button", { name: "新增收藏" })).toHaveLength(1);
+});
+
+it("shows the current location as the page heading with its count", () => {
+  renderShell({ path: [{ id: "a", name: "设计" }, { id: "b", name: "参考" }], count: 12, onPathFolder: vi.fn() });
+  expect(screen.getByRole("heading", { level: 1, name: "参考" })).toBeInTheDocument();
+  expect(within(screen.getByRole("navigation", { name: "上级位置" })).getByRole("button", { name: "设计" })).toBeInTheDocument();
+  expect(screen.getByText("12")).toBeInTheDocument();
 });
