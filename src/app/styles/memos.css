@@ -653,12 +653,24 @@
     gap: 16px;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
-    /* 暖白索引卡：纸纹 + 受光内高光；悬浮位移由 motion 弹簧负责。 */
+    /* 暖白索引卡：纸纹（::before，与档案卡同一透明度）+ 受光内高光；悬浮位移由 motion 弹簧负责。 */
+    position: relative;
     background-color: var(--surface);
-    background-image: var(--paper-grain);
     box-shadow: var(--inner-highlight), var(--shadow-card);
     padding: 16px;
     transition: border-color 260ms ease, box-shadow 260ms ease, background-color 260ms ease;
+  }
+
+  .memo-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-image: var(--paper-grain);
+    background-size: 160px 160px;
+    opacity: var(--grain-opacity);
+    filter: var(--grain-filter);
+    pointer-events: none;
   }
 
   /* 置顶笔记：微暖蜂蜜底与描边。 */
