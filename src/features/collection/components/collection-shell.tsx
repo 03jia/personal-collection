@@ -10,6 +10,8 @@ import type { MemoViewFilter } from "@/features/memos/schema";
 import { springSnappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AppDock } from "./app-dock";
+import { FolderNavMenu } from "./folder-nav-menu";
+import { TagNavMenu } from "./tag-nav-menu";
 import type { SidebarConfig } from "./collection-sidebar";
 import { MobileDirectorySheet } from "./mobile-directory-sheet";
 
@@ -100,7 +102,7 @@ export function CollectionShell({
   );
 }
 
-/** 顶部类型导航（步骤 1 简版）：随记视图直接成组；文件夹与标签先由目录面板承载。 */
+/** 顶部类型导航：网站 / Skills 为「全部 ｜ 文件夹 ▾ ｜ 标签 ▾」；随记标签暂由目录面板承载（步骤 6 改浮层）。 */
 function ShellNav({ sidebar, onRoot, directoryOpen, onOpenDirectory }: {
   sidebar: SidebarConfig;
   onRoot: () => void;
@@ -149,8 +151,25 @@ function ShellNav({ sidebar, onRoot, directoryOpen, onOpenDirectory }: {
 
   return (
     <nav aria-label="收藏导航" className="top-nav">
-      <NavChip label="全部" count={sidebar.stats.total} active={!sidebar.folder && !sidebar.tag} onClick={onRoot} />
-      {directory("文件夹 · 标签")}
+      <NavChip label="全部" count={sidebar.stats.total} active={!sidebar.folder && !sidebar.tag} onClick={sidebar.onAll ?? onRoot} />
+      <FolderNavMenu
+        kind={sidebar.kind}
+        userId={sidebar.userId}
+        folders={sidebar.folders}
+        current={sidebar.folder}
+        unfiledCount={sidebar.unfiledCount}
+        sort={sidebar.sort ?? (sidebar.kind === "site" ? "recent" : "updated")}
+        onFolder={sidebar.onFolder}
+        onFolderCreated={sidebar.onFolderCreated}
+        onFolderDeleted={sidebar.onFolderDeleted}
+      />
+      <TagNavMenu
+        tags={sidebar.tags}
+        current={sidebar.tag}
+        active={Boolean(sidebar.tag) && !sidebar.folder}
+        onTag={sidebar.onTag}
+        onManage={sidebar.onManageTags}
+      />
     </nav>
   );
 }

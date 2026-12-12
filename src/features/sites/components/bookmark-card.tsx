@@ -34,7 +34,7 @@ function siteLetter(item: Bookmark): string {
   return (item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase();
 }
 
-function Favicon({ item, size = 18, plain = false }: { item: Bookmark; size?: number; plain?: boolean }) {
+export function Favicon({ item, size = 18, plain = false }: { item: Bookmark; size?: number; plain?: boolean }) {
   const [broken, setBroken] = useState(false);
   const faviconUrl = safeHttpUrl(item.faviconUrl);
 

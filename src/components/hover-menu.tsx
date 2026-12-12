@@ -67,6 +67,7 @@ export function HoverMenu({
   triggerClassName,
   panelClassName,
   children,
+  onOpenChange,
 }: {
   label: React.ReactNode;
   ariaLabel: string;
@@ -76,6 +77,7 @@ export function HoverMenu({
   triggerClassName?: string;
   panelClassName?: string;
   children: (context: HoverMenuContext) => React.ReactNode;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const compact = useMediaQuery("(max-width: 767px)");
   const [openedBy, setOpenedBy] = useState<OpenedBy | null>(null);
@@ -87,6 +89,25 @@ export function HoverMenu({
   const focusOnOpen = useRef(false);
   const panelId = useId();
   const titleId = useId();
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    if (wasOpen.current === open) return;
+    wasOpen.current = open;
+    onOpenChangeRef.current?.(open);
+  }, [open]);
+
+  // 级联浮层从触发按钮向右展开，宽度不超过视口边缘。
+  useEffect(() => {
+    if (!open || compact || align === "center") return;
+    const rect = rootRef.current?.getBoundingClientRect();
+    const panel = panelRef.current;
+    if (!rect || !panel) return;
+    const room = align === "end" ? rect.right - 16 : window.innerWidth - rect.left - 16;
+    panel.style.maxWidth = `min(60rem, ${Math.max(240, Math.round(room))}px)`;
+  }, [open, compact, align]);
 
   function clearTimer() {
     if (timer.current) clearTimeout(timer.current);

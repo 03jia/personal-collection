@@ -199,10 +199,16 @@ export function CollectionView(props: Props) {
   }
 
   function goToRoot() {
-    update({ folder: null, tag: null, q: "" }, "push");
+    update({ folder: null, tag: null, q: "", all: false }, "push");
     setQuery("");
     setSelected(new Set());
     setSelecting(false);
+  }
+
+  /** 「全部」列表（all=1）；步骤 4 起根目录为文件夹墙，两者由此区分。 */
+  function showAll() {
+    update({ folder: null, tag: null, q: "", all: true }, "push");
+    setQuery("");
   }
 
   function addVisibleFolder(folder: {
@@ -251,6 +257,9 @@ export function CollectionView(props: Props) {
     <CollectionShell
       sidebar={{
         kind,
+        userId,
+        sort,
+        onAll: showAll,
         email,
         settings,
         folders: visibleFolders,

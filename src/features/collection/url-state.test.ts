@@ -191,3 +191,20 @@ describe("toCollectionQuery", () => {
     ).toBe(false);
   });
 });
+
+describe("all list parameter", () => {
+  it("parses and serializes all=1 for sites only, after the other params", () => {
+    expect(parseCollectionUrlState({ all: "1" }, "site").all).toBe(true);
+    expect(parseCollectionUrlState({ all: "1" }, "skill").all).toBeUndefined();
+    expect(parseCollectionUrlState({ all: "1", folder: "f" }, "site").all).toBeUndefined();
+    expect(
+      serializeCollectionUrlState({ folder: null, tag: "设计", q: "", sort: "oldest", all: true }, "site"),
+    ).toBe(`?tag=${encodeURIComponent("设计")}&sort=oldest&all=1`);
+    expect(serializeCollectionUrlState({ folder: "f", tag: null, q: "", sort: "recent", all: true }, "site")).toBe("?folder=f");
+  });
+
+  it("does not change the list query or cache key", () => {
+    const base = { folder: null, tag: null, q: "", sort: "recent" as const };
+    expect(toCollectionQuery({ ...base, all: true }, [], "site")).toEqual(toCollectionQuery(base, [], "site"));
+  });
+});

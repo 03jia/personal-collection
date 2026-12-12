@@ -23,6 +23,8 @@ export type CollectionUrlState = {
   sort: SortKey;
   tab?: "library" | "discover";
   partialOnly?: boolean;
+  /** 网站「全部」列表；与文件夹墙（根目录）区分，只在未选文件夹时生效。 */
+  all?: boolean;
 };
 
 type ParamsInput =
@@ -71,6 +73,8 @@ export function parseCollectionUrlState(
     if (read(params, "partial") === "1") state.partialOnly = true;
   }
 
+  if (kind === "site" && !folder && read(params, "all") === "1") state.all = true;
+
   return state;
 }
 
@@ -88,6 +92,7 @@ export function serializeCollectionUrlState(
   if (state.q) params.set("q", state.q);
   if (state.sort !== defaultSort(kind)) params.set("sort", state.sort);
   if (kind === "skill" && state.partialOnly) params.set("partial", "1");
+  if (kind === "site" && state.all && !state.folder) params.set("all", "1");
 
   const query = params.toString();
   return query ? `?${query}` : "";

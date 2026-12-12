@@ -255,6 +255,8 @@ export function SkillsView(props: Props) {
   return (
     <CollectionShell
       sidebar={{
+        userId,
+        sort,
         kind: "skill",
         email,
         settings,

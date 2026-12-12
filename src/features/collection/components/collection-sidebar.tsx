@@ -23,7 +23,7 @@ import {
   collectionKinds,
   type CollectionKind,
 } from "@/lib/kinds";
-import type { Folder } from "@/server/db/bookmarks";
+import type { Folder, SortKey } from "@/server/db/bookmarks";
 import { LogoutButton } from "./logout-button";
 import { CollectionDirectory } from "./collection-directory";
 
@@ -47,6 +47,11 @@ export type SidebarConfig = SharedSidebarConfig &
   (
     | {
         kind: CollectionKind;
+        /** 文件夹浮层预览直属收藏时使用；缺省时只列子文件夹。 */
+        userId?: string;
+        sort?: SortKey;
+        /** 网站「全部」列表（all=1）。 */
+        onAll?: () => void;
         folders: Folder[];
         folder: string | null;
         stats: { total: number; thisWeek: number };
