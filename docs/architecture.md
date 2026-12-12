@@ -84,15 +84,15 @@ src/features/collection
   use-url-state.ts        # 客户端 URL 状态同步
   page-data.ts            # /sites、/skills 共用首屏取数
   components/
-    collection-shell.tsx  # 桌面侧栏、手机导航/目录面板与 64px 顶栏（位置·条数、搜索槽、主操作）
-    collection-directory.tsx # 桌面/手机复用的当前业务目录
-    mobile-bottom-nav.tsx # 网站 / Skill / 随记 / 我的真实路由链接
-    mobile-directory-sheet.tsx # 复用 Modal 的手机目录面板
+    collection-shell.tsx  # 顶部栏（品牌 ｜ 类型导航 ｜ 视图工具）、路径条与底部 Dock
+    shell-config.ts       # 外壳导航配置类型（ShellNavConfig）
+    app-dock.tsx          # 底部悬浮 Dock：网站 / Skills / 随记 / 我的 + 搜索槽 + 主操作槽
+    folder-nav-menu.tsx   # 顶部「文件夹 ▾」级联浮层与文件夹新建 / 重命名 / 删除
+    tag-nav-menu.tsx      # 顶部「标签 ▾」浮层
+    use-folder-preview.ts # 浮层与文件夹墙的直属收藏懒加载（共用列表缓存）
     collection-parts.tsx  # 文件夹卡片、选择栏与空状态
     collection-folder-tree.tsx # 可展开文件夹树、预览与加载更多
     collection-cache.ts   # 客户端列表内存缓存、LRU 与请求去重
-    collection-sidebar.tsx
-    folder-rail.tsx
     folder-picker.tsx
     folder-dialog.tsx
     tag-manager-dialog.tsx
@@ -108,6 +108,7 @@ src/features/sites
   bookmark-import-meta.ts # 导入：页面信息批量抓取
   components/
     collection-view.tsx   # 网站收藏页容器与筛选状态
+    folder-wall.tsx       # 首页文件夹墙（进入视口才加载预览、最多 3 并发）
     bookmark-card.tsx
     bookmark-dialog.tsx
     bookmark-import-dialog.tsx
@@ -201,8 +202,9 @@ src/lib
 src/components
   icons.tsx               # 共享 SVG 图标
   confirm.tsx             # 通用删除确认框
-  use-sidebar-collapsed.ts # 侧栏折叠偏好（useSyncExternalStore）
-  topbar-search.tsx       # 全站唯一的顶栏搜索框（提交式 / live，`/` 聚焦，手机收为图标）
+  hover-menu.tsx          # 悬停意图浮层（手机为底部面板）
+  cascade-menu.tsx        # 多级级联菜单（手机逐级下钻）
+  topbar-search.tsx       # 全站唯一的搜索框，位于 Dock（提交式 / live，`/` 与 ⌘K 聚焦，手机收为图标）
   primary-action.tsx      # 每页唯一的主操作按钮 + ▾ 次操作菜单
   motion-provider.tsx     # LazyMotion（strict）+ MotionConfig reducedMotion="user"
   use-media-query.ts      # 媒体查询订阅（服务端与首次水合为 false）
@@ -214,8 +216,10 @@ src/components
 | --- | --- |
 | `tokens.css` | `@theme`、浅色 / 深色 token 与主题选择 |
 | `base.css` | 基础元素、焦点环、`skip-link`、reduced-motion、动画 keyframes 与工具类、滚动条 |
-| `layout.css` | 页面背景、外壳、顶栏骨架、侧栏 |
-| `topbar.css` | 顶栏位置区、搜索框、主操作与 ▾ 菜单 |
+| `layout.css` | 页面背景、顶栏骨架、内容区留白、共享行样式、个人中心 |
+| `topbar.css` | 位置区、搜索框、主操作与 ▾ 菜单 |
+| `shell.css` | 顶部类型导航、路径条、底部 Dock、悬浮 / 级联菜单、发现弹窗、随记收起式记录区 |
+| `wall.css` | 网站首页文件夹墙 |
 | `controls.css` | 工具栏、按钮、表单控件、Tooltips |
 | `memos.css` | 随记快速记录、日期分组与响应式独立卡片，复用全局 token |
 | `collection.css` | 文件夹带、收藏卡片、列表行、选择栏、空状态 |
@@ -612,28 +616,28 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 客户端只在置顶成功后应用服务端时间，按笔记/置顶时间形成默认折叠的原生 details 独立区（summary 显示条数），置顶按钮分区后恢复焦点时展开所在 details，其余按设备本地创建日期合组；开始与结束失效缓存，成功或失败均后台对账全部已加载页，失败保留内容。同条置顶和状态请求互斥，置顶不改状态总数。
 - 随记的未置顶记录按创建时间倒序，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
 - `MemoDatePicker` 复用 `Modal`，打开或切月时通过 `listMemoDaysAction` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
-- `settings` 快照从 `/sites`、`/skills`、`/memos` 页面传给桌面侧栏；其设置入口仍直接打开现有模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行读取 `getPublicSettings(user.id)` 与未完成待办数，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
+- `settings` 快照从 `/sites`、`/skills`、`/memos` 页面传给外壳；设置与退出入口集中在 `/me`，打开现有设置模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行读取 `getPublicSettings(user.id)` 与未完成待办数，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
 - 页面快照 `PublicSettings` 只含 `displayName`、`avatarUrl`，`getPublicSettings` 只读这两列，1 次查询。AI 账户、当前账户与 Prompt 由 `getAiSettings(userId)` 读取（`user_settings` 与 `ai_accounts` 并行各 1 次，不选密文列），只在设置弹窗第一次进入 AI 分页时经 `getAiSettingsAction` 获取。读取中原位显示“正在读取 AI 设置…”，失败原位显示原因与“重试”，登录失效另用 `notifyFailure()` 提示；同一次打开内切换分页不重复读取，弹窗关闭后不保留。
 - `CollectionView` 与 `SkillsView` 为 Client Component，负责搜索、文件夹、标签、排序、视图、选择与弹窗状态；筛选条件变化时调用 `listBookmarksAction` 重新查询第 1 页，翻页使用“加载更多”。
 - 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进因此会重新驱动列表查询。
-- 网格 / 列表与侧栏折叠只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL。网格 / 列表挂载后应用，接受首帧的一次切换。侧栏折叠（`pc.sidebar`）由 `useSidebarCollapsed` 通过 `useSyncExternalStore` 读取，服务端快照为展开：客户端切页挂载的首帧即为本机偏好，只有刷新后的首次水合先按展开渲染再切换一次；`localStorage` 不可用时用模块内存记住本页内的选择。不监听跨标签页 `storage` 事件。
+- 网格 / 列表只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL，挂载后应用，接受首帧的一次切换。侧栏及其折叠偏好（`pc.sidebar`）已随布局重构移除。
 - 主题偏好存 `localStorage` 的 `pc.theme`（`light` / `dark`，缺失即跟随系统）；根布局 `<head>` 的内联脚本在首屏绘制前读取并设置 `<html data-theme>`，避免闪烁；`ThemedToaster` 监听 `data-theme` 同步 sonner 的明暗主题。
-- 共享 `ThemeToggle` 位于侧栏底部，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改、桌面与手机两处实例和系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
+- 共享 `ThemeToggle` 位于顶部栏右侧，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改与系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
 - 根目录只展示文件夹索引，不加载收藏条目；进入文件夹或开始搜索后才发起列表查询。
 - 客户端列表缓存在 `collection-cache.ts`：模块级 `Map` 只存在于当前标签页，列表、文件夹预览和在途去重统一使用 `collectionCacheKey(userId, query)`（位于 `collection/url-state.ts`），键为 `JSON.stringify([userId, CollectionQuery])`，查询包含 `kind`、`folderIds`、`unfiled`、`tag`、`q`、`sort`、`partialOnly`，值为 `items` / `total` / `pages` 与写入时间 `savedAt`；最多 50 条，访问时移到 `Map` 末尾，超出淘汰最旧条目；同一账号同一查询同一页才用 `inFlight` 去重，`clearCollectionCache()` 同时递增 epoch，让旧请求结果失效。`usePagedBookmarks` 重新挂载时，30 秒内写入的条目（`isCollectionCacheFresh`）直接显示、不发静默复查；更早的条目以及页内切换筛选命中缓存时仍后台复查。
 - `usePagedBookmarks` 在挂载时优先使用本账号同查询的缓存，否则把 SSR 的 `initialItems` 写入缓存；筛选变化时命中缓存就直接显示 `items` / `total` / `pages`，不显示骨架屏，并在后台按已缓存的 `pages` 静默重校验；未命中时清空列表并重新取第 1 页。`loadFirstPage`、`loadMore`、`reload` 成功后写回缓存，`loadMore` 追加去重后把 `pages` 加 1；普通后台错误保留本账号旧数据并调用 `notifyFailure()`，鉴权失败则清空缓存及当前列表，视图卸载后迟到响应不再回填。列表与批量选择 ID Action 必填页面的 `expectedUserId` 并和 `requireUser()` 的会话用户比较，不一致返回 `UNAUTHENTICATED` 且不查询；客户端字段不参与决定数据归属，防止 Cookie 切换后把另一账号的响应写入旧页面缓存。此机制不提供跨标签页即时登出通知。
-- Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后按 2 × `COLLECTION_PAGE_SIZE`（30 条）预取直属收藏，写入与“打开”后列表相同的缓存键，直接渲染紧凑收藏行，仅有更多条目时显示“加载更多”，不提供底部“进入文件夹”。没有直属收藏且无加载或错误状态时，不渲染预览容器或空操作栏，仍保留子文件夹。根层级与有子文件夹的非根层级都使用该组件；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，导航只在侧栏。
+- Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后按 2 × `COLLECTION_PAGE_SIZE`（30 条）预取直属收藏，写入与“打开”后列表相同的缓存键，直接渲染紧凑收藏行，仅有更多条目时显示“加载更多”，不提供底部“进入文件夹”。没有直属收藏且无加载或错误状态时，不渲染预览容器或空操作栏，仍保留子文件夹。有子文件夹的非根层级使用该组件（根目录为文件夹墙）；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，文件夹从顶部「文件夹 ▾」浮层进入。
 - `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
 - 写操作通过 Server Action 完成，成功分支先调用 `clearCollectionCache()`，再调用分页 hook 的 `reload()` 重新取当前已加载页（`BookmarkDialog` 经 `onSaved`、`BookmarkImportDialog` 经 `onImported`、`SkillDrawer` 经 `onSaved`、`TagManagerDialog` 与批量操作经 `onChanged`），而不是依赖 `router.refresh()` 重置状态；退出登录同样先清空缓存。
 - 写后刷新只走一条服务端路径：Action 内调用了 `revalidatePath` 时，Next 15.5 会在该 Action 的响应里附带当前页面重新渲染的 RSC 树，客户端应用它并清空路由缓存，侧栏文件夹计数、标签、统计随之更新，因此客户端不再额外调用 `router.refresh()`。设置弹窗里的 AI 账户、模型与 Prompt 操作不调用 `revalidatePath`，AI 数据也不在页面快照里，由弹窗更新本地状态，因此同样不调用 `router.refresh()`；`router.refresh()` 只保留给书签导入请求抛错的分支。
 - 客户端路由缓存：`next.config.ts` 设 `experimental.staleTimes.dynamic = 30`。
-  - 访问过的页面（默认预取的链接、首屏页本身，以及 `/memos` 链接和手机底栏）在第一次使用后 30 秒内回访，直接复用缓存，不发 `_rsc` 请求；回访不顺延，超时后重新取数。
-  - 桌面侧栏的分类链接用 `prefetch`（FULL 预取），后台预渲染另一分类页，沿用 Next 默认的 `static` 300 秒：桌面切换分类即时显示，但另一台设备或标签页的改动最长 300 秒后才可见。手机底栏没有 FULL 预取，同类改动最长约 30 秒可见。
+  - 访问过的页面（默认预取的链接、首屏页本身，以及 `/memos` 链接与 Dock）在第一次使用后 30 秒内回访，直接复用缓存，不发 `_rsc` 请求；回访不顺延，超时后重新取数。
+  - Dock 的网站 / Skills 链接用 `prefetch`（FULL 预取），后台预渲染另一分类页，沿用 Next 默认的 `static` 300 秒：桌面切换分类即时显示，但另一台设备或标签页的改动最长 300 秒后才可见。随记与「我的」链接没有 FULL 预取，同类改动最长约 30 秒可见。
   - Action 调用了 `revalidatePath`，或改动了 cookie，客户端会清空整个路由缓存，所以本标签页写入后回访显示最新数据。登录、邮箱验证、重置密码、退出都先 `revalidatePath("/", "layout")` 再 `redirect`，加上 Session cookie 变化，切换账号后不会复用上一账号的页面。新增改变页面快照的写 Action 必须调用 `revalidate*` 辅助函数。
-- 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（侧栏和 `/me`）、书签导入、Bookmarklet、标签管理（`/sites`、`/skills`）。
+- 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（`/me`）、书签导入、Bookmarklet、标签管理（`/sites`、`/skills`）、Skills 发现弹窗。
   - 所在模块在浏览器加载后，空闲时预取这些 chunk。还没就绪时原位渲染 `null`，不使用 Suspense，所以挂起不会冒泡到路由 `loading.tsx`。
   - 加载失败时，调用 `notifyFailure()` 提示“加载失败，请检查网络后重试”，再调用弹窗的 `onClose`，下次打开时重新加载，不会进入 `error.tsx`。
-  - 高频或体积小的弹窗保持静态导入：`BookmarkDialog`（快捷键 `n`，`/save` 也在用）、`SkillDrawer`、`FolderDialog`、随记小弹窗、侧栏标签弹窗、`MobileDirectorySheet`。
+  - 高频或体积小的弹窗保持静态导入：`BookmarkDialog`（快捷键 `n`，`/save` 也在用）、`SkillDrawer`、`FolderDialog`、随记小弹窗、随记全部标签弹窗。
   - 不用 `next/dynamic`：`ssr: true` 且不传 `loading` 时它不加 Suspense 边界。
 - 路由级异常由 `src/app/error.tsx`、`src/app/not-found.tsx` 与 `src/app/global-error.tsx` 承载；`error.tsx` 只显示可读文案与可选 `digest`，不把异常 message 暴露给用户。
 - 列表首次加载失败由 `usePagedBookmarks` 的 `error` / `errorCode` 原位呈现，`retry()` 与筛选变化共用同一个加载函数；`loadMore` 失败保留现有条目并单独标记 `loadMoreError`。
@@ -643,7 +647,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 ### 7.1 PWA 安装与公开离线回退
 
-- 使用 Next.js 15 内置 `MetadataRoute.Manifest`，无需 PWA 依赖。应用 ID `/`、scope `/`、启动页 `/memos`，根布局声明 manifest、图标、Apple Web App、`viewportFit: cover` 与浅深色 theme-color；`PwaProvider` 挂载后读取 CSS `--bg` 同步两个 theme-color 元标签，监听 `data-theme` 和系统主题变化并在卸载时清理。手机目录面板复用 `Modal` 管理焦点、Escape 与背景滚动锁，按断点卸载面板；顶栏和正文底部同步安全区留白。图标由现有 `public/icon.svg` 派生；maskable 的原标识缩至 384px 后置于 512px 不透明白底中央，主体位于中心安全区。
+- 使用 Next.js 15 内置 `MetadataRoute.Manifest`，无需 PWA 依赖。应用 ID `/`、scope `/`、启动页 `/memos`，根布局声明 manifest、图标、Apple Web App、`viewportFit: cover` 与浅深色 theme-color；`PwaProvider` 挂载后读取 CSS `--bg` 同步两个 theme-color 元标签，监听 `data-theme` 和系统主题变化并在卸载时清理。手机上的悬浮浮层改为底部面板，复用 `Modal` 管理焦点、Escape 与背景滚动锁；顶栏和正文底部同步安全区留白。图标由现有 `public/icon.svg` 派生；maskable 的原标识缩至 384px 后置于 512px 不透明白底中央，主体位于中心安全区。
 - 实际生产浏览器验收发现 Next.js 15 的流式 metadata 把 manifest 放入 body，Chrome 报 `no-manifest`；使用官方 `htmlLimitedBots: /.*/` 配置关闭 metadata 流式输出，使 manifest 与 Apple 标签位于初始 head。当前页面 metadata 均为静态声明，没有新增取数；今后引入异步 `generateMetadata` 时需同时评估其阻塞首字节的代价。
 - 根布局的客户端 `PwaProvider` 在设置未打开时也接收 `beforeinstallprompt`，只在用户点击后使用一次安装事件；处理取消、失败、`appinstalled`、`display-mode: standalone` 和 iOS `navigator.standalone`，卸载时移除监听。支持情况不影响页面取数、认证或原同步。
 - 只在 production 且支持 Service Worker 时注册 `/sw.js`，scope 为 `/`，`updateViaCache: none`；注册失败不阻断原功能。`/sw.js` 下发 JavaScript 内容类型、`no-cache, no-store, must-revalidate` 和局部 worker CSP，其他安全头保留。
@@ -736,3 +740,4 @@ npm run build    # 生产构建
 | 2026-12-10 | 设置按需加载：页面快照只含显示名称与头像，AI 账户、当前账户与 Prompt 改为第一次进入设置的 AI 分页时经 `getAiSettingsAction` 读取；AI 写入不再 `router.refresh()`；`/skills` 独有查询移到第二轮（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 首屏不再查询 `ai_accounts`，每轮并发不超过连接池 5；AI 写入每次少一次整页渲染；AI 分页首次打开多一次 Action 往返；schema 与 Key 加密不变 |
 | 2026-12-10 | 客户端路由缓存：`staleTimes.dynamic = 30`，访问过的页面 30 秒内回访不再请求 RSC；桌面侧栏 FULL 预取沿用 300 秒，差异写入渲染与状态章节（见[性能计划](./plans/plan-2026-12-10-0351.md)） | 回访省一次整页渲染与该页首屏查询；跨设备改动在 AUTO 页面最长约 30 秒可见；写入与切换账号经 `revalidatePath` 清空缓存；Action、数据库与 API 不变 |
 | 2026-12-10 | 挂载时少发读取 Action：集合与随记模块缓存 30 秒内重新挂载不复查；随记首屏带 Asia/Shanghai 当天计数，设备同日时挂载不请求摘要；`countMemoTotals` 合并状态与当天计数（见[遗留问题计划](./plans/plan-2026-12-10-2000.md)） | 回访后立刻切走不再清空路由缓存；摘要每次 3→2 条查询；其他设备的改动最长 30 秒后可见，与 staleTimes 一致 |
+| 2026-12-13 | 布局重构：侧栏、手机目录面板、手机底栏与侧栏折叠偏好退役，改为顶部类型导航 + 悬浮 / 级联浮层 + 底部 Dock；新增 `hover-menu`、`cascade-menu`、`folder-nav-menu`、`tag-nav-menu`、`use-folder-preview`、`folder-wall`、`skill-discover-dialog`、`shell-config`；主题快捷键移到顶部栏（见 `features/redesign-layout/REQUIREMENTS.md`） | 前端布局与组件结构；Action、数据库、API 不变；URL 新增可选 `all=1` |

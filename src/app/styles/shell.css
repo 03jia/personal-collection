@@ -820,16 +820,4 @@
   overflow: hidden;
 }
 
-/* ---------- Directory panel: bottom sheet on phones, dropdown under the topbar on desktop ---------- */
-
-@media (min-width: 768px) {
-  .mobile-directory-sheet {
-    height: auto;
-    max-height: calc(100dvh - var(--topbar-h) - 32px);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 16px;
-  }
-}
-
 }
