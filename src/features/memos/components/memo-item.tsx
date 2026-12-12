@@ -11,6 +11,15 @@ import { siteDomain, safeHttpUrl } from "@/lib/validation";
 
 const CARD_HOVER = { y: -2 };
 
+/** 经典回形针轮廓（外圈 → 中圈 → 内圈），只作装饰。 */
+function PaperClip() {
+  return (
+    <svg viewBox="0 0 16 44" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5.5 12V31a2.5 2.5 0 0 0 5 0V7a4.5 4.5 0 0 0-9 0V35a6.5 6.5 0 0 0 13 0V14" />
+    </svg>
+  );
+}
+
 export function MemoItem({
   memo,
   onStatus,
@@ -43,6 +52,7 @@ export function MemoItem({
   const bodyRef = useRef<HTMLParagraphElement>(null);
   const [canCollapse, setCanCollapse] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const isNote = memo.status === "note";
   const sync = {
     pending: { Icon: HardDriveIcon, text: "仅本机", label: "仅本机保存 · 等待同步" },
     syncing: { Icon: CloudUploadIcon, text: "同步中", label: "本机已保存 · 正在同步" },
@@ -73,9 +83,11 @@ export function MemoItem({
       data-kind={memo.status === "note" ? "note" : "todo"}
       data-pinned={memo.status === "note" && memo.pinnedAt ? "true" : undefined}
       data-done={memo.status === "done" ? "true" : undefined}
+      data-clip={isNote ? "true" : undefined}
       whileHover={CARD_HOVER}
       transition={spring}
     >
+      {isNote && <span className="memo-clip" aria-hidden="true"><PaperClip /></span>}
       <header className="memo-item-header">
         <div className="memo-item-heading">
           <span className="memo-kind" data-type={memo.status === "note" ? "note" : "todo"}>

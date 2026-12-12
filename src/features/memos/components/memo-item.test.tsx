@@ -146,6 +146,26 @@ describe("MemoItem card", () => {
     expect(card.querySelector(".memo-body-text")).toHaveTextContent("周末整理资料");
   });
 
+  it.each([
+    ["plain note", { status: "note" }],
+    ["pinned note", { status: "note", pinnedAt: "2026-12-01T01:00:00Z" }],
+  ] as [string, Partial<Memo>][])("clips a decorative paperclip onto a %s", (_label, patch) => {
+    renderMemo({ ...memo, ...patch });
+    const card = screen.getByRole("article");
+    expect(card).toHaveAttribute("data-clip", "true");
+    expect(card.querySelector(".memo-clip")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it.each([
+    ["todo", { status: "inbox" }],
+    ["done todo", { status: "done", doneAt: "2026-12-01T01:00:00Z" }],
+  ] as [string, Partial<Memo>][])("keeps the %s without a paperclip", (_label, patch) => {
+    renderMemo({ ...memo, ...patch });
+    const card = screen.getByRole("article");
+    expect(card).not.toHaveAttribute("data-clip");
+    expect(card.querySelector(".memo-clip")).toBeNull();
+  });
+
   it("disables completion during a pending change", async () => {
     const onStatus = vi.fn();
     render(<MemoItem memo={memo} onPin={vi.fn()} onStatus={onStatus} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);

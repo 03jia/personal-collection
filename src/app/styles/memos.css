@@ -679,6 +679,43 @@
     background-color: color-mix(in srgb, var(--folder-4) 12%, var(--surface));
   }
 
+  /* 笔记：右上角（图钉按钮左侧）夹回形针，纯装饰、不可点。普通笔记银灰 + 极淡便签黄；置顶笔记黄铜 + 蜂蜜底。 */
+  .memo-item[data-clip="true"]:not([data-pinned]) {
+    background-color: color-mix(in srgb, var(--folder-4) 6%, var(--surface));
+  }
+
+  .memo-clip {
+    position: absolute;
+    top: -14px;
+    right: 60px;
+    z-index: 1;
+    width: 14px;
+    height: 40px;
+    color: color-mix(in srgb, var(--ink) 38%, var(--muted));
+    filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--ink) 22%, transparent));
+    transform: rotate(6deg);
+    transform-origin: 50% 30%;
+    transition: transform 320ms var(--ease-spring);
+    pointer-events: none;
+  }
+
+  .memo-item[data-pinned="true"] .memo-clip {
+    color: color-mix(in srgb, var(--folder-4) 78%, var(--ink));
+  }
+
+  .memo-clip svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  @media (hover: hover) {
+    .memo-item:hover .memo-clip {
+      transform: translateY(-2px) rotate(3deg);
+    }
+  }
+
   /* 待办：正文下铺与行高对齐的淡横格。 */
   .memo-item[data-kind="todo"] .memo-body {
     background-image: linear-gradient(to bottom, transparent calc(1lh - 1px), color-mix(in srgb, var(--folder-2) 24%, transparent) calc(1lh - 1px));
@@ -697,7 +734,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .memo-body-text {
+    .memo-body-text,
+    .memo-clip {
       transition: none;
     }
   }
@@ -743,26 +781,26 @@
     -webkit-line-clamp: 6;
   }
 
+  /* 底部操作：图标靠右成组；处理按钮在窄卡独占一行，1440px 起同行靠左。 */
   .memo-item-actions {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: flex;
     flex-shrink: 0;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    justify-content: flex-end;
+    gap: 4px;
     border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
     padding-top: 12px;
   }
 
   .memo-status-button {
-    grid-column: 1 / -1;
-    width: 100%;
+    flex: 1 1 100%;
     justify-content: center;
   }
 
   .memo-item-actions .icon-button {
-    width: 100%;
-    min-height: 44px;
+    width: 36px;
+    min-height: 36px;
   }
 
   @media (hover: hover) {
@@ -910,12 +948,9 @@
   }
 
   @media (min-width: 1440px) {
-    .memo-item-actions {
-      display: flex;
-    }
-
     .memo-status-button {
-      width: auto;
+      flex: 0 0 auto;
+      margin-right: auto;
     }
 
     .memo-item-actions .icon-button {
@@ -993,13 +1028,6 @@
       font-size: 14px;
     }
 
-    .memo-item-actions {
-      gap: 0;
-    }
-
-    .memo-item-actions .icon-button {
-      min-width: 0;
-    }
   }
 
   @media (pointer: coarse),
