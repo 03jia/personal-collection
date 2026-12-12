@@ -2,10 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import * as m from "motion/react-m";
 import { GlobeIcon, NotebookPenIcon, ToolCaseIcon, UserIcon } from "@/components/icons";
-import { PrimaryAction, type PrimaryActionConfig } from "@/components/primary-action";
-import { springSnappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 export type DockDestination = "site" | "skill" | "memos" | "me";
@@ -19,13 +16,14 @@ const destinations = [
 
 /**
  * 底部悬浮 Dock：切换类型 ｜ 唯一搜索框 ｜ 唯一主操作。桌面与手机共用。
- * 见 docs/features/redesign-layout/REQUIREMENTS.md §3.2。
+ * 切换类型是路由跳转，每页各自挂载 Dock，选中态用纯 CSS；搜索与主操作由页面传入，
+ * 「我的」页不传，因此不加载 motion 与主操作代码（布局重构需求 §3.2）。
  */
 export function AppDock({ active, memosInbox, search, primary }: {
   active: DockDestination;
   memosInbox?: number;
   search?: React.ReactNode;
-  primary?: PrimaryActionConfig;
+  primary?: React.ReactNode;
 }) {
   const pathname = usePathname();
   const query = useSearchParams()?.toString() ?? "";
@@ -47,9 +45,7 @@ export function AppDock({ active, memosInbox, search, primary }: {
                 data-kind={key}
                 className={cn("dock-link", current && "is-active")}
               >
-                {current && (
-                  <m.span layoutId="dock-active" className="dock-pill" transition={springSnappy} aria-hidden />
-                )}
+                {current && <span className="dock-pill" aria-hidden />}
                 <Icon size={17} />
                 <span className="dock-label">{label}</span>
                 {key === "memos" && (memosInbox ?? 0) > 0 && (
@@ -61,7 +57,7 @@ export function AppDock({ active, memosInbox, search, primary }: {
         </nav>
         {(search || primary) && <span className="dock-divider" aria-hidden />}
         {search && <div className="dock-search">{search}</div>}
-        {primary && <PrimaryAction {...primary} placement="top" />}
+        {primary}
       </div>
     </div>
   );

@@ -253,7 +253,7 @@ export function HoverMenu({
         <Modal
           labelledBy={titleId}
           onEscape={() => close(true)}
-          className="mobile-directory-layer fixed inset-0 z-[70] flex items-end"
+          className="hover-menu-layer fixed inset-0 z-[70] flex items-end"
         >
           <button
             type="button"

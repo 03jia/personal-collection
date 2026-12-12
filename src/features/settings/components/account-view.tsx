@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { ArrowUpRightIcon } from "@/components/icons";
+import { Brand } from "@/components/brand";
 import { lazyDialog } from "@/components/lazy-dialog";
 import { Topbar } from "@/components/topbar";
 import { AppDock } from "@/features/collection/components/app-dock";
@@ -41,11 +41,7 @@ export function AccountView({ email, settings, memosInbox }: {
     <div className="app-bg app-shell min-h-screen">
       <Topbar>
         <div className="topbar-inner">
-          <Link href="/sites" aria-label="返回网站" className="flex min-h-11 items-center text-sm text-muted">
-            ← <span className="ml-1 hidden sm:inline">网站</span>
-          </Link>
-          <span className="flex-1 text-center font-medium">我的</span>
-          <span className="w-11" aria-hidden />
+          <Brand href="/" subtitle="PRIVATE LIBRARY" className="min-w-0" />
         </div>
       </Topbar>
       <main id="main" className="account-page page-content mx-auto w-full max-w-3xl">

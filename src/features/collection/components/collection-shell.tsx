@@ -4,7 +4,8 @@ import { Fragment } from "react";
 import * as m from "motion/react-m";
 import { Brand } from "@/components/brand";
 import { ChevronIcon } from "@/components/icons";
-import type { PrimaryActionConfig } from "@/components/primary-action";
+import { PrimaryAction, type PrimaryActionConfig } from "@/components/primary-action";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Topbar } from "@/components/topbar";
 import type { MemoViewFilter } from "@/features/memos/schema";
 import { springSnappy } from "@/lib/motion";
@@ -13,7 +14,7 @@ import { AppDock } from "./app-dock";
 import { FolderNavMenu } from "./folder-nav-menu";
 import { TagNavMenu } from "./tag-nav-menu";
 import { MemoTagNavMenu } from "@/features/memos/components/memo-tag-nav-menu";
-import type { SidebarConfig } from "./collection-sidebar";
+import type { ShellNavConfig } from "./shell-config";
 
 const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", memos: "随记" } as const;
 
@@ -27,7 +28,7 @@ export function CollectionShell({
   sidebar, path, onRoot, onPathFolder, count, search, primary, tools, overlay, children,
   rootLabel, contentClassName = "page-content",
 }: {
-  sidebar: SidebarConfig;
+  sidebar: ShellNavConfig;
   path: Crumb[];
   onRoot: () => void;
   onPathFolder?: (id: string) => void;
@@ -57,7 +58,10 @@ export function CollectionShell({
         <div className="topbar-inner app-topbar">
           <Brand href="/" subtitle={meta} className="app-brand min-w-0" />
           <ShellNav sidebar={sidebar} onRoot={onRoot} />
-          <div className="app-topbar-tools">{tools}</div>
+          <div className="app-topbar-tools">
+            {tools}
+            <ThemeToggle />
+          </div>
         </div>
       </Topbar>
       <main id="main" tabIndex={-1} className="min-w-0">
@@ -88,14 +92,14 @@ export function CollectionShell({
           {children}
         </div>
       </main>
-      <AppDock active={sidebar.kind} memosInbox={sidebar.memosInbox} search={search} primary={primary} />
+      <AppDock active={sidebar.kind} memosInbox={sidebar.memosInbox} search={search} primary={<PrimaryAction {...primary} placement="top" />} />
       {overlay}
     </div>
   );
 }
 
 /** 顶部类型导航：网站 / Skills 为「全部 ｜ (发现) ｜ 文件夹 ▾ ｜ 标签 ▾」；随记为视图胶囊 + 「标签 ▾」。 */
-function ShellNav({ sidebar, onRoot }: { sidebar: SidebarConfig; onRoot: () => void }) {
+function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavConfig; onRoot: () => void }) {
   if (sidebar.kind === "memos") {
     const totals = sidebar.memoTotals;
     const chip = (view: MemoViewFilter, label: string, count: number | undefined) => (

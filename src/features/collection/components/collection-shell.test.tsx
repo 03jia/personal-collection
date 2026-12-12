@@ -2,17 +2,15 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { CollectionShell } from "./collection-shell";
-import type { SidebarConfig } from "./collection-sidebar";
+import type { ShellNavConfig } from "./shell-config";
 
 vi.mock("next/link", () => ({ default: ({ prefetch, ...props }: React.ComponentProps<"a"> & { prefetch?: boolean }) => <a {...props} data-prefetch={String(prefetch)} />, useLinkStatus: () => ({ pending: false }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/sites", useSearchParams: () => new URLSearchParams("folder=design") }));
-vi.mock("./folder-rail", () => ({ FolderRail: () => null }));
-vi.mock("./logout-button", () => ({ LogoutButton: () => null }));
 vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialog: () => null }));
 vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn(), renameFolderAction: vi.fn(), deleteFolderAction: vi.fn() }));
 vi.mock("@/features/collection/actions", () => ({ listBookmarksAction: vi.fn() }));
 
-const site: SidebarConfig = {
+const site: ShellNavConfig = {
   kind: "site", email: "test@example.com",
   settings: { displayName: null, avatarUrl: null },
   folders: [{ id: "design", name: "设计", parentId: null, position: 0, count: 1 }],
@@ -21,7 +19,7 @@ const site: SidebarConfig = {
   onFolder: vi.fn(), onTag: vi.fn(), onAll: vi.fn(),
 };
 
-const memos: SidebarConfig = {
+const memos: ShellNavConfig = {
   kind: "memos", email: "test@example.com",
   settings: { displayName: null, avatarUrl: null },
   tags: [], tag: null, onTag: vi.fn(),
@@ -84,4 +82,9 @@ it("shows the current location as the page heading with its count", () => {
   expect(screen.getByRole("heading", { level: 1, name: "参考" })).toBeInTheDocument();
   expect(within(screen.getByRole("navigation", { name: "上级位置" })).getByRole("button", { name: "设计" })).toBeInTheDocument();
   expect(screen.getByText("12")).toBeInTheDocument();
+});
+
+it("keeps the quick theme shortcut in the topbar after the sidebar is retired", () => {
+  renderShell();
+  expect(screen.getByRole("button", { name: /切换到(深色|浅色)模式/ })).toBeInTheDocument();
 });

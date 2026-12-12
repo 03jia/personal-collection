@@ -280,8 +280,6 @@ export function CollectionView(props: Props) {
         stats,
         unfiledCount,
         memosInbox: props.memosInbox,
-        onImport: kind === "site" ? () => setImportOpen(true) : undefined,
-        onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
         onManageTags: () => setTagManagerOpen(true),
         onFolder: (id) => update({ folder: id }, "push"),
         onFolderCreated: addVisibleFolder,
