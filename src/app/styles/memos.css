@@ -579,46 +579,29 @@
     margin-top: 12px;
   }
 
+  /* 便签瀑布流：纯 CSS 多列，一天之内按列阅读；不引入 JS 布局。 */
   .memo-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
+    columns: 1;
+    column-gap: 16px;
+  }
+
+  .memo-list > .memo-item {
+    break-inside: avoid;
+    margin-bottom: 16px;
   }
 
   .memo-days {
     display: grid;
-    gap: 24px;
+    gap: 12px;
     margin-top: 18px;
   }
 
-  .memo-pinned-summary {
+  .memo-pinned-heading h2 {
     display: flex;
-    min-height: 44px;
     align-items: center;
     gap: 8px;
-    border-bottom: 1px solid var(--border);
-    padding-block: 8px;
-    cursor: pointer;
-    list-style: none;
+    color: var(--ink);
     font-size: 13px;
-  }
-
-  .memo-pinned-summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .memo-pinned-chevron {
-    margin-left: auto;
-    color: var(--muted);
-    transition: transform 160ms ease;
-  }
-
-  .memo-pinned[open] > .memo-pinned-summary {
-    margin-bottom: 12px;
-  }
-
-  .memo-pinned[open] > .memo-pinned-summary .memo-pinned-chevron {
-    transform: rotate(90deg);
   }
 
   .memo-day-heading {
@@ -670,9 +653,41 @@
     gap: 16px;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
-    background: var(--surface);
+    /* 暖白索引卡：纸纹 + 受光内高光；悬浮位移由 motion 弹簧负责。 */
+    background-color: var(--surface);
+    background-image: var(--paper-grain);
+    box-shadow: var(--inner-highlight), var(--shadow-card);
     padding: 16px;
-    transition: transform 260ms var(--ease-out-soft), border-color 260ms ease, box-shadow 260ms ease;
+    transition: border-color 260ms ease, box-shadow 260ms ease, background-color 260ms ease;
+  }
+
+  /* 置顶笔记：微暖蜂蜜底与描边。 */
+  .memo-item[data-pinned="true"] {
+    border-color: color-mix(in srgb, var(--folder-4) 40%, var(--border));
+    background-color: color-mix(in srgb, var(--folder-4) 12%, var(--surface));
+  }
+
+  /* 待办：正文下铺与行高对齐的淡横格。 */
+  .memo-item[data-kind="todo"] .memo-body {
+    background-image: linear-gradient(to bottom, transparent calc(1lh - 1px), color-mix(in srgb, var(--folder-2) 24%, transparent) calc(1lh - 1px));
+    background-size: 100% 1lh;
+  }
+
+  /* 完成：删除线从左到右逐行划过，正文转为 muted。 */
+  .memo-body-text {
+    background: linear-gradient(currentColor, currentColor) no-repeat 0 58% / 0 1px;
+    transition: background-size 480ms var(--ease-out-soft), color 260ms ease;
+  }
+
+  .memo-item[data-done="true"] .memo-body-text {
+    background-size: 100% 1px;
+    color: var(--muted);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .memo-body-text {
+      transition: none;
+    }
   }
 
   .memo-item:focus-within {
@@ -741,8 +756,7 @@
   @media (hover: hover) {
     .memo-item:hover {
       border-color: color-mix(in srgb, var(--ink) 25%, var(--border));
-      transform: translateY(var(--lift-md));
-      box-shadow: var(--shadow-lift);
+      box-shadow: var(--inner-highlight), var(--shadow-lift);
     }
   }
 
@@ -835,11 +849,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .memo-item:hover {
-      transform: none;
-    }
-  }
 
   .memo-empty {
     display: flex;
@@ -876,15 +885,15 @@
     }
   }
 
-  @media (max-width: 767px) {
+  @media (min-width: 640px) {
     .memo-list {
-      grid-template-columns: minmax(0, 1fr);
+      columns: 2;
     }
   }
 
-  @media (min-width: 768px) {
+  @media (min-width: 1024px) {
     .memo-list {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      columns: 3;
     }
   }
 
@@ -916,7 +925,11 @@
     }
 
     .memo-list {
-      gap: 10px;
+      column-gap: 10px;
+    }
+
+    .memo-list > .memo-item {
+      margin-bottom: 10px;
     }
 
     .memo-capture {

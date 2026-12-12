@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, CloudCheckIcon, CloudOffIcon, CloudUploadIcon, HardDriveIcon, ListTodoIcon, NotebookPenIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
 import type { Memo } from "@/server/db/memos";
 import { formatRelativeTime } from "@/lib/format";
+import { spring } from "@/lib/motion";
 import { siteDomain, safeHttpUrl } from "@/lib/validation";
+
+const CARD_HOVER = { y: -2 };
 
 export function MemoItem({
   memo,
@@ -61,7 +65,17 @@ export function MemoItem({
   }, [memo.body]);
 
   return (
-    <article className="memo-item">
+    // layoutId：置顶 / 取消置顶或同步完成在分区间移动时，卡片以弹簧滑到新位置；只动位置，不缩放正文。
+    <m.article
+      layout="position"
+      layoutId={`memo-${memo.id}`}
+      className="memo-item"
+      data-kind={memo.status === "note" ? "note" : "todo"}
+      data-pinned={memo.status === "note" && memo.pinnedAt ? "true" : undefined}
+      data-done={memo.status === "done" ? "true" : undefined}
+      whileHover={CARD_HOVER}
+      transition={spring}
+    >
       <header className="memo-item-header">
         <div className="memo-item-heading">
           <span className="memo-kind" data-type={memo.status === "note" ? "note" : "todo"}>
@@ -86,7 +100,8 @@ export function MemoItem({
       </header>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <p ref={bodyRef} className={`memo-body whitespace-pre-wrap ${expanded ? "" : "is-collapsed"}`}>
-          {memo.body}
+          {/* 行内 span 承载删除线：完成时背景线从左到右逐行划过。 */}
+          <span className="memo-body-text">{memo.body}</span>
         </p>
         {canCollapse && (
           <button
@@ -160,6 +175,6 @@ export function MemoItem({
           <TrashIcon size={15} />
         </button>
       </div>
-    </article>
+    </m.article>
   );
 }

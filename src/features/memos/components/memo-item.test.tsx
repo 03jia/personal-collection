@@ -132,6 +132,20 @@ describe("MemoItem card", () => {
     expect(callbacks.onStatus).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["note", null, "note", undefined, undefined],
+    ["note", "2026-12-01T01:00:00Z", "note", "true", undefined],
+    ["inbox", null, "todo", undefined, undefined],
+    ["done", null, "todo", undefined, "true"],
+  ] as const)("marks %s (pinned %s) as a %s sticky card for styling", (status, pinnedAt, kind, pinned, done) => {
+    renderMemo({ ...memo, status, pinnedAt, doneAt: status === "done" ? memo.createdAt : null });
+    const card = screen.getByRole("article");
+    expect(card).toHaveAttribute("data-kind", kind);
+    if (pinned) expect(card).toHaveAttribute("data-pinned", pinned); else expect(card).not.toHaveAttribute("data-pinned");
+    if (done) expect(card).toHaveAttribute("data-done", done); else expect(card).not.toHaveAttribute("data-done");
+    expect(card.querySelector(".memo-body-text")).toHaveTextContent("周末整理资料");
+  });
+
   it("disables completion during a pending change", async () => {
     const onStatus = vi.fn();
     render(<MemoItem memo={memo} onPin={vi.fn()} onStatus={onStatus} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
