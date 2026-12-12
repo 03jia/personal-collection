@@ -5,7 +5,9 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  Ellipsis,
   CircleCheckBig,
   CloudCheck,
   CloudOff,
@@ -76,6 +78,8 @@ export const HardDriveIcon = createIcon(HardDrive, 14);
 export const CloseIcon = createIcon(X, 14);
 export const ChevronIcon = createIcon(ChevronRight, 12);
 export const ChevronDownIcon = createIcon(ChevronDown, 12);
+export const ChevronLeftIcon = createIcon(ChevronLeft, 12);
+export const EllipsisIcon = createIcon(Ellipsis, 14);
 export const GridIcon = createIcon(LayoutGrid, 14);
 export const ListIcon = createIcon(List, 14);
 export const MenuIcon = createIcon(Menu, 14);
