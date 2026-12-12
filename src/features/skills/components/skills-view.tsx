@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { InboxIcon, ToolCaseIcon } from "@/components/icons";
+import { ToolCaseIcon } from "@/components/icons";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
@@ -19,10 +19,12 @@ import {
   useFolderNavigation,
 } from "@/features/collection/components/use-collection";
 import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
-import { SkillDiscovery } from "./skill-discovery";
 import { SkillDrawer, type SkillDrawerState } from "./skill-drawer";
 import { SkillsLibraryTab } from "./skills-library-tab";
 
+const SkillDiscoverDialog = lazyDialog(() =>
+  import("./skill-discover-dialog").then((m) => m.SkillDiscoverDialog),
+);
 const TagManagerDialog = lazyDialog(() =>
   import("@/features/collection/components/tag-manager-dialog").then((m) => m.TagManagerDialog),
 );
@@ -77,8 +79,6 @@ export function SkillsView(props: Props) {
 
   const [query, setQuery] = useState(state.q);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [discoverDraft, setDiscoverDraft] = useState("");
-  const [discoverRequest, setDiscoverRequest] = useState<{ keyword: string; id: number } | null>(null);
   const [drawer, setDrawer] = useState<SkillDrawerState | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
@@ -90,13 +90,6 @@ export function SkillsView(props: Props) {
   }, [folders]);
 
   const tab: TabKey = state.tab ?? "library";
-
-  // 每次进入发现 Tab 时搜索框为空；最近关键词在面板的搜索历史里（design.md §5.6）。
-  useEffect(() => {
-    if (tab === "discover") return;
-    setDiscoverDraft("");
-    setDiscoverRequest(null);
-  }, [tab]);
   const appliedQuery = state.q;
   const tag = state.tag;
   const sort = state.sort;
@@ -177,48 +170,26 @@ export function SkillsView(props: Props) {
     setSelecting(false);
   }, [folder, appliedQuery, tag, tab, setSelected, setSelecting]);
 
-  const trail =
-    tab === "discover"
-      ? [{ id: "discover", name: "发现 Skills" }]
-      : folder === UNFILED
-        ? [{ id: UNFILED, name: "未分类" }]
-        : path;
+  // 「发现」是叠在库列表上的模态框，路径与条数始终描述库列表。
+  const trail = folder === UNFILED ? [{ id: UNFILED, name: "未分类" }] : path;
 
-  function submitDiscover(keyword: string) {
-    const next = keyword.trim();
-    if (next.length < 2) return;
-    setDiscoverDraft(next);
-    setDiscoverRequest({ keyword: next, id: Date.now() });
-  }
-
-  // 顶栏唯一的搜索框，作用域随 Tab 切换（D2-A）。
-  const search =
-    tab === "discover" ? (
-      <TopbarSearch
-        ref={searchRef}
-        value={discoverDraft}
-        appliedValue={discoverRequest?.keyword ?? ""}
-        onChange={setDiscoverDraft}
-        onSearch={() => submitDiscover(discoverDraft)}
-        placeholder="搜索 skills.sh，例如 brainstorming"
-        ariaLabel="搜索 skills.sh"
-      />
-    ) : (
-      <TopbarSearch
-        ref={searchRef}
-        value={query}
-        appliedValue={appliedQuery}
-        total={total}
-        onChange={setQuery}
-        onSearch={() => {
-          const next = query.trim();
-          update({ q: next }, "replace");
-          setQuery(next);
-        }}
-        placeholder="搜索名称、来源、标签或备注"
-        ariaLabel="搜索我的 Skills"
-      />
-    );
+  // Dock 唯一的搜索框，恒为库内搜索；skills.sh 搜索在发现模态框内。
+  const search = (
+    <TopbarSearch
+      ref={searchRef}
+      value={query}
+      appliedValue={appliedQuery}
+      total={total}
+      onChange={setQuery}
+      onSearch={() => {
+        const next = query.trim();
+        update({ q: next }, "replace");
+        setQuery(next);
+      }}
+      placeholder="搜索名称、来源、标签或备注"
+      ariaLabel="搜索我的 Skills"
+    />
+  );
 
   function goToRoot() {
     update({ tab: "library", folder: null, tag: null, q: "", partialOnly: false }, "push");
@@ -227,8 +198,13 @@ export function SkillsView(props: Props) {
     setSelecting(false);
   }
 
+  // tab=discover 表示模态框打开：打开用 push（后退可关闭），关闭用 replace。
   function openDiscover() {
     update({ tab: "discover" }, "push");
+  }
+
+  function closeDiscover() {
+    update({ tab: "library" }, "replace");
   }
 
   function addVisibleFolder(folder: {
@@ -257,6 +233,9 @@ export function SkillsView(props: Props) {
       sidebar={{
         userId,
         sort,
+        onDiscover: openDiscover,
+        discoverActive: tab === "discover",
+        allActive: tab === "library" && !folder && !tag,
         kind: "skill",
         email,
         settings,
@@ -274,20 +253,25 @@ export function SkillsView(props: Props) {
         onTag: (name) => update({ tag: name }, "push"),
       }}
       path={trail}
-      count={tab === "library" ? (loading ? null : total) : undefined}
+      count={loading ? null : total}
       search={search}
       primary={{
         label: "发现 Skill",
         icon: <ToolCaseIcon size={14} />,
-        onClick: () => {
-          openDiscover();
-          searchRef.current?.focus();
-        },
+        onClick: openDiscover,
       }}
       onRoot={goToRoot}
       onPathFolder={(id) => update({ folder: id }, "push")}
       overlay={
         <>
+          {tab === "discover" && (
+            <SkillDiscoverDialog
+              savedExternalIds={savedExternalIds}
+              onOpenDetail={setDrawer}
+              onClose={closeDiscover}
+            />
+          )}
+
           {drawer && (
             <SkillDrawer
               detail={drawer.detail}
@@ -322,46 +306,6 @@ export function SkillsView(props: Props) {
         </>
       }
     >
-      <div className="skill-switcher">
-        <div role="tablist" aria-label="Skills 视图" className="skill-tabs">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "discover"}
-            onClick={openDiscover}
-            data-active={tab === "discover"}
-            className="skill-tab"
-          >
-            <ToolCaseIcon size={14} />
-            发现 Skills
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "library"}
-            onClick={() => update({ tab: "library" }, "push")}
-            data-active={tab === "library"}
-            className="skill-tab"
-          >
-            <InboxIcon size={14} />
-            我的 Skills
-            <span className="skill-tab-count">{stats.total}</span>
-          </button>
-        </div>
-        <p className="skill-switcher-meta">
-          {tab === "discover" ? "skills.sh" : `${visibleFolders.length} folders`}
-        </p>
-      </div>
-
-      {tab === "discover" ? (
-        <SkillDiscovery
-          savedExternalIds={savedExternalIds}
-          request={discoverRequest}
-          draft={discoverDraft}
-          onPickKeyword={submitDiscover}
-          onOpenDetail={setDrawer}
-        />
-      ) : (
         <SkillsLibraryTab
           query={query}
           setQuery={setQuery}
@@ -403,7 +347,6 @@ export function SkillsView(props: Props) {
           openDiscover={openDiscover}
           onOpenDetail={setDrawer}
         />
-      )}
     </CollectionShell>
   );
 }

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -19,6 +19,7 @@ type MockSidebar = {
   onFolder: (id: string | null) => void;
   onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
   onFolderDeleted?: (id: string) => void;
+  onDiscover?: () => void;
 };
 
 const shellState = vi.hoisted(() => ({
@@ -148,48 +149,42 @@ describe("SkillsView", () => {
     expect(shellState.sidebar?.memosInbox).toBe(7);
   });
 
-  it("renders both tabs and the library search", () => {
+  it("shows only the library search and exposes a discover entry", () => {
     render(<SkillsView {...baseProps} />);
-
-    expect(screen.getByRole("tab", { name: /我的 Skills/ })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /发现 Skills/ })).toBeInTheDocument();
     expect(screen.getByLabelText("搜索我的 Skills")).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(shellState.sidebar?.onDiscover).toBeTypeOf("function");
   });
 
-  it("switches between the library and discovery tabs", async () => {
+  it("opens discovery in a modal above the library and closes it", async () => {
     const user = userEvent.setup();
     render(<SkillsView {...baseProps} />);
-
-    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
-    expect(screen.getByLabelText("搜索 skills.sh")).toBeInTheDocument();
-    expect(screen.queryByLabelText("搜索我的 Skills")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: /我的 Skills/ }));
+    await act(async () => shellState.sidebar?.onDiscover?.());
+    const dialog = await screen.findByRole("dialog", { name: "发现 Skills" });
+    expect(within(dialog).getByLabelText("搜索 skills.sh")).toBeInTheDocument();
     expect(screen.getByLabelText("搜索我的 Skills")).toBeInTheDocument();
-    expect(screen.queryByLabelText("搜索 skills.sh")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "关闭发现" }));
+    expect(screen.queryByRole("dialog", { name: "发现 Skills" })).toBeNull();
   });
 
-  it("resets the discovery input after switching tabs", async () => {
+  it("starts discovery with an empty field each time it opens", async () => {
     const user = userEvent.setup();
     render(<SkillsView {...baseProps} />);
-
-    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
-    await user.type(screen.getByLabelText("搜索 skills.sh"), "brain");
+    await act(async () => shellState.sidebar?.onDiscover?.());
+    await user.type(await screen.findByLabelText("搜索 skills.sh"), "brain");
     expect(screen.getByLabelText("搜索 skills.sh")).toHaveValue("brain");
-
-    await user.click(screen.getByRole("tab", { name: /我的 Skills/ }));
-    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
-    expect(screen.getByLabelText("搜索 skills.sh")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "关闭发现" }));
+    await act(async () => shellState.sidebar?.onDiscover?.());
+    expect(await screen.findByLabelText("搜索 skills.sh")).toHaveValue("");
   });
 
-  it("keeps the library input after switching tabs", async () => {
+  it("keeps the library input while discovery opens and closes", async () => {
     const user = userEvent.setup();
     render(<SkillsView {...baseProps} />);
-
     await user.type(screen.getByLabelText("搜索我的 Skills"), "note");
-    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
-    await user.click(screen.getByRole("tab", { name: /我的 Skills/ }));
-
+    await act(async () => shellState.sidebar?.onDiscover?.());
+    await user.click(await screen.findByRole("button", { name: "关闭发现" }));
     expect(screen.getByLabelText("搜索我的 Skills")).toHaveValue("note");
   });
 
@@ -206,7 +201,6 @@ describe("SkillsView", () => {
     });
 
     expect(screen.getByTestId("sidebar-folder-fresh")).toBeInTheDocument();
-    expect(screen.getByText("1 folders")).toBeInTheDocument();
     expect(shellState.sidebar?.folder).toBe("fresh");
   });
 

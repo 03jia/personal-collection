@@ -138,7 +138,7 @@ export function SkillDiscovery({ savedExternalIds, request, draft, onPickKeyword
           <p className="section-label">skills.sh registry</p>
           <h2 className="discovery-title mt-2">从一个关键词开始</h2>
           <p className="mt-2 max-w-[32rem] text-[15px] leading-[1.7] text-muted">
-            在顶部搜索框输入关键词（按 / 聚焦），保存安装命令、仓库与 SKILL.md 快照。
+            输入关键词后回车搜索，保存安装命令、仓库与 SKILL.md 快照。
           </p>
         </div>
         <span className="ml-auto hidden shrink-0 self-start rounded-full border border-border px-3 py-1.5 font-mono text-[10.5px] tracking-[0.08em] text-muted md:block">

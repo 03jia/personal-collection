@@ -732,6 +732,42 @@
   }
 }
 
+/* ---------- Skills discover dialog (layout redesign step 5) ---------- */
+
+@media (min-width: 640px) {
+  .modal-panel.discover-dialog {
+    max-width: 46rem;
+  }
+}
+
+.discover-dialog {
+  padding-bottom: 20px;
+}
+
+.discover-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.discover-dialog .discovery-panel {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.discover-dialog .discovery-intro {
+  display: none;
+}
+
+.discover-dialog .discovery-search {
+  margin-top: 16px;
+}
+
 /* ---------- Directory panel: bottom sheet on phones, dropdown under the topbar on desktop ---------- */
 
 @media (min-width: 768px) {
