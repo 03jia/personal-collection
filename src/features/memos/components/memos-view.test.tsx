@@ -91,6 +91,34 @@ async function directory(user: ReturnType<typeof userEvent.setup>) {
   return within(panel()!);
 }
 
+/** 从 Dock「写随记」打开便签编辑器（随记步骤 2），返回弹窗范围。 */
+async function compose(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "写随记" }));
+  return within(await screen.findByRole("dialog", { name: "写随记" }));
+}
+
+/** 等本机保存结束后用 Esc 收起便签编辑器。 */
+async function closeCompose(user: ReturnType<typeof userEvent.setup>) {
+  const sheet = within(screen.getByRole("dialog", { name: "写随记" }));
+  await waitFor(() => expect(sheet.getByRole("button", { name: "关闭" })).toBeEnabled());
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "写随记" })).not.toBeInTheDocument());
+}
+
+/** 打开「写随记」，切到待办写一条并保存，保存完成后收起。 */
+async function captureTodo(user: ReturnType<typeof userEvent.setup>, body: string) {
+  const sheet = await compose(user);
+  const entries = sheet.queryByRole("group", { name: "记录入口" });
+  if (entries) await user.click(within(entries).getByRole("button", { name: "添加待办" }));
+  const field = sheet.getByRole("textbox", { name: "待办事项" });
+  await user.type(field, body);
+  await user.click(within(field.closest("section")!).getByRole("button", { name: "添加待办" }));
+  await closeCompose(user);
+}
+
+/** 顶部路径栏的条数（“共 N 条随记”工具条已移除）。 */
+const topbarCount = () => document.querySelector(".topbar-count");
+
 describe("MemosView tags", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -104,13 +132,15 @@ describe("MemosView tags", () => {
     const user = userEvent.setup();
     render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0}
       initialTags={[{ type: "note", name: "灵感", count: 2 }, { type: "todo", name: "任务", count: 3 }]} />);
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    expect(screen.getByRole("button", { name: "选择标签 灵感" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "选择标签 任务" })).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    expect(screen.getByRole("button", { name: "选择标签 任务" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "选择标签 灵感" })).not.toBeInTheDocument();
+    const sheet = await compose(user);
+    await user.click(sheet.getByRole("button", { name: "添加标签" }));
+    expect(sheet.getByRole("button", { name: "选择标签 灵感" })).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "选择标签 任务" })).not.toBeInTheDocument();
+    await user.click(within(sheet.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
+    await user.click(sheet.getByRole("button", { name: "添加标签" }));
+    expect(sheet.getByRole("button", { name: "选择标签 任务" })).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "选择标签 灵感" })).not.toBeInTheDocument();
+    await closeCompose(user);
     await user.click(screen.getByRole("button", { name: "编辑" }));
     const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
     await user.click(dialog.getByRole("button", { name: "添加标签" }));
@@ -163,9 +193,10 @@ describe("MemosView tags", () => {
       <MemosView initialItems={[]} initialInboxTotal={0} initialDoneTotal={0} initialTags={[]} />,
     );
 
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "临时信息{Enter}");
-    await user.type(screen.getByRole("textbox", { name: "待办事项" }), "周一交水费");
+    const sheet = await compose(user);
+    await user.click(sheet.getByRole("button", { name: "添加标签" }));
+    await user.type(sheet.getByRole("textbox", { name: "添加随记标签" }), "临时信息{Enter}");
+    await user.type(sheet.getByRole("textbox", { name: "待办事项" }), "周一交水费");
     await user.click(screen.getByRole("button", { name: "添加待办" }));
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue(""));
@@ -395,14 +426,16 @@ describe("MemosView filters", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "今日记录" })).toHaveTextContent("35");
     await user.click(screen.getByRole("button", { name: "全部随记" }));
-    await user.click(within(screen.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
+    const sheet = await compose(user);
+    await user.click(within(sheet.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
     vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new" } });
     vi.mocked(getMemoSummaryAction).mockResolvedValue({
       ok: true, totals: { note: 0, inbox: 41, done: 20, today: 36 }, tags: [{ type: "todo", name: "服务端标签", count: 31 }],
     });
-    const capture = screen.getByRole("textbox", { name: "待办事项" });
+    const capture = sheet.getByRole("textbox", { name: "待办事项" });
     await user.type(capture, "新增");
     await user.click(within(capture.closest("section")!).getByRole("button", { name: "添加待办" }));
+    await closeCompose(user);
     await waitFor(() => expect(screen.getByRole("button", { name: "全部随记" })).toHaveTextContent("61"));
     expect(screen.getByRole("button", { name: "今日记录" })).toHaveTextContent("36");
     expect(screen.getByRole("button", { name: "全部随记" })).toHaveAttribute("aria-current", "page");
@@ -446,8 +479,7 @@ describe("MemosView filters", () => {
     renderView();
     vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo });
     vi.mocked(getMemoSummaryAction).mockResolvedValueOnce({ ok: true, totals: { note: 0, inbox: 9, done: 2, today: 8 }, tags: [] });
-    await user.type(screen.getByRole("textbox", { name: "待办事项" }), "新增");
-    await user.click(screen.getByRole("button", { name: "添加待办" }));
+    await captureTodo(user, "新增");
     await waitFor(() => expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("9"));
     await act(async () => { finishOld({ ok: true, totals: { note: 0, inbox: 1, done: 0, today: 1 }, tags: [] }); });
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("9");
@@ -542,9 +574,11 @@ describe("MemosView filters", () => {
     renderView();
     await user.click(screen.getByRole("button", { name: "筛选标签 待办" }));
     vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "unrelated", body: "买菜", tags: [] } });
-    await user.type(screen.getByRole("textbox", { name: "待办事项" }), "买菜");
-    await user.click(screen.getByRole("button", { name: "添加待办" }));
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue(""));
+    const sheet = await compose(user);
+    await user.type(sheet.getByRole("textbox", { name: "待办事项" }), "买菜");
+    await user.click(sheet.getByRole("button", { name: "添加待办" }));
+    await waitFor(() => expect(sheet.getByRole("textbox", { name: "待办事项" })).toHaveValue(""));
+    await closeCompose(user);
     await waitFor(() => expect(screen.queryByText("买菜")).not.toBeInTheDocument());
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "inbox", tag: "待办", offset: 0 });
     await waitFor(() => expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("2"));
@@ -632,7 +666,7 @@ describe("MemosView recovery", () => {
     await user.click(screen.getByRole("button", { name: "标记已完成" }));
     await waitFor(() => expect(listMemosAction).toHaveBeenCalled());
     expect(await screen.findByText(memo.body)).toBeInTheDocument();
-    expect(screen.getByText("共 1 条随记")).toBeInTheDocument();
+    expect(topbarCount()).toHaveTextContent("共 1 条");
     expect(screen.getByRole("button", { name: "待处理" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "已完成" })).toHaveTextContent(/^已完成0$/);
   });
@@ -651,7 +685,7 @@ describe("MemosView recovery", () => {
     await act(async () => { failWrite({ ok: false, message: "处理保存失败" }); });
     expect(screen.getByText(done.body)).toBeInTheDocument();
     expect(screen.queryByText(memo.body)).not.toBeInTheDocument();
-    expect(screen.getByText("共 1 条随记")).toBeInTheDocument();
+    expect(topbarCount()).toHaveTextContent("共 1 条");
   });
 
   it("keeps loaded records when loading more fails and retries that offset", async () => {
@@ -674,10 +708,12 @@ describe("MemosView recovery", () => {
     const added = { ...memo, id: "new", body: "新增的虚构记录" };
     vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: added });
     vi.mocked(listMemosAction).mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; }));
-    const capture = screen.getByRole("textbox", { name: "待办事项" });
+    const sheet = await compose(user);
+    const capture = sheet.getByRole("textbox", { name: "待办事项" });
     fireEvent.change(capture, { target: { value: added.body } });
-    await user.click(screen.getByRole("button", { name: "添加待办" }));
+    await user.click(sheet.getByRole("button", { name: "添加待办" }));
     await waitFor(() => expect(listMemosAction).toHaveBeenCalledTimes(1));
+    await closeCompose(user);
 
     await user.click(within(screen.getByText(memo.body).closest("article")!).getByRole("button", { name: "编辑" }));
     const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
@@ -705,8 +741,7 @@ describe("MemosView recovery", () => {
     vi.mocked(listMemosAction).mockResolvedValueOnce({ ok: true, items: records.slice(0, 20), total: records.length + 1 });
     vi.mocked(listMemosAction).mockReturnValueOnce(new Promise((resolve) => { failPage = resolve; }));
     vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new", body: "新建记录" } });
-    await user.type(screen.getByRole("textbox", { name: "待办事项" }), "新建记录");
-    await user.click(screen.getByRole("button", { name: "添加待办" }));
+    await captureTodo(user, "新建记录");
     const more = screen.getByRole("button", { name: "加载更多" });
     await waitFor(() => expect(more).toBeDisabled());
     await user.click(more);
@@ -740,8 +775,7 @@ describe("MemosView recovery", () => {
         records = [added, ...records];
         return { ok: true, memo: added };
       });
-      await user.type(screen.getByRole("textbox", { name: "待办事项" }), "新建记录");
-      await user.click(screen.getByRole("button", { name: "添加待办" }));
+      await captureTodo(user, "新建记录");
       await waitFor(() => expect(listMemosAction).toHaveBeenCalledTimes(3));
     } else if (operation === "edit") {
       await user.click(card().getByRole("button", { name: "编辑" }));
@@ -875,7 +909,7 @@ describe("MemosView URL", () => {
     render(<MemosView initialState={initialState} initialItems={[{ ...memo, status: "done" }]} initialTotal={1} initialInboxTotal={9} initialDoneTotal={3} initialTags={[]} />);
     expect(screen.getByRole("heading", { name: "已完成", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "搜索随记" })).toHaveValue("水费");
-    expect(screen.getByText("共 1 条随记")).toBeInTheDocument();
+    expect(topbarCount()).toHaveTextContent("共 1 条");
     expect(listMemosAction).not.toHaveBeenCalled();
   });
 
@@ -921,7 +955,7 @@ describe("MemosView notes and actions", () => {
     expect(screen.getAllByRole("article")).toHaveLength(2);
     expect(screen.getAllByRole("article")[0]).toBe(card);
     expect(screen.getAllByText(note.body)).toHaveLength(1);
-    expect(screen.getByText("共 2 条随记")).toBeInTheDocument();
+    expect(topbarCount()).toHaveTextContent("共 2 条");
     expect(document.querySelector('[data-date="2026-01-01"]')).toBeNull();
     await user.click(summary);
     expect(section).not.toHaveAttribute("open");
@@ -957,7 +991,7 @@ describe("MemosView notes and actions", () => {
     render(<MemosView initialItems={[note]} initialInboxTotal={0} initialDoneTotal={0} initialNoteTotal={1} initialTags={[]} />);
     screen.getByRole("button", { name: "置顶笔记" }).focus();
     await userEvent.setup().keyboard("{Enter}");
-    const input = screen.getByRole("textbox", { name: "笔记正文" });
+    const input = screen.getByRole("searchbox", { name: "搜索随记" });
     if (moveFocus) input.focus();
     await act(async () => finish({ ok: true, memo: pinned }));
     const group = screen.getByRole("group", { name: "置顶笔记" });
@@ -1051,8 +1085,10 @@ describe("MemosView notes and actions", () => {
     vi.mocked(syncMemoAction).mockResolvedValue({ ok: true, memo: note });
     render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "笔记正文" }), note.body);
-    await user.click(screen.getByRole("button", { name: "保存笔记" }));
+    const sheet = await compose(user);
+    await user.type(sheet.getByRole("textbox", { name: "笔记正文" }), note.body);
+    await user.click(sheet.getByRole("button", { name: "保存笔记" }));
+    await closeCompose(user);
     await waitFor(() => expect(syncMemoAction).toHaveBeenCalledWith(expect.objectContaining({ body: note.body, tags: [], status: "note" })));
     expect(await screen.findByText(note.body)).toBeInTheDocument();
     // The outbox shows the body before the saved callback bumps the counts; wait for the callback.
@@ -1103,48 +1139,56 @@ describe("MemosView notes and actions", () => {
     vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [], total: 0 });
     render(<MemosView initialItems={[]} initialInboxTotal={0} initialDoneTotal={0} initialTags={[]} />);
     const user = userEvent.setup();
-    const entries = within(screen.getByRole("group", { name: "记录入口" }));
-    const noteInput = screen.getByRole("textbox", { name: "笔记正文" });
-    expect(noteInput).not.toHaveFocus();
+    let sheet = await compose(user);
+    const entries = within(sheet.getByRole("group", { name: "记录入口" }));
+    const noteInput = sheet.getByRole("textbox", { name: "笔记正文" });
+    expect(noteInput).toHaveFocus();
     await user.type(noteInput, "笔记草稿");
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "灵感{Enter}");
+    await user.click(sheet.getByRole("button", { name: "添加标签" }));
+    await user.type(sheet.getByRole("textbox", { name: "添加随记标签" }), "灵感{Enter}");
     await user.click(entries.getByRole("button", { name: "添加待办" }));
-    const todoInput = screen.getByRole("textbox", { name: "待办事项" });
+    const todoInput = sheet.getByRole("textbox", { name: "待办事项" });
     expect(todoInput).toHaveValue("");
     expect(todoInput).not.toHaveFocus();
     expect(entries.getByRole("button", { name: "添加待办" })).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "移除标签 灵感" })).not.toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "移除标签 灵感" })).not.toBeInTheDocument();
     await user.type(todoInput, "待办草稿");
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "任务{Enter}");
+    await user.click(sheet.getByRole("button", { name: "添加标签" }));
+    await user.type(sheet.getByRole("textbox", { name: "添加随记标签" }), "任务{Enter}");
     await user.click(entries.getByRole("button", { name: "写笔记" }));
     expect(noteInput).toHaveValue("笔记草稿");
-    expect(noteInput).not.toHaveFocus();
     expect(entries.getByRole("button", { name: "写笔记" })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "移除标签 灵感" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "移除标签 任务" })).not.toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "移除标签 灵感" })).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "移除标签 任务" })).not.toBeInTheDocument();
+    await closeCompose(user);
+    expect(screen.getByRole("button", { name: "写随记" })).toHaveFocus();
+
+    // 待处理视图只开放待办，重新打开时恢复本机草稿与标签。
     await user.click(screen.getByRole("button", { name: "待处理" }));
-    expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue("待办草稿");
-    expect(screen.getByRole("textbox", { name: "待办事项" })).not.toHaveFocus();
-    expect(screen.getByRole("button", { name: "待处理" })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "移除标签 任务" })).toBeInTheDocument();
+    sheet = await compose(user);
+    expect(sheet.queryByRole("group", { name: "记录入口" })).not.toBeInTheDocument();
+    const restoredTodo = sheet.getByRole("textbox", { name: "待办事项" });
+    await waitFor(() => expect(restoredTodo).toHaveValue("待办草稿"));
+    expect(sheet.getByRole("button", { name: "移除标签 任务" })).toBeInTheDocument();
     vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, body: "待办草稿", tags: ["任务"] } });
-    await user.click(screen.getByRole("button", { name: "添加待办" }));
+    await user.click(sheet.getByRole("button", { name: "添加待办" }));
     await waitFor(() => expect(syncMemoAction).toHaveBeenLastCalledWith(expect.objectContaining({ body: "待办草稿", tags: ["任务"], status: "inbox" })));
-    expect(todoInput).toHaveValue("");
+    expect(restoredTodo).toHaveValue("");
+    await closeCompose(user);
+
     await user.click(screen.getByRole("button", { name: "笔记" }));
-    expect(screen.getByRole("textbox", { name: "笔记正文" })).toHaveValue("笔记草稿");
-    expect(screen.getByRole("textbox", { name: "笔记正文" })).not.toHaveFocus();
-    expect(screen.getByRole("button", { name: "笔记" })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "移除标签 灵感" })).toBeInTheDocument();
+    sheet = await compose(user);
+    await waitFor(() => expect(sheet.getByRole("textbox", { name: "笔记正文" })).toHaveValue("笔记草稿"));
+    expect(sheet.getByRole("button", { name: "移除标签 灵感" })).toBeInTheDocument();
   });
 
-  it.each(["inbox", "done"] as const)("uses todo creation in the %s view", (view) => {
+  it.each(["inbox", "done"] as const)("uses todo creation in the %s view", async (view) => {
     window.history.replaceState(null, "", `/memos?view=${view}`);
     render(<MemosView initialItems={[]} initialInboxTotal={0} initialDoneTotal={0} initialTags={[]} />);
-    expect(screen.getByRole("textbox", { name: "待办事项" })).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "笔记正文" })).not.toBeInTheDocument();
+    const sheet = await compose(userEvent.setup());
+    expect(sheet.getByRole("textbox", { name: "待办事项" })).toHaveFocus();
+    expect(sheet.queryByRole("textbox", { name: "笔记正文" })).not.toBeInTheDocument();
+    expect(sheet.queryByRole("group", { name: "记录入口" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "需要行动" })).not.toBeInTheDocument();
   });
 
@@ -1154,18 +1198,19 @@ describe("MemosView notes and actions", () => {
     vi.mocked(listMemosAction).mockResolvedValue({ ok: true, items: [note], total: 1 });
     render(<MemosView initialItems={[]} initialInboxTotal={0} initialDoneTotal={0} initialTags={[]} />);
     const user = userEvent.setup();
-    const entries = within(screen.getByRole("group", { name: "记录入口" }));
-    await user.type(screen.getByRole("textbox", { name: "笔记正文" }), "保存中的笔记");
-    await user.click(screen.getByRole("button", { name: "保存笔记" }));
+    const sheet = await compose(user);
+    const entries = within(sheet.getByRole("group", { name: "记录入口" }));
+    await user.type(sheet.getByRole("textbox", { name: "笔记正文" }), "保存中的笔记");
+    await user.click(sheet.getByRole("button", { name: "保存笔记" }));
     await waitFor(() => expect(syncMemoAction).toHaveBeenCalledTimes(1));
     await user.click(entries.getByRole("button", { name: "添加待办" }));
-    const todo = screen.getByRole("textbox", { name: "待办事项" });
+    const todo = sheet.getByRole("textbox", { name: "待办事项" });
     await user.type(todo, "另一份待办草稿");
     await act(async () => { finish({ ok: true, memo: note }); });
     expect(todo).toHaveValue("另一份待办草稿");
     expect(todo).toHaveFocus();
     await user.click(entries.getByRole("button", { name: "写笔记" }));
-    expect(screen.getByRole("textbox", { name: "笔记正文" })).toHaveValue("");
+    expect(sheet.getByRole("textbox", { name: "笔记正文" })).toHaveValue("");
   });
 
   it.each(["inbox", "done"] as const)("restores the %s todo and counts after a completion change fails", async (status) => {

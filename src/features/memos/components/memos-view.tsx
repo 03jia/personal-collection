@@ -22,8 +22,7 @@ import type { Memo, MemoTag, MemoTagType } from "@/server/db/memos";
 import type { MemoDateRange, MemoTotals, MemoViewFilter } from "@/features/memos/schema";
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { notifyFailure } from "@/lib/action-feedback";
-import { NoteCapture } from "./note-capture";
-import { TodoCapture } from "./todo-capture";
+import { MemoComposeDialog } from "./memo-compose-dialog";
 import { MemoItem } from "./memo-item";
 import { MemoDatePicker } from "./memo-date-picker";
 import { memoDayRange } from "../dates";
@@ -32,7 +31,7 @@ import { clearMemoCache, getMemoCache, isMemoCacheEpochCurrent, isMemoCacheFresh
 import { DEFAULT_MEMO_URL_STATE, serializeMemoUrlState, toMemoQuery, type MemoUrlState } from "../url-state";
 import { useMemoUrlState } from "../use-url-state";
 import { useMemoOutbox } from "./use-memo-outbox";
-import { MemoSyncPanel } from "./memo-sync-panel";
+import { MemoSyncStatus } from "./memo-sync-panel";
 import { MemoTagManagerDialog } from "./memo-tag-manager-dialog";
 import { listLocalMemos } from "../local-outbox";
 
@@ -95,6 +94,7 @@ export function MemosView({
   const activeCapture = view === "note" ? "note" : view === "inbox" || view === "done" ? "inbox" : captureEntry;
   const [query, setQuery] = useState(initialState.q);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [composing, setComposing] = useState(false);
   const [items, setItems] = useState(initialItems);
   const [total, setTotal] = useState(initialTotal);
   const [totals, setTotals] = useState<MemoTotals>({ note: initialNoteTotal, inbox: initialInboxTotal, done: initialDoneTotal });
@@ -117,7 +117,6 @@ export function MemosView({
   const viewRef = useRef<MemoViewFilter>(initialState.view);
   const dayRangeRef = useRef<MemoDateRange | null>(null);
   const summaryRequestRef = useRef(0);
-  const captureRef = useRef<HTMLDivElement>(null);
   const filtersRef = useRef<Omit<MemoUrlState, "view">>(initialState);
   const appliedStateRef = useRef(serializeMemoUrlState(initialState));
   const initialPageRef = useRef({ items: initialItems, total: initialTotal, ready: initialReady });
@@ -538,38 +537,31 @@ export function MemosView({
       primary={{
         label: "写随记",
         icon: <NotebookPenIcon size={14} />,
-        onClick: () => {
-          captureRef.current?.scrollIntoView({ block: "center" });
-          setTimeout(() => captureRef.current?.querySelector<HTMLTextAreaElement>("div:not([hidden]) > section > textarea")?.focus(), 0);
-        },
+        onClick: () => setComposing(true),
       }}
-      tools={
+      tools={<>
         <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(true)}>
           <CalendarIcon size={15} />{selectedDate ?? "选择日期"}
         </button>
-      }
+        <MemoSyncStatus userId={userId} {...outbox} onRetry={outbox.retry} />
+      </>}
       contentClassName="memo-page"
     >
-        <div ref={captureRef}>
-          {(view === "all" || view === "today") && (
-            <div role="group" aria-label="记录入口" className="segmented memo-capture-entries mt-5">
-              <button type="button" className="px-4 text-[13px]" aria-pressed={activeCapture === "note"} data-active={activeCapture === "note"} onClick={() => setCaptureEntry("note")}>写笔记</button>
-              <button type="button" className="px-4 text-[13px]" aria-pressed={activeCapture === "inbox"} data-active={activeCapture === "inbox"} onClick={() => { setCaptureEntry("inbox");}}>添加待办</button>
+        {outbox.records.length > 0 && (
+          <section className="memo-day-group memo-local" aria-labelledby="memo-local-heading">
+            <div className="memo-day-heading">
+              <h2 id="memo-local-heading">仅保存在此设备 · 等待同步</h2>
             </div>
-          )}
-          <div hidden={activeCapture !== "note"}>
-            <NoteCapture key={userId} userId={userId} active={activeCapture === "note"} saveLocal={outbox.enqueue} tagSuggestions={suggestionsFor("note")} onTagCreated={(name) => rememberTag(name, "note")} />
-          </div>
-          <div hidden={activeCapture !== "inbox"}>
-            <TodoCapture key={userId} userId={userId} active={activeCapture === "inbox"} saveLocal={outbox.enqueue} tagSuggestions={suggestionsFor("todo")} onTagCreated={(name) => rememberTag(name, "todo")} />
-          </div>
-        </div>
-
-        <MemoSyncPanel userId={userId} {...outbox} onRetry={outbox.retry} />
-
-        <div className="memo-toolbar flex-wrap items-center justify-between gap-y-3 pb-3">
-          <p className="text-[13px] text-muted" aria-live="polite">{busy ? "正在查找…" : error ? "暂时无法读取随记" : `共 ${total} 条随记`}</p>
-        </div>
+            <div className="memo-list">
+              {[...outbox.records].reverse().map((row) => (
+                <MemoItem key={row.memo.id} memo={row.memo}
+                  syncState={outbox.syncingId === row.memo.id ? "syncing" : row.error ? "failed" : "pending"}
+                  syncError={row.error} onRetry={() => outbox.retry(row.memo.id)}
+                  onStatus={() => {}} onEdit={() => {}} onDelete={() => {}} onPin={() => {}} onTag={() => {}} />
+              ))}
+            </div>
+          </section>
+        )}
 
         {hasFilters && (
           <div className="memo-filter-summary" aria-label="当前筛选">
@@ -591,7 +583,7 @@ export function MemosView({
             <p className="text-[18px] font-medium">{hasFilters ? "没有匹配的随记" : view === "inbox" ? "暂时没有待办" : view === "note" ? "还没有笔记" : view === "done" ? "还没有已完成的待办" : view === "today" ? "今天还没有记录" : "还没有随记"}</p>
             <p className="mt-2 max-w-[26rem] text-[13.5px] leading-relaxed text-muted">
               {hasFilters ? "试试其他关键词，或清除筛选查看全部随记。" : view !== "done"
-                ? view === "inbox" ? "在上方添加一件需要做的事，完成后记录仍会保留。" : "在上方写下笔记，或从待办入口添加要做的事。"
+                ? view === "inbox" ? "点底部「写随记」添加一件需要做的事，完成后记录仍会保留。" : "点底部「写随记」写下笔记，或切换到待办记下要做的事。"
                 : "完成的待办会出现在这里，正文和标签继续保留。"}
             </p>
             {hasFilters && <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={clearFilters}>清除筛选</button>}
@@ -645,6 +637,20 @@ export function MemosView({
           </button>
         )}
 
+      {composing && (
+        <MemoComposeDialog
+          key={userId}
+          userId={userId}
+          entry={activeCapture}
+          switchable={view === "all" || view === "today"}
+          onEntryChange={setCaptureEntry}
+          saveLocal={outbox.enqueue}
+          noteSuggestions={suggestionsFor("note")}
+          todoSuggestions={suggestionsFor("todo")}
+          onTagCreated={rememberTag}
+          onClose={() => setComposing(false)}
+        />
+      )}
       {calendarOpen && <MemoDatePicker value={selectedDate} onSelect={selectDate} onClose={() => setCalendarOpen(false)} />}
       {managingTags && <MemoTagManagerDialog type={managingTags} tags={suggestionsFor(managingTags).filter((item) => item.count > 0)} onRename={renameTag} onClose={() => setManagingTags(null)} />}
       {editing && (

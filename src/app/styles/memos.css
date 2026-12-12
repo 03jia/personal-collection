@@ -5,10 +5,146 @@
     padding: 28px max(20px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   }
 
-  .memo-sync-panel {
-    margin-top: 20px;
-    border-bottom: 1px solid var(--border);
+  /* 顶部栏同步状态点（随记步骤 2）：静止 = 已同步，呼吸 = 待同步，陶土 = 需处理。 */
+  .memo-sync {
+    position: relative;
+  }
+
+  .memo-sync-trigger {
+    display: inline-flex;
+    height: 36px;
+    min-width: 36px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 999px;
+    padding-inline: 10px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  .memo-sync-trigger:hover,
+  .memo-sync-trigger[aria-expanded="true"] {
+    background: var(--subtle);
+    color: var(--ink);
+  }
+
+  .memo-sync-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--kind-site);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind-site) 22%, transparent);
+  }
+
+  .memo-sync[data-tone="busy"] .memo-sync-dot {
+    background: var(--kind-memo);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind-memo) 24%, transparent);
+    animation: memo-sync-breathe 1.8s ease-in-out infinite;
+  }
+
+  .memo-sync[data-tone="failed"] .memo-sync-dot {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .memo-sync[data-tone="failed"] .memo-sync-trigger {
+    color: var(--accent);
+  }
+
+  @keyframes memo-sync-breathe {
+    50% {
+      opacity: 0.45;
+      transform: scale(0.8);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .memo-sync[data-tone="busy"] .memo-sync-dot {
+      animation: none;
+    }
+  }
+
+  .memo-sync-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 40;
+    width: min(20rem, calc(100vw - 32px));
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    padding: 16px;
+    box-shadow: var(--shadow-float);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .memo-sync-popover > * + * {
+    margin-top: 8px;
+  }
+
+  .memo-sync-popover-title {
+    color: var(--ink);
+    font-weight: 550;
+  }
+
+  .memo-sync-note {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .memo-sync-popover > .memo-sync-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .memo-local {
+    margin-top: 18px;
+  }
+
+  /* 写随记便签纸弹窗（需求 1A）：微暖纸面 + 顶部胶带，内部沿用记录区结构。 */
+  .modal-panel.memo-compose {
+    position: relative;
+    max-width: 36rem;
+    background: color-mix(in srgb, var(--kind-memo) 7%, var(--surface));
     padding-bottom: 20px;
+  }
+
+  .memo-compose::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 84px;
+    height: 12px;
+    transform: translateX(-50%);
+    border-radius: 0 0 3px 3px;
+    background: color-mix(in srgb, var(--kind-memo) 38%, transparent);
+  }
+
+  .memo-compose-head {
+    display: flex;
+    min-height: 36px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .memo-compose .memo-capture {
+    margin-top: 12px;
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+
+  .memo-compose .memo-capture-footer {
+    border-top-style: dashed;
   }
 
   .memo-item-header {
@@ -434,13 +570,6 @@
     opacity: 0.55;
   }
 
-  .memo-toolbar {
-    display: flex;
-    gap: 12px;
-    margin-top: 30px;
-    border-bottom: 1px solid var(--border);
-  }
-
   .memo-filter-summary {
     display: flex;
     min-width: 0;
@@ -858,7 +987,8 @@
     .memo-tag-trigger,
     .memo-selected-tag button,
     .memo-tag-panel-footer .btn,
-    .memo-sync-panel .btn,
+    .memo-sync-popover .btn,
+    .memo-sync-trigger,
     .memo-tag-manager .btn,
     .memo-tag-manager .field,
     .memo-tag-manage,

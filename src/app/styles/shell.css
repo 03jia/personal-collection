@@ -802,22 +802,4 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* 记录区默认收起为一行（需求 3A）：未聚焦且正文为空时只露出输入框；
-   聚焦或有内容即展开为完整编辑器。纯样式实现，草稿、标签与保存逻辑不变。 */
-.memo-page .memo-capture:not(:focus-within):has(.memo-capture-field:placeholder-shown) {
-  padding-block: 10px;
-  cursor: text;
-}
-
-.memo-page .memo-capture:not(:focus-within):has(.memo-capture-field:placeholder-shown)
-  > :not(:has(.memo-capture-field)):not(.memo-capture-field) {
-  display: none;
-}
-
-.memo-page .memo-capture:not(:focus-within) .memo-capture-field:placeholder-shown {
-  min-height: 0;
-  max-height: 2.6rem;
-  overflow: hidden;
-}
-
 }

@@ -17,6 +17,10 @@ export type MemoCaptureProps = {
   tagSuggestions?: MemoTagSuggestion[];
   onTagCreated?: (tag: string) => void;
   active?: boolean;
+  /** 弹窗用它把初始焦点放进正文。 */
+  fieldRef?: React.RefObject<HTMLTextAreaElement | null>;
+  /** 本机保存期间为 true，弹窗据此暂不允许关闭。 */
+  onSavingChange?: (saving: boolean) => void;
 };
 
 export type MemoCaptureInput = { body: string; tags: string[] };
@@ -27,6 +31,8 @@ export function MemoCapture({
   tagSuggestions = [],
   onTagCreated,
   active = true,
+  fieldRef,
+  onSavingChange,
   title,
   inputLabel,
   countLabel,
@@ -67,6 +73,7 @@ export function MemoCapture({
     if (submittingRef.current || !body.trim()) return;
     submittingRef.current = true;
     setSaving(true);
+    onSavingChange?.(true);
     try {
       const result = await saveLocal({ body, tags, status });
       if (!result.ok) {
@@ -80,6 +87,7 @@ export function MemoCapture({
     } finally {
       submittingRef.current = false;
       setSaving(false);
+      onSavingChange?.(false);
     }
   }
 
@@ -92,10 +100,14 @@ export function MemoCapture({
         <span aria-label={countLabel} className="memo-tag-count">{body.length} / 5000</span>
       </div>
       <textarea
-        ref={textareaRef}
+        ref={(node) => {
+          textareaRef.current = node;
+          if (fieldRef) fieldRef.current = node;
+        }}
         value={body}
         onChange={(event) => setBody(event.target.value)}
-        disabled={saving || !ready}
+        disabled={saving}
+        readOnly={!ready}
         rows={3}
         maxLength={5000}
         aria-label={inputLabel}

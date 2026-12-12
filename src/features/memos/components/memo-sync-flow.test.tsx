@@ -8,7 +8,10 @@ import { syncMemoAction } from "../actions";
 import { addLocalMemo, listLocalMemos } from "../local-outbox";
 import { MemosView } from "./memos-view";
 
-vi.mock("@/features/collection/components/collection-shell", () => ({ CollectionShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+vi.mock("@/features/collection/components/collection-shell", () => ({
+  CollectionShell: ({ children, tools, primary }: { children: ReactNode; tools?: ReactNode; primary: { label: string; onClick: () => void } }) =>
+    <div>{tools}<button type="button" onClick={primary.onClick}>{primary.label}</button>{children}</div>,
+}));
 vi.mock("../use-url-state", () => ({ useMemoUrlState: () => ({ state: { view: "all", q: "" }, update: vi.fn() }) }));
 vi.mock("../actions", () => ({ syncMemoAction: vi.fn(), getMemoSummaryAction: vi.fn(() => new Promise(() => {})),
   listMemosAction: vi.fn(() => new Promise(() => {})), listMemoDaysAction: vi.fn(),
@@ -28,12 +31,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/** 从 Dock「写随记」打开便签编辑器，返回笔记正文输入框。 */
+async function openComposer() {
+  await userEvent.setup().click(screen.getByRole("button", { name: "写随记" }));
+  return screen.getByRole("textbox", { name: "笔记正文" });
+}
+
 describe("local capture and cloud feedback", () => {
   it("shows the saved memo immediately, accepts another draft, then marks cloud acknowledgement without stealing focus", async () => {
     let finish!: (result: Awaited<ReturnType<typeof syncMemoAction>>) => void;
     vi.mocked(syncMemoAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     render(<MemosView {...props} />);
-    const field = screen.getByRole("textbox", { name: "笔记正文" });
+    const field = await openComposer();
     fireEvent.change(field, { target: { value: "第一条先显示" } });
     await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     await waitFor(() => expect(field).toHaveValue(""));
@@ -53,7 +62,7 @@ describe("local capture and cloud feedback", () => {
   it("keeps a failed upload visible and retries its original id without disturbing the next draft", async () => {
     vi.mocked(syncMemoAction).mockRejectedValueOnce(new Error("offline"));
     render(<MemosView {...props} />);
-    const field = screen.getByRole("textbox", { name: "笔记正文" });
+    const field = await openComposer();
     fireEvent.change(field, { target: { value: "需要重新同步" } });
     await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     expect(await screen.findByRole("status", { name: "本机已保存 · 云端同步失败" })).toBeInTheDocument();
@@ -88,7 +97,7 @@ describe("local capture and cloud feedback", () => {
       this.transaction.abort();
       return request;
     });
-    const field = screen.getByRole("textbox", { name: "笔记正文" });
+    const field = await openComposer();
     fireEvent.change(field, { target: { value: "本机也失败时保留" } });
     await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     await waitFor(() => expect(field).toBeEnabled());
@@ -108,6 +117,7 @@ describe("local capture and cloud feedback", () => {
     });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<MemosView {...props} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /^同步状态/ }));
     await userEvent.setup().click(await screen.findByRole("button", { name: "导出本机备份" }));
     await waitFor(() => expect(exported).toBeDefined());
     const text = await new Promise<string>((resolve) => {
