@@ -89,17 +89,17 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
   );
 
   const ensure = useCallback(
-    (id: string) => {
+    (id: string): Promise<void> => {
       const current = entriesRef.current[id];
-      if (current && (current.loading || current.pages > 0)) return;
+      if (current && (current.loading || current.pages > 0)) return Promise.resolve();
       if (userId) {
         const cached = getCollectionCache(collectionCacheKey(userId, queryOf(id)));
         if (cached) {
           patch(id, { items: cached.items, total: cached.total, pages: cached.pages, loading: false, error: null });
-          return;
+          return Promise.resolve();
         }
       }
-      void loadPage(id, 1);
+      return loadPage(id, 1);
     },
     [userId, queryOf, patch, loadPage],
   );

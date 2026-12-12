@@ -50,6 +50,16 @@
   --sheet-edge-lifted: 0 7px 0 -2px var(--sheet-under), 0 7px 0 -1px var(--sheet-line);
   --sheet-shadow: 0 18px 32px -26px color-mix(in srgb, var(--ink) 38%, transparent);
   --sheet-shadow-lifted: 0 28px 44px -28px color-mix(in srgb, var(--ink) 46%, transparent);
+  /* 文件夹墙 6 色（莫兰迪），按一级文件夹顺序循环 */
+  --folder-1: #8a9a82;
+  --folder-2: #7d8fa0;
+  --folder-3: #c08a6c;
+  --folder-4: #c9a46a;
+  --folder-5: #7e9e9a;
+  --folder-6: #b98a8e;
+  --pocket-back-mix: 70%;
+  --pocket-front-mix: 24%;
+  --pocket-ink: #fffdf8;
   --lift-sm: -1px;
   --lift-md: -2px;
   --lift-lg: -4px;
@@ -78,6 +88,14 @@
   --inner-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   --grain-opacity: 0.035;
   --grain-filter: invert(1);
+  --folder-1: #9fae96;
+  --folder-2: #93a5b6;
+  --folder-3: #cf9c80;
+  --folder-4: #d4b27d;
+  --folder-5: #93b2ae;
+  --folder-6: #c89ea2;
+  --pocket-back-mix: 46%;
+  --pocket-front-mix: 22%;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -98,6 +116,14 @@
     --inner-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 0.35);
     --grain-opacity: 0.035;
     --grain-filter: invert(1);
+    --folder-1: #9fae96;
+    --folder-2: #93a5b6;
+    --folder-3: #cf9c80;
+    --folder-4: #d4b27d;
+    --folder-5: #93b2ae;
+    --folder-6: #c89ea2;
+    --pocket-back-mix: 46%;
+    --pocket-front-mix: 22%;
   }
 }
 

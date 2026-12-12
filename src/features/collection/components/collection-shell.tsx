@@ -151,7 +151,7 @@ function ShellNav({ sidebar, onRoot, directoryOpen, onOpenDirectory }: {
 
   return (
     <nav aria-label="收藏导航" className="top-nav">
-      <NavChip label="全部" count={sidebar.stats.total} active={!sidebar.folder && !sidebar.tag} onClick={sidebar.onAll ?? onRoot} />
+      <NavChip label="全部" count={sidebar.stats.total} active={sidebar.allActive ?? (!sidebar.folder && !sidebar.tag)} onClick={sidebar.onAll ?? onRoot} />
       <FolderNavMenu
         kind={sidebar.kind}
         userId={sidebar.userId}

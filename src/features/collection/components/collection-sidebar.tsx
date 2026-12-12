@@ -52,6 +52,8 @@ export type SidebarConfig = SharedSidebarConfig &
         sort?: SortKey;
         /** 网站「全部」列表（all=1）。 */
         onAll?: () => void;
+        /** 「全部」列表当前是否激活（网站 all=1）。 */
+        allActive?: boolean;
         folders: Folder[];
         folder: string | null;
         stats: { total: number; thisWeek: number };

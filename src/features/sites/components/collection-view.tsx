@@ -31,6 +31,7 @@ import {
   BookmarkRow,
 } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
+import { FolderWall } from "./folder-wall";
 import { TopbarSearch } from "@/components/topbar-search";
 import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
 import {
@@ -184,12 +185,21 @@ export function CollectionView(props: Props) {
     setSelecting(false);
   }, [folder, appliedQuery, tag, setSelected, setSelecting]);
 
-  // 根目录直接列出全部收藏，文件夹只从侧栏进入（design.md §5.4.1）。
+  // 进入文件夹后才显示子文件夹磁贴；根目录由文件夹墙承载（布局重构 1A）。
   const foldersHere = folder === null || folder === UNFILED ? [] : childFolders;
   const showFolders = !appliedQuery.trim() && !tag && foldersHere.length > 0;
   const mixedLevel = showFolders;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
-  const trail = folder === UNFILED ? [{ id: UNFILED, name: "未分类" }] : path;
+  // 根目录 = 文件夹墙；「全部」(all=1) 才是全部收藏列表。
+  const wallMode = kind === "site" && folder === null && !appliedQuery.trim() && !tag && !state.all;
+  const allMode = Boolean(state.all) && folder === null;
+  const trail = folder === UNFILED
+    ? [{ id: UNFILED, name: "未分类" }]
+    : allMode
+      ? [{ id: "all", name: "全部收藏" }]
+      : path;
+  // 文件夹或条数变化时重建文件夹墙，重新取预览（增删改后缓存已清空）。
+  const wallKey = `${sort}|${unfiledCount}|${visibleFolders.map((item) => `${item.id}:${item.count}`).join(",")}`;
 
   async function selectAllResults() {
     const result = await loadAllIds();
@@ -260,6 +270,7 @@ export function CollectionView(props: Props) {
         userId,
         sort,
         onAll: showAll,
+        allActive: allMode,
         email,
         settings,
         folders: visibleFolders,
@@ -278,7 +289,7 @@ export function CollectionView(props: Props) {
         onTag: (name) => update({ tag: name }, "push"),
       }}
       path={trail}
-      count={loading ? null : total}
+      count={wallMode ? stats.total : loading ? null : total}
       search={
         <TopbarSearch
           ref={searchRef}
@@ -307,6 +318,7 @@ export function CollectionView(props: Props) {
               ]
             : undefined,
       }}
+      rootLabel={kind === "site" ? "收藏夹" : undefined}
       onRoot={goToRoot}
       onPathFolder={(id) => update({ folder: id }, "push")}
       overlay={
@@ -372,7 +384,7 @@ export function CollectionView(props: Props) {
             <option value="oldest">最早在前</option>
             <option value="title">按标题</option>
           </select>
-          <div className="segmented">
+          {!wallMode && <div className="segmented">
             {(
               [
                 ["grid", GridIcon],
@@ -392,8 +404,8 @@ export function CollectionView(props: Props) {
                 <Icon size={15} />
               </button>
             ))}
-          </div>
-          {(items.length > 0 || total > 0) && (
+          </div>}
+          {!wallMode && (items.length > 0 || total > 0) && (
             <button
               type="button"
               onClick={toggleSelecting}
@@ -408,7 +420,7 @@ export function CollectionView(props: Props) {
         </div>
       </div>
 
-      {selecting && (
+      {!wallMode && selecting && (
         <SelectionBar
           selected={selected}
           allSelected={allSelected}
@@ -429,7 +441,34 @@ export function CollectionView(props: Props) {
         />
       )}
 
-      {loading ? (
+      {wallMode ? (
+        visibleFolders.length === 0 && unfiledCount === 0 ? (
+          <EmptyState
+            icon={<InboxIcon size={22} />}
+            title="还没有收藏"
+            description="粘贴一个网址，自动读取标题、摘要与封面。"
+            actions={
+              <>
+                <button type="button" onClick={() => setImportOpen(true)} className="btn btn-secondary w-full sm:w-auto">
+                  导入浏览器书签
+                </button>
+                <button type="button" onClick={() => setBookmarkletOpen(true)} className="btn btn-secondary w-full sm:w-auto">
+                  设置一键保存
+                </button>
+              </>
+            }
+          />
+        ) : (
+          <FolderWall
+            key={wallKey}
+            userId={userId}
+            folders={visibleFolders}
+            unfiledCount={unfiledCount}
+            sort={sort}
+            onOpen={(id) => update({ folder: id }, "push")}
+          />
+        )
+      ) : loading ? (
         <div className="mt-10 flex items-center justify-center py-16 text-[13px] text-muted">
           加载中…
         </div>
