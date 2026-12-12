@@ -54,8 +54,6 @@ function renderTab(overrides: Partial<Parameters<typeof SkillsLibraryTab>[0]> = 
     <SkillsLibraryTab
       query=""
       setQuery={vi.fn()}
-      searchRef={{ current: null }}
-      appliedQuery=""
       folder={null}
       tag={null}
       sort="updated"

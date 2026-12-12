@@ -10,56 +10,12 @@
   margin-top: 18px;
 }
 
-.command-search {
-  display: flex;
-  height: 58px;
-  align-items: center;
-  gap: 14px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 92%, transparent);
-  transition: border-color 200ms ease;
-}
-
-.command-search:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
-  box-shadow: 0 2px 0 0 color-mix(in srgb, var(--accent) 34%, transparent);
-}
-
-.command-search > svg {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.command-search input {
-  height: 100%;
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  font-family: var(--font-display);
-  font-size: clamp(1.15rem, 2.1vw, 1.5rem);
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  outline: none;
-}
-
-.command-search input::placeholder {
-  color: color-mix(in srgb, var(--muted) 58%, transparent);
-}
-
-.command-hint {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  color: color-mix(in srgb, var(--muted) 55%, transparent);
-}
-
 .command-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 0;
 }
 
 .command-spacer {
@@ -211,10 +167,6 @@
 .field:focus-visible,
 .select:focus-visible,
 .discovery-input:focus-visible,
-.command-search input:focus-visible {
-  outline: none;
-}
-
 .field:disabled {
   color: var(--muted);
   background: var(--subtle);

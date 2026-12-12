@@ -35,52 +35,20 @@ export function CollectionSkeleton({ variant = "collection" }: { variant?: "coll
       <main className="min-w-0 flex-1">
         <header className="topbar border-b border-border/80">
           <div className="topbar-inner">
-            <div className="h-3 w-28 rounded bg-subtle" />
-            <div className="ml-auto h-10 w-[7.5rem] rounded-control bg-subtle/60" />
+            <div className="h-3.5 w-28 shrink-0 rounded bg-subtle" />
+            <div className="mx-auto hidden h-9 w-full max-w-[30rem] rounded-[10px] bg-subtle/55 md:block" />
+            <div className="ml-auto h-9 w-[7.5rem] shrink-0 rounded-[10px] bg-subtle/60 md:ml-0" />
           </div>
         </header>
 
         {variant === "memos" ? <MemosSkeletonContent /> : <div className="page-content">
-          <div className="masthead">
-            <div>
-              <div className="h-3 w-16 rounded bg-subtle/70" />
-              <div className="mt-4 h-14 w-[min(22rem,60vw)] rounded bg-subtle" />
-              <div className="mt-4 h-3.5 w-[min(26rem,72vw)] rounded bg-subtle/55" />
-            </div>
-            <div className="space-y-3 lg:border-l lg:border-border lg:pl-8">
-              <div className="h-16 w-28 rounded bg-subtle" />
-              <div className="h-3 w-20 rounded bg-subtle/60" />
-            </div>
+          <div className="flex gap-2.5">
+            <div className="h-[38px] w-28 rounded-[10px] bg-subtle/55" />
+            <div className="h-[38px] w-[74px] rounded-[11px] bg-subtle/55" />
+            <div className="ml-auto h-[38px] w-20 rounded-[10px] bg-subtle/55" />
           </div>
 
-          <div className="mt-7 space-y-3.5">
-            <div className="h-[58px] border-b border-border bg-subtle/25" />
-            <div className="flex gap-2.5">
-              <div className="h-[38px] w-28 rounded-[10px] bg-subtle/55" />
-              <div className="h-[38px] w-[74px] rounded-[11px] bg-subtle/55" />
-              <div className="ml-auto h-[38px] w-20 rounded-[10px] bg-subtle/55" />
-            </div>
-          </div>
-
-          <div className="mt-10">
-            <div className="flex items-baseline justify-between border-t border-border py-3">
-              <div className="h-2.5 w-20 rounded bg-subtle/70" />
-              <div className="h-2.5 w-6 rounded bg-subtle/55" />
-            </div>
-            <div className="folder-grid">
-              {Array.from({ length: 4 }, (_, index) => (
-                <div key={index} className="flex items-center gap-3.5 bg-bg/70 px-4 py-[18px]">
-                  <div className="size-[38px] rounded-[10px] bg-subtle" />
-                  <div className="space-y-2">
-                    <div className="h-3 w-24 rounded bg-subtle/80" />
-                    <div className="h-2.5 w-12 rounded bg-subtle/50" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 5 }, (_, index) => (
               <div
                 key={index}
@@ -105,11 +73,7 @@ export function CollectionSkeleton({ variant = "collection" }: { variant?: "coll
 function MemosSkeletonContent() {
   return (
     <div className="memo-page">
-      <div className="memo-heading">
-        <div className="h-10 w-40 rounded bg-subtle" />
-        <div className="mt-3 h-3.5 w-[min(22rem,70vw)] rounded bg-subtle/55" />
-      </div>
-      <div className="mt-5 flex gap-2">
+      <div className="flex gap-2">
         <div className="h-9 w-24 rounded-control bg-subtle/60" />
         <div className="h-9 w-24 rounded-control bg-subtle/45" />
       </div>
@@ -119,7 +83,7 @@ function MemosSkeletonContent() {
       </div>
       <div className="memo-toolbar items-center pb-3">
         <div className="h-3 w-20 rounded bg-subtle/60" />
-        <div className="ml-auto h-9 w-[min(16rem,50vw)] rounded-control bg-subtle/50" />
+        <div className="ml-auto h-9 w-28 rounded-control bg-subtle/50" />
       </div>
       <div className="memo-days">
         <div className="memo-list">

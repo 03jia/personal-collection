@@ -1,11 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import {
-  CornerDownLeftIcon,
-  SearchIcon,
-  ToolCaseIcon,
-} from "@/components/icons";
+import { useEffect, useMemo, useState } from "react";
+import { ToolCaseIcon } from "@/components/icons";
 import { formatCount } from "@/lib/format";
 import { notifyFailure } from "@/lib/action-feedback";
 import {
@@ -45,11 +41,15 @@ function writeHistory(keywords: string[]): void {
 
 type Props = {
   savedExternalIds: string[];
+  /** 顶栏提交的关键词；id 每次提交都变化，用来触发搜索。 */
+  request: { keyword: string; id: number } | null;
+  /** 顶栏搜索框当前输入，用于提示“至少 2 个字符”。 */
+  draft: string;
+  onPickKeyword: (keyword: string) => void;
   onOpenDetail: (drawer: SkillDrawerState) => void;
 };
 
-export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
-  const [query, setQuery] = useState("");
+export function SkillDiscovery({ savedExternalIds, request, draft, onPickKeyword, onOpenDetail }: Props) {
   const [results, setResults] = useState<SkillSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
@@ -66,7 +66,6 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
     const keyword = rawKeyword.trim();
     if (keyword.length < 2 || loading) return;
 
-    setQuery(keyword);
     setLoading(true);
     setError(null);
     const response = await searchSkillsAction(keyword);
@@ -88,10 +87,12 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
     writeHistory(next);
   }
 
-  function handleSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void runSearch(query);
-  }
+  // 关键词在顶栏输入（design.md §5.6）；每次提交触发一次搜索。
+  const requestId = request?.id;
+  useEffect(() => {
+    if (request) void runSearch(request.keyword);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestId]);
 
   async function handleOpenSearch(result: SkillSearchResult) {
     const key = `${result.source}/${result.skillId}`;
@@ -137,7 +138,7 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
           <p className="section-label">skills.sh registry</p>
           <h2 className="discovery-title mt-2">从一个关键词开始</h2>
           <p className="mt-2 max-w-[32rem] text-[15px] leading-[1.7] text-muted">
-            搜索公开技能，保存安装命令、仓库与 SKILL.md 快照。
+            在顶部搜索框输入关键词（按 / 聚焦），保存安装命令、仓库与 SKILL.md 快照。
           </p>
         </div>
         <span className="ml-auto hidden shrink-0 self-start rounded-full border border-border px-3 py-1.5 font-mono text-[10.5px] tracking-[0.08em] text-muted md:block">
@@ -145,40 +146,11 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
         </span>
       </div>
 
-      <form onSubmit={handleSearch} className="discovery-search">
-        <div className="relative min-w-0 flex-1">
-          <button
-            type="submit"
-            aria-label="搜索"
-            disabled={loading || query.trim().length < 2}
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <SearchIcon size={18} />
-          </button>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="输入技能关键词，例如 brainstorming"
-            aria-label="搜索 skills.sh"
-            className="discovery-input"
-          />
-          <span
-            aria-label="搜索"
-            className="absolute flex gap-2 items-center right-4 top-1/2 -translate-y-1/2 text-muted transition-colors"
-          >
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted/55">
-              Press Enter
-            </span>
-            <CornerDownLeftIcon size={18} />
-          </span>
-        </div>
-      </form>
-
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12.5px] leading-relaxed text-muted/80">
           {loading
             ? "Searching, please wait..."
-            : query.trim().length === 1
+            : draft.trim().length === 1
               ? "至少输入 2 个字符。"
               : ""}
         </p>
@@ -194,7 +166,7 @@ export function SkillDiscovery({ savedExternalIds, onOpenDetail }: Props) {
               key={keyword}
               type="button"
               disabled={loading}
-              onClick={() => void runSearch(keyword)}
+              onClick={() => onPickKeyword(keyword)}
               className="chip max-w-[190px] truncate"
             >
               {keyword}

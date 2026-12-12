@@ -15,41 +15,6 @@ import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { FolderPicker } from "./folder-picker";
 
-export function CollectionMasthead({
-  title,
-  count,
-  unit,
-  note,
-}: {
-  label: string;
-  title: React.ReactNode;
-  description: string;
-  count: React.ReactNode;
-  unit: string;
-  note?: string | null;
-}) {
-  return (
-    <section className="masthead">
-      <div>
-        <h1 className="page-title">{title}</h1>
-      </div>
-
-      <div className="stat-block">
-        <span className="stat-number">{count}</span>
-        <span className="stat-unit">
-          {unit}
-          {note && (
-            <>
-              <br />
-              {note}
-            </>
-          )}
-        </span>
-      </div>
-    </section>
-  );
-}
-
 export function FolderBand({
   title,
   folders,

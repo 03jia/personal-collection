@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  BookmarkIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
   PlusIcon,
+  UploadIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { readPreference, writePreference } from "@/lib/preferences";
@@ -29,11 +31,10 @@ import {
   BookmarkRow,
 } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
-import { CommandSearch } from "@/features/collection/components/command-search";
+import { TopbarSearch } from "@/components/topbar-search";
 import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
 import {
   CollectionLoadError,
-  CollectionMasthead,
   EmptyState,
   FolderBand,
   SelectionBar,
@@ -103,12 +104,6 @@ export function CollectionView(props: Props) {
     setVisibleFolders(folders);
   }, [folders]);
 
-  useHotkey("/", () => {
-    const input = searchRef.current;
-    if (!input) return;
-    input.focus();
-    input.select();
-  });
   useHotkey("n", () => setDialog({ mode: "create" }));
 
   const appliedQuery = state.q;
@@ -184,31 +179,17 @@ export function CollectionView(props: Props) {
     handleMove,
   } = useBookmarkSelection({ kind, folders: visibleFolders, onChanged: reload });
 
-  const rootFolders = useMemo(
-    () => visibleFolders.filter((item) => item.parentId === null),
-    [visibleFolders],
-  );
-
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
   }, [folder, appliedQuery, tag, setSelected, setSelecting]);
 
-  const rootMode = folder === null && !appliedQuery.trim() && !tag;
-  const showFolders =
-    !appliedQuery.trim() && !tag && (folder === null || childFolders.length > 0);
-  const foldersHere = folder === null ? rootFolders : folder === UNFILED ? [] : childFolders;
-  const mixedLevel = !rootMode && showFolders && foldersHere.length > 0;
+  // 根目录直接列出全部收藏，文件夹只从侧栏进入（design.md §5.4.1）。
+  const foldersHere = folder === null || folder === UNFILED ? [] : childFolders;
+  const showFolders = !appliedQuery.trim() && !tag && foldersHere.length > 0;
+  const mixedLevel = showFolders;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
-  const heading = folder === UNFILED
-    ? "未分类"
-    : folder
-      ? path[path.length - 1]?.name ?? "收藏"
-      : "全部收藏";
-  const headingCount = rootMode
-    ? visibleFolders.length + (unfiledCount > 0 ? 1 : 0)
-    : total;
-  const headingUnit = rootMode ? "个文件夹" : "条";
+  const trail = folder === UNFILED ? [{ id: UNFILED, name: "未分类" }] : path;
 
   async function selectAllResults() {
     const result = await loadAllIds();
@@ -279,7 +260,6 @@ export function CollectionView(props: Props) {
         stats,
         unfiledCount,
         memosInbox: props.memosInbox,
-        onCreate: () => setDialog({ mode: "create" }),
         onImport: kind === "site" ? () => setImportOpen(true) : undefined,
         onBookmarklet: kind === "site" ? () => setBookmarkletOpen(true) : undefined,
         onManageTags: () => setTagManagerOpen(true),
@@ -288,29 +268,38 @@ export function CollectionView(props: Props) {
         onFolderDeleted: removeVisibleFolder,
         onTag: (name) => update({ tag: name }, "push"),
       }}
-      path={path}
+      path={trail}
+      count={loading ? null : total}
+      search={
+        <TopbarSearch
+          ref={searchRef}
+          value={query}
+          appliedValue={appliedQuery}
+          total={total}
+          onChange={setQuery}
+          onSearch={() => {
+            const next = query.trim();
+            update({ q: next }, "replace");
+            setQuery(next);
+          }}
+          placeholder="搜索标题、网址、标签或备注"
+          ariaLabel="搜索收藏"
+        />
+      }
+      primary={{
+        label: "新增收藏",
+        icon: <PlusIcon size={14} />,
+        onClick: () => setDialog({ mode: "create" }),
+        menu:
+          kind === "site"
+            ? [
+                { label: "导入书签", icon: <UploadIcon size={14} />, onSelect: () => setImportOpen(true) },
+                { label: "一键保存", icon: <BookmarkIcon size={14} />, onSelect: () => setBookmarkletOpen(true) },
+              ]
+            : undefined,
+      }}
       onRoot={goToRoot}
       onPathFolder={(id) => update({ folder: id }, "push")}
-      actions={
-        <>
-          <button
-            type="button"
-            onClick={() => setDialog({ mode: "create" })}
-            aria-label="新增收藏"
-            className="icon-button bg-ink text-bg sm:hidden"
-          >
-            <PlusIcon size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setDialog({ mode: "create" })}
-            className="btn btn-primary hidden sm:inline-flex"
-          >
-            <PlusIcon size={14} />
-            新增收藏
-          </button>
-        </>
-      }
       overlay={
         <>
           {dialog && (
@@ -360,35 +349,7 @@ export function CollectionView(props: Props) {
         </>
       }
     >
-      <CollectionMasthead
-        label={folder ? "Collection" : "Library"}
-        title={heading}
-        description={
-          folder
-            ? "这个文件夹里的收藏，按你的节奏整理。"
-            : "值得回看的网页，收在一处。"
-        }
-        count={headingCount}
-        unit={headingUnit}
-        note={stats.thisWeek > 0 ? `本周 +${stats.thisWeek}` : null}
-      />
-
       <div className="command-deck">
-        <CommandSearch
-          ref={searchRef}
-          value={query}
-          appliedValue={appliedQuery}
-          total={total}
-          onChange={setQuery}
-          onSearch={() => {
-            const next = query.trim();
-            update({ q: next }, "replace");
-            setQuery(next);
-          }}
-          placeholder="搜索标题、网址、标签或备注"
-          ariaLabel="搜索收藏"
-        />
-
         <div className="command-tools">
           <select
             value={sort}
@@ -423,7 +384,7 @@ export function CollectionView(props: Props) {
               </button>
             ))}
           </div>
-          {!rootMode && (items.length > 0 || total > 0) && (
+          {(items.length > 0 || total > 0) && (
             <button
               type="button"
               onClick={toggleSelecting}
@@ -438,7 +399,7 @@ export function CollectionView(props: Props) {
         </div>
       </div>
 
-      {!rootMode && selecting && (
+      {selecting && (
         <SelectionBar
           selected={selected}
           allSelected={allSelected}
@@ -465,84 +426,6 @@ export function CollectionView(props: Props) {
         </div>
       ) : error ? (
         <CollectionLoadError message={error} code={errorCode} onRetry={() => void retry()} />
-      ) : rootMode ? (
-        view === "grid" ? (
-          <>
-            <FolderBand
-              title="文件夹索引"
-              folders={foldersHere}
-              unfiledCount={unfiledCount}
-              onSelect={(id) => update({ folder: id }, "push")}
-            />
-            {foldersHere.length === 0 && unfiledCount === 0 && (
-              <EmptyState
-                icon={<InboxIcon size={22} />}
-                title="还没有收藏"
-                description="粘贴一个网址，自动读取标题、摘要与封面。"
-                actions={
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setDialog({ mode: "create" })}
-                      className="btn btn-primary w-full sm:w-auto"
-                    >
-                      <PlusIcon size={14} />
-                      新增收藏
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImportOpen(true)}
-                      className="btn btn-secondary w-full sm:w-auto"
-                    >
-                      导入浏览器书签
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBookmarkletOpen(true)}
-                      className="btn btn-secondary w-full sm:w-auto"
-                    >
-                      设置一键保存
-                    </button>
-                  </>
-                }
-              />
-            )}
-          </>
-        ) : (
-          <div className="list-panel enter enter-2 mt-9">
-            <CollectionFolderTree
-              userId={userId}
-              kind={kind}
-              folders={visibleFolders}
-              parentId={null}
-              state={state}
-              onOpen={(id) => update({ folder: id }, "push")}
-              onEditBookmark={(item) => setDialog({ mode: "edit", item })}
-              onDeleteBookmark={(item) =>
-                setConfirmDelete({ ids: [item.id], title: item.title })
-              }
-            />
-            <div className="folder-tree-row border-t border-border pr-3">
-              <span className="ml-2 size-5 shrink-0" aria-hidden />
-              <button
-                type="button"
-                onClick={() => update({ folder: UNFILED }, "push")}
-                className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
-              >
-                <InboxIcon size={13} className="shrink-0 text-muted" />
-                <span className="text-[13.5px] text-muted">未分类</span>
-              </button>
-              <span className="shrink-0 font-mono text-[11px] text-muted/70">
-                {unfiledCount} 条
-              </span>
-            </div>
-            {foldersHere.length === 0 && unfiledCount === 0 && (
-              <p className="px-3 py-10 text-center text-[13px] text-muted">
-                还没有文件夹，可在左侧新建。
-              </p>
-            )}
-          </div>
-        )
       ) : (
         <>
           {showFolders && foldersHere.length > 0 && view === "grid" && (
@@ -605,6 +488,7 @@ export function CollectionView(props: Props) {
                     : "粘贴一个网址，自动读取标题、摘要与封面。"
                 }
                 actions={
+                  query || tag || folder || kind !== "site" ? (
                   <button
                     type="button"
                     onClick={goToRoot}
@@ -612,6 +496,16 @@ export function CollectionView(props: Props) {
                   >
                     清除筛选
                   </button>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => setImportOpen(true)} className="btn btn-secondary w-full sm:w-auto">
+                        导入浏览器书签
+                      </button>
+                      <button type="button" onClick={() => setBookmarkletOpen(true)} className="btn btn-secondary w-full sm:w-auto">
+                        设置一键保存
+                      </button>
+                    </>
+                  )
                 }
               />
             )

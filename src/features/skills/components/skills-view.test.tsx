@@ -30,10 +30,12 @@ vi.mock("@/features/collection/components/collection-shell", () => ({
     sidebar,
     children,
     overlay,
+    search,
   }: {
     sidebar: MockSidebar;
     children: ReactNode;
     overlay?: ReactNode;
+    search?: ReactNode;
   }) => {
     shellState.sidebar = sidebar;
     return (
@@ -43,6 +45,7 @@ vi.mock("@/features/collection/components/collection-shell", () => ({
             <span key={item.id} data-testid={`sidebar-folder-${item.id}`} />
           ))}
         </aside>
+        <header data-testid="topbar">{search}</header>
         <main data-testid="main">{children}</main>
         {overlay}
       </div>
@@ -149,7 +152,7 @@ describe("SkillsView", () => {
     render(<SkillsView {...baseProps} />);
 
     expect(screen.getByRole("tab", { name: /我的 Skills/ })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /搜索 Skills/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /发现 Skills/ })).toBeInTheDocument();
     expect(screen.getByLabelText("搜索我的 Skills")).toBeInTheDocument();
   });
 
@@ -157,7 +160,7 @@ describe("SkillsView", () => {
     const user = userEvent.setup();
     render(<SkillsView {...baseProps} />);
 
-    await user.click(screen.getByRole("tab", { name: /搜索 Skills/ }));
+    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
     expect(screen.getByLabelText("搜索 skills.sh")).toBeInTheDocument();
     expect(screen.queryByLabelText("搜索我的 Skills")).not.toBeInTheDocument();
 
@@ -170,12 +173,12 @@ describe("SkillsView", () => {
     const user = userEvent.setup();
     render(<SkillsView {...baseProps} />);
 
-    await user.click(screen.getByRole("tab", { name: /搜索 Skills/ }));
+    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
     await user.type(screen.getByLabelText("搜索 skills.sh"), "brain");
     expect(screen.getByLabelText("搜索 skills.sh")).toHaveValue("brain");
 
     await user.click(screen.getByRole("tab", { name: /我的 Skills/ }));
-    await user.click(screen.getByRole("tab", { name: /搜索 Skills/ }));
+    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
     expect(screen.getByLabelText("搜索 skills.sh")).toHaveValue("");
   });
 
@@ -184,7 +187,7 @@ describe("SkillsView", () => {
     render(<SkillsView {...baseProps} />);
 
     await user.type(screen.getByLabelText("搜索我的 Skills"), "note");
-    await user.click(screen.getByRole("tab", { name: /搜索 Skills/ }));
+    await user.click(screen.getByRole("tab", { name: /发现 Skills/ }));
     await user.click(screen.getByRole("tab", { name: /我的 Skills/ }));
 
     expect(screen.getByLabelText("搜索我的 Skills")).toHaveValue("note");

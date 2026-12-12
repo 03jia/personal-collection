@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
-import { CalendarIcon, ChevronIcon, CloseIcon, PinIcon, SearchIcon } from "@/components/icons";
+import { CalendarIcon, ChevronIcon, CloseIcon, NotebookPenIcon, PinIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
+import { TopbarSearch } from "@/components/topbar-search";
 import { CollectionLoadError } from "@/features/collection/components/collection-parts";
 import type { PublicSettings } from "@/features/settings/types";
 import {
@@ -515,28 +516,35 @@ export function MemosView({
       sidebar={{
         kind: "memos", email, settings, tags: [], memoTags: tagSuggestions, memoTagType: tagType,
         tag: tag ?? null, memosInbox: totals.inbox, memoTotals: totals, memoView: view,
-        onMemoView: selectView, onTag: (name) => selectTag(name ?? undefined), actionLabel: "写随记",
+        onMemoView: selectView, onTag: (name) => selectTag(name ?? undefined),
         onMemoTag: selectTag, onManageMemoTags: setManagingTags,
-        onCreate: () => {
+      }}
+      path={[{ id: view, name: viewLabels[view] }]}
+      onRoot={() => { setQuery(""); update({ ...DEFAULT_MEMO_URL_STATE, tag: undefined, date: undefined }, "push"); }}
+      count={busy ? null : total}
+      search={
+        <TopbarSearch
+          live
+          value={query}
+          onChange={setQuery}
+          onSearch={() => {
+            const next = query.trim();
+            if (next !== filtersRef.current.q) update({ q: next }, "replace");
+          }}
+          placeholder="搜索正文或来源链接"
+          ariaLabel="搜索随记"
+        />
+      }
+      primary={{
+        label: "写随记",
+        icon: <NotebookPenIcon size={14} />,
+        onClick: () => {
           captureRef.current?.scrollIntoView({ block: "center" });
           setTimeout(() => captureRef.current?.querySelector<HTMLTextAreaElement>("div:not([hidden]) > section > textarea")?.focus(), 0);
         },
       }}
-      rootLabel="随记" path={[{ id: view, name: viewLabels[view] }]}
-      onRoot={() => { setQuery(""); update({ ...DEFAULT_MEMO_URL_STATE, tag: undefined, date: undefined }, "push"); }}
-      actions={null} contentClassName="memo-page"
+      contentClassName="memo-page"
     >
-        <div className="memo-heading">
-          <h1 className="font-display text-[2rem] leading-tight sm:text-[2.5rem]">{viewLabels[view]}</h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-muted">
-            {view === "note" ? "留下灵感、经验和想法，方便以后回顾。"
-              : view === "inbox" ? "需要处理的事项集中在这里，完成后原文仍会保留。"
-              : view === "done" ? "已经完成的待办，连同原文一起留在这里。"
-              : view === "today" ? "今天留下的笔记、待办和已完成记录，都在这里。"
-              : "笔记留住灵感，待办记录要处理的事。"}
-          </p>
-        </div>
-
         <div ref={captureRef}>
           {(view === "all" || view === "today") && (
             <div role="group" aria-label="记录入口" className="segmented memo-capture-entries mt-5">
@@ -559,18 +567,6 @@ export function MemosView({
           <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(true)}>
             <CalendarIcon size={15} />{selectedDate ?? "选择日期"}
           </button>
-          <div role="search" className="relative min-w-0 basis-full sm:ml-auto sm:basis-64">
-            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted"><SearchIcon size={15} /></span>
-            <input
-              type="search"
-              aria-label="搜索随记"
-              placeholder="搜索正文或来源链接"
-              value={query}
-              maxLength={120}
-              onChange={(event) => setQuery(event.target.value)}
-              className="field pl-10"
-            />
-          </div>
         </div>
 
         {hasFilters && (

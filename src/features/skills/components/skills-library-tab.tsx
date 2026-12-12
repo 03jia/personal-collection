@@ -1,6 +1,5 @@
 "use client";
 
-import type { RefObject } from "react";
 import { toast } from "sonner";
 import { RefreshIcon } from "@/components/icons";
 import { copyText } from "@/lib/clipboard";
@@ -9,10 +8,8 @@ import { parseSkillMeta } from "@/lib/kinds";
 import { cn } from "@/lib/utils";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import type { CollectionUrlState } from "@/features/collection/url-state";
-import { CommandSearch } from "@/features/collection/components/command-search";
 import { SelectionBar } from "@/features/collection/components/collection-parts";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
-import { useHotkey } from "@/components/use-hotkey";
 import { refreshSkillAction, refreshSkillsAction } from "../actions";
 import type { SkillDetailData, SkillDrawerState } from "./skill-drawer";
 import { SkillsLibraryList } from "./skills-library-list";
@@ -46,8 +43,6 @@ function detailFromItem(item: Bookmark): SkillDetailData | null {
 type Props = {
   query: string;
   setQuery: (value: string) => void;
-  searchRef: RefObject<HTMLInputElement | null>;
-  appliedQuery: string;
   folder: string | null;
   tag: string | null;
   sort: SortKey;
@@ -90,8 +85,6 @@ type Props = {
 export function SkillsLibraryTab({
   query,
   setQuery,
-  searchRef,
-  appliedQuery,
   folder,
   tag,
   sort,
@@ -130,13 +123,6 @@ export function SkillsLibraryTab({
   openDiscover,
   onOpenDetail,
 }: Props) {
-  useHotkey("/", () => {
-    const input = searchRef.current;
-    if (!input) return;
-    input.focus();
-    input.select();
-  });
-
   // 只要库里还有 Skill 就保留这个入口，条数为 0 时也能看出当前没有信息不完整的条目
   const showPartialFilter = stats.total > 0;
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
@@ -225,21 +211,6 @@ export function SkillsLibraryTab({
   return (
     <>
       <div className="command-deck">
-        <CommandSearch
-          ref={searchRef}
-          value={query}
-          appliedValue={appliedQuery}
-          total={total}
-          onChange={setQuery}
-          onSearch={() => {
-            const next = query.trim();
-            update({ q: next }, "replace");
-            setQuery(next);
-          }}
-          placeholder="搜索名称、来源、标签或备注"
-          ariaLabel="搜索我的 Skills"
-        />
-
         <div className="command-tools">
           <select
             value={sort}

@@ -84,18 +84,17 @@ src/features/collection
   use-url-state.ts        # 客户端 URL 状态同步
   page-data.ts            # /sites、/skills 共用首屏取数
   components/
-    collection-shell.tsx  # 桌面侧栏、手机导航/目录面板与顶栏
+    collection-shell.tsx  # 桌面侧栏、手机导航/目录面板与 64px 顶栏（位置·条数、搜索槽、主操作）
     collection-directory.tsx # 桌面/手机复用的当前业务目录
     mobile-bottom-nav.tsx # 网站 / Skill / 随记 / 我的真实路由链接
     mobile-directory-sheet.tsx # 复用 Modal 的手机目录面板
-    collection-parts.tsx  # 页头、文件夹卡片、选择栏与空状态
+    collection-parts.tsx  # 文件夹卡片、选择栏与空状态
     collection-folder-tree.tsx # 可展开文件夹树、预览与加载更多
     collection-cache.ts   # 客户端列表内存缓存、LRU 与请求去重
     collection-sidebar.tsx
     folder-rail.tsx
     folder-picker.tsx
     folder-dialog.tsx
-    command-search.tsx
     tag-manager-dialog.tsx
     sidebar-tags-dialog.tsx
     use-collection.ts     # 文件夹导航、选择与批量操作 Hook
@@ -197,11 +196,16 @@ src/lib
   format.ts               # 日期、安装量等展示格式化
   validation.ts           # URL 归一化、私有地址判断
   utils.ts                # cn()
+  motion.ts               # 弹簧参数（spring / springSnappy）与 motion 特性懒加载
 
 src/components
   icons.tsx               # 共享 SVG 图标
   confirm.tsx             # 通用删除确认框
   use-sidebar-collapsed.ts # 侧栏折叠偏好（useSyncExternalStore）
+  topbar-search.tsx       # 全站唯一的顶栏搜索框（提交式 / live，`/` 聚焦，手机收为图标）
+  primary-action.tsx      # 每页唯一的主操作按钮 + ▾ 次操作菜单
+  motion-provider.tsx     # LazyMotion（strict）+ MotionConfig reducedMotion="user"
+  use-media-query.ts      # 媒体查询订阅（服务端与首次水合为 false）
 ```
 
 `src/app/styles/` 按原 `globals.css` 的段落顺序拆分，`@import` 顺序即层叠优先级：
@@ -210,8 +214,9 @@ src/components
 | --- | --- |
 | `tokens.css` | `@theme`、浅色 / 深色 token 与主题选择 |
 | `base.css` | 基础元素、焦点环、`skip-link`、reduced-motion、动画 keyframes 与工具类、滚动条 |
-| `layout.css` | 页面背景、外壳、顶栏、Masthead、侧栏 |
-| `controls.css` | 命令栏、按钮、表单控件、Tooltips |
+| `layout.css` | 页面背景、外壳、顶栏骨架、侧栏 |
+| `topbar.css` | 顶栏位置区、搜索框、主操作与 ▾ 菜单 |
+| `controls.css` | 工具栏、按钮、表单控件、Tooltips |
 | `memos.css` | 随记快速记录、日期分组与响应式独立卡片，复用全局 token |
 | `collection.css` | 文件夹带、收藏卡片、列表行、选择栏、空状态 |
 | `overlays.css` | 弹窗与抽屉 |

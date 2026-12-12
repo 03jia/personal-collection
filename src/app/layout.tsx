@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ThemedToaster } from "@/components/themed-toaster";
+import { MotionProvider } from "@/components/motion-provider";
 import { PwaProvider } from "@/features/pwa/pwa-provider";
 import "./globals.css";
 
@@ -38,7 +39,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen">
         <PwaProvider>
-          {children}
+          <MotionProvider>{children}</MotionProvider>
           <ThemedToaster />
         </PwaProvider>
       </body>

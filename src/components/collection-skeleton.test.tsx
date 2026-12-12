@@ -6,10 +6,12 @@ import { CollectionSkeleton } from "./collection-skeleton";
 afterEach(() => window.localStorage.clear());
 
 describe("CollectionSkeleton", () => {
-  it("keeps the collection layout by default", () => {
+  it("keeps the collection layout by default without a masthead or folder band", () => {
     const { container } = render(<CollectionSkeleton />);
     expect(screen.getByLabelText("正在加载收藏")).toHaveAttribute("aria-busy", "true");
-    expect(container.querySelector(".folder-grid")).not.toBeNull();
+    expect(container.querySelector(".page-content")).not.toBeNull();
+    expect(container.querySelector(".masthead")).toBeNull();
+    expect(container.querySelector(".folder-grid")).toBeNull();
     expect(container.querySelector(".memo-page")).toBeNull();
   });
 

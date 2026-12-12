@@ -12,7 +12,7 @@ import {
   type CollectionUrlState,
 } from "@/features/collection/url-state";
 import { useCollectionUrlState } from "@/features/collection/use-url-state";
-import { CollectionMasthead } from "@/features/collection/components/collection-parts";
+import { TopbarSearch } from "@/components/topbar-search";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import {
   useBookmarkSelection,
@@ -77,6 +77,8 @@ export function SkillsView(props: Props) {
 
   const [query, setQuery] = useState(state.q);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [discoverDraft, setDiscoverDraft] = useState("");
+  const [discoverRequest, setDiscoverRequest] = useState<{ keyword: string; id: number } | null>(null);
   const [drawer, setDrawer] = useState<SkillDrawerState | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
@@ -88,6 +90,13 @@ export function SkillsView(props: Props) {
   }, [folders]);
 
   const tab: TabKey = state.tab ?? "library";
+
+  // 每次进入发现 Tab 时搜索框为空；最近关键词在面板的搜索历史里（design.md §5.6）。
+  useEffect(() => {
+    if (tab === "discover") return;
+    setDiscoverDraft("");
+    setDiscoverRequest(null);
+  }, [tab]);
   const appliedQuery = state.q;
   const tag = state.tag;
   const sort = state.sort;
@@ -168,11 +177,48 @@ export function SkillsView(props: Props) {
     setSelecting(false);
   }, [folder, appliedQuery, tag, tab, setSelected, setSelecting]);
 
-  const heading = folder === UNFILED
-    ? "未分类"
-    : folder
-      ? (path[path.length - 1]?.name ?? "Skills")
-      : "全部 Skills";
+  const trail =
+    tab === "discover"
+      ? [{ id: "discover", name: "发现 Skills" }]
+      : folder === UNFILED
+        ? [{ id: UNFILED, name: "未分类" }]
+        : path;
+
+  function submitDiscover(keyword: string) {
+    const next = keyword.trim();
+    if (next.length < 2) return;
+    setDiscoverDraft(next);
+    setDiscoverRequest({ keyword: next, id: Date.now() });
+  }
+
+  // 顶栏唯一的搜索框，作用域随 Tab 切换（D2-A）。
+  const search =
+    tab === "discover" ? (
+      <TopbarSearch
+        ref={searchRef}
+        value={discoverDraft}
+        appliedValue={discoverRequest?.keyword ?? ""}
+        onChange={setDiscoverDraft}
+        onSearch={() => submitDiscover(discoverDraft)}
+        placeholder="搜索 skills.sh，例如 brainstorming"
+        ariaLabel="搜索 skills.sh"
+      />
+    ) : (
+      <TopbarSearch
+        ref={searchRef}
+        value={query}
+        appliedValue={appliedQuery}
+        total={total}
+        onChange={setQuery}
+        onSearch={() => {
+          const next = query.trim();
+          update({ q: next }, "replace");
+          setQuery(next);
+        }}
+        placeholder="搜索名称、来源、标签或备注"
+        ariaLabel="搜索我的 Skills"
+      />
+    );
 
   function goToRoot() {
     update({ tab: "library", folder: null, tag: null, q: "", partialOnly: false }, "push");
@@ -219,27 +265,25 @@ export function SkillsView(props: Props) {
         stats,
         unfiledCount,
         memosInbox: props.memosInbox,
-        actionLabel: "搜索 Skills",
         onManageTags: () => setTagManagerOpen(true),
-        onCreate: openDiscover,
         onFolder: (id) => update({ folder: id, tab: "library" }, "push"),
         onFolderCreated: addVisibleFolder,
         onFolderDeleted: removeVisibleFolder,
         onTag: (name) => update({ tag: name }, "push"),
       }}
-      path={path}
+      path={trail}
+      count={tab === "library" ? (loading ? null : total) : undefined}
+      search={search}
+      primary={{
+        label: "发现 Skill",
+        icon: <ToolCaseIcon size={14} />,
+        onClick: () => {
+          openDiscover();
+          searchRef.current?.focus();
+        },
+      }}
       onRoot={goToRoot}
       onPathFolder={(id) => update({ folder: id }, "push")}
-      actions={
-        <button
-          type="button"
-          onClick={openDiscover}
-          className="btn btn-primary btn-sm sm:h-10 sm:px-4 sm:text-[13.5px]"
-        >
-          <ToolCaseIcon size={14} />
-          搜索 Skills
-        </button>
-      }
       overlay={
         <>
           {drawer && (
@@ -276,21 +320,6 @@ export function SkillsView(props: Props) {
         </>
       }
     >
-      <CollectionMasthead
-        label={tab === "discover" ? "Discover" : "Skills"}
-        title={tab === "discover" ? "发现 Skills" : heading}
-        description={
-          tab === "discover"
-            ? "搜索 skills.sh，把安装命令、仓库和 SKILL.md 快照收进自己的库。"
-            : "按文件夹、标签和更新时间整理你的技能库。"
-        }
-        count={tab === "discover" ? "100" : total}
-        unit={tab === "discover" ? "条上限" : "条"}
-        note={
-          tab === "library" && stats.thisWeek > 0 ? `本周 +${stats.thisWeek}` : null
-        }
-      />
-
       <div className="skill-switcher">
         <div role="tablist" aria-label="Skills 视图" className="skill-tabs">
           <button
@@ -302,7 +331,7 @@ export function SkillsView(props: Props) {
             className="skill-tab"
           >
             <ToolCaseIcon size={14} />
-            搜索 Skills
+            发现 Skills
           </button>
           <button
             type="button"
@@ -325,14 +354,15 @@ export function SkillsView(props: Props) {
       {tab === "discover" ? (
         <SkillDiscovery
           savedExternalIds={savedExternalIds}
+          request={discoverRequest}
+          draft={discoverDraft}
+          onPickKeyword={submitDiscover}
           onOpenDetail={setDrawer}
         />
       ) : (
         <SkillsLibraryTab
           query={query}
           setQuery={setQuery}
-          searchRef={searchRef}
-          appliedQuery={appliedQuery}
           folder={folder}
           tag={tag}
           sort={sort}

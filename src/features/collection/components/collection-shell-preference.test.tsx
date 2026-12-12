@@ -15,8 +15,8 @@ vi.mock("./collection-sidebar", () => ({
 vi.mock("./mobile-bottom-nav", () => ({ MobileBottomNav: () => null }));
 vi.mock("./mobile-directory-sheet", () => ({ MobileDirectorySheet: () => null }));
 
-const sidebar = { kind: "site", email: "test@example.com", tags: [], tag: null, onCreate: vi.fn(), onTag: vi.fn() } as unknown as SidebarConfig;
-const shell = <CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} actions={null}>内容</CollectionShell>;
+const sidebar = { kind: "site", email: "test@example.com", tags: [], tag: null, onTag: vi.fn() } as unknown as SidebarConfig;
+const shell = <CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} search={null} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }}>内容</CollectionShell>;
 
 afterEach(() => {
   sidebarRenders.collapsed = [];

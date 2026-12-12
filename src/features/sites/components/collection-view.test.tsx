@@ -329,7 +329,7 @@ describe("CollectionView folder view mode", () => {
     expect(screen.queryByText("子文件夹")).not.toBeInTheDocument();
   });
 
-  it("shows a created folder in the sidebar and main tree before refresh", async () => {
+  it("shows a created folder in the sidebar before refresh without repeating it in the root view", async () => {
     render(
       <CollectionView
         {...baseProps}
@@ -348,7 +348,7 @@ describe("CollectionView folder view mode", () => {
     });
 
     expect(screen.getByTestId("sidebar-folder-fresh")).toBeInTheDocument();
-    expect(within(screen.getByTestId("main")).getByText("新文件夹")).toBeInTheDocument();
+    expect(within(screen.getByTestId("main")).queryByText("新文件夹")).not.toBeInTheDocument();
 
     await act(async () => {
       shellState.sidebar?.onFolder("fresh");

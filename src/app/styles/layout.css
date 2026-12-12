@@ -139,7 +139,7 @@
 
 .account-row svg { color: var(--muted); }
 .account-theme .segmented button { min-height: 44px; padding-inline: 10px; }
-.account-page { min-height: calc(100dvh - 66px); }
+.account-page { min-height: calc(100dvh - 56px); }
 
 
 .topbar {
@@ -165,9 +165,10 @@
 
 .topbar-inner {
   display: flex;
-  height: 66px;
+  position: relative;
+  height: 56px;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
 }
 
@@ -179,7 +180,6 @@
 
 @media (min-width: 1024px) {
   .topbar-inner {
-    height: 76px;
     padding: 0 max(48px, env(safe-area-inset-right)) 0 max(48px, env(safe-area-inset-left));
   }
 }
@@ -191,24 +191,24 @@
 }
 
 .page-content {
-  padding: 30px max(20px, env(safe-area-inset-right)) calc(84px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  padding: 16px max(20px, env(safe-area-inset-right)) calc(84px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 
 @media (min-width: 640px) {
   .page-content {
-    padding: 42px max(32px, env(safe-area-inset-right)) calc(100px + env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left));
+    padding: 20px max(32px, env(safe-area-inset-right)) calc(100px + env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left));
   }
 }
 
 @media (min-width: 1024px) {
   .page-content {
-    padding: 56px max(48px, env(safe-area-inset-right)) calc(120px + env(safe-area-inset-bottom)) max(48px, env(safe-area-inset-left));
+    padding: 24px max(48px, env(safe-area-inset-right)) calc(120px + env(safe-area-inset-bottom)) max(48px, env(safe-area-inset-left));
   }
 }
 
 @media (min-width: 1440px) {
   .page-content {
-    padding: 68px max(64px, env(safe-area-inset-right)) calc(140px + env(safe-area-inset-bottom)) max(64px, env(safe-area-inset-left));
+    padding: 24px max(64px, env(safe-area-inset-right)) calc(140px + env(safe-area-inset-bottom)) max(64px, env(safe-area-inset-left));
   }
 }
 
@@ -219,114 +219,6 @@
   text-transform: uppercase;
   color: color-mix(in srgb, var(--muted) 84%, transparent);
 }
-
-/* ---------- Masthead ---------- */
-
-.masthead {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  align-items: end;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-@media (min-width: 900px) {
-  .masthead {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 32px;
-    padding-bottom: 18px;
-  }
-}
-
-.masthead::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  width: 64px;
-  height: 2px;
-  background: var(--ink);
-}
-
-.page-title {
-  font-family: var(--font-display);
-  font-size: clamp(2rem, 5vw, 2.4rem);
-  line-height: 1.02;
-  font-weight: 500;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
-}
-
-@media (min-width: 900px) {
-  .page-title {
-    font-size: clamp(2.7rem, 5.6vw, 5rem);
-  }
-}
-
-.page-title em {
-  font-style: italic;
-  letter-spacing: 0.01em;
-}
-
-.page-description {
-  margin-top: 16px;
-  max-width: 34rem;
-  font-size: 15.5px;
-  line-height: 1.75;
-  color: var(--muted);
-}
-
-.stat-block {
-  display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  padding-left: 0;
-}
-
-@media (min-width: 900px) {
-  .stat-block {
-    min-width: 11rem;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    border-left: 1px solid var(--border);
-    padding-left: 32px;
-  }
-}
-
-.stat-number {
-  font-family: var(--font-display);
-  font-size: clamp(3.4rem, 7vw, 6.4rem);
-  line-height: 0.8;
-  font-weight: 500;
-  letter-spacing: -0.055em;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.stat-unit {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-
-@media (min-width: 900px) {
-  .stat-unit {
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
-    width: 100%;
-  }
-}
-
-.masthead-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 30px;
-}
-
 
 /* ---------- Sidebar ---------- */
 
@@ -393,48 +285,6 @@
   justify-content: space-between;
   padding: 0 9px;
   margin-bottom: 6px;
-}
-
-.side-action {
-  display: flex;
-  height: 38px;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 10px;
-  background: var(--ink);
-  color: var(--bg);
-  font-size: 13px;
-  font-weight: 550;
-  box-shadow: 0 18px 30px -24px color-mix(in srgb, var(--ink) 95%, transparent);
-  transition:
-    transform 190ms var(--ease-out-soft),
-    box-shadow 190ms ease;
-}
-
-@media (hover: hover) {
-  .side-action:hover {
-    transform: translateY(var(--lift-md));
-    box-shadow: 0 24px 36px -24px color-mix(in srgb, var(--ink) 92%, transparent);
-  }
-}
-
-.side-action:active {
-  transform: translateY(0) scale(0.985);
-}
-
-.side-action.is-compact {
-  width: 38px;
-  height: 38px;
-  margin-inline: auto;
-  gap: 0;
-  border-radius: 11px;
-}
-
-.side-action-secondary.is-compact {
-  width: 38px;
-  margin-inline: auto;
 }
 
 .kind-switch {

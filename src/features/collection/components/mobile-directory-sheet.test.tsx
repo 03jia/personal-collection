@@ -15,7 +15,7 @@ const base = {
   folders: [{ id: "parent", name: "设计", parentId: null, position: 0, count: 2 }, { id: "child", name: "参考", parentId: "parent", position: 0, count: 1 }],
   folder: null, tags: [{ name: "阅读", count: 2 }], tag: null,
   stats: { total: 3, thisWeek: 0 }, unfiledCount: 0,
-  onCreate: vi.fn(), onTag: vi.fn(), onFolder: folderSelected, onManageTags: vi.fn(),
+  onTag: vi.fn(), onFolder: folderSelected, onManageTags: vi.fn(),
 };
 
 it.each(["site", "skill"] as const)("keeps %s folder management mounted beneath its child dialog", async (kind) => {
@@ -45,7 +45,7 @@ it.each(["site", "skill"] as const)("keeps %s folder management mounted beneath 
 it("browses memo tag categories without closing, and closes only after a filter selection", async () => {
   const user = userEvent.setup(); const close = vi.fn(); const view = vi.fn(); const manage = vi.fn();
   const memo: SidebarConfig = { kind: "memos", email: base.email, settings: base.settings, tags: [], tag: null,
-    onTag: vi.fn(), onCreate: vi.fn(), memoView: "all", memoTotals: { note: 2, inbox: 1, done: 3, today: 2 },
+    onTag: vi.fn(), memoView: "all", memoTotals: { note: 2, inbox: 1, done: 3, today: 2 },
     memoTags: [{ type: "note", name: "灵感", count: 2 }, { type: "todo", name: "稍后", count: 1 }],
     onMemoTag: vi.fn(), onMemoView: view, onManageMemoTags: manage };
   render(<MobileDirectorySheet sidebar={memo} onClose={close} />);

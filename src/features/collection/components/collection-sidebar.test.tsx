@@ -23,7 +23,7 @@ const baseProps: SidebarProps = {
   settings: { displayName: "测试账号", avatarUrl: null },
   folders: [], tags: [], folder: null, tag: null,
   stats: { total: 0, thisWeek: 0 }, unfiledCount: 0,
-  onCreate: vi.fn(), onFolder: vi.fn(), onTag: vi.fn(),
+  onFolder: vi.fn(), onTag: vi.fn(),
 };
 
 describe("CollectionSidebar memos", () => {
@@ -77,7 +77,7 @@ describe("CollectionSidebar memos", () => {
     const onNavigate = vi.fn();
     render(<CollectionSidebar
       kind="memos" email={baseProps.email} settings={baseProps.settings}
-      onCreate={vi.fn()} onTag={onTag} onMemoTag={onTag} onManageMemoTags={vi.fn()} onNavigate={onNavigate}
+      onTag={onTag} onMemoTag={onTag} onManageMemoTags={vi.fn()} onNavigate={onNavigate}
       memoView="inbox" onMemoView={onMemoView}
       memoTotals={{ note: 7, inbox: 2, done: 3, today: 4 }} tag="标签9"
       tags={[]} memoTags={Array.from({ length: 10 }, (_, i) => ({ type: "todo", name: `标签${i}`, count: 10 - i }))}
@@ -110,7 +110,7 @@ describe("CollectionSidebar memos", () => {
     const onNavigate = vi.fn();
     render(<CollectionSidebar kind="memos" email={baseProps.email} settings={baseProps.settings}
       memoView={memoView} memoTotals={{ note: 7, inbox: 2, done: 3 }} onMemoView={onMemoView}
-      onCreate={vi.fn()} onTag={vi.fn()} onNavigate={onNavigate} tags={[]} tag={null}
+      onTag={vi.fn()} onNavigate={onNavigate} tags={[]} tag={null}
       memoTags={[]} onMemoTag={vi.fn()} onManageMemoTags={vi.fn()} />);
     const navigation = within(screen.getByRole("navigation", { name: "随记视图" }));
     const todos = within(navigation.getByRole("group", { name: "待办" }));

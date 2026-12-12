@@ -5,11 +5,6 @@
     padding: 28px max(20px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   }
 
-  .memo-heading {
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 20px;
-  }
-
   .memo-sync-panel {
     margin-top: 20px;
     border-bottom: 1px solid var(--border);

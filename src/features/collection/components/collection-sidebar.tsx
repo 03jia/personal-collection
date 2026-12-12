@@ -3,14 +3,11 @@
 import { useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import {
-  BookmarkIcon,
   GlobeIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   NotebookPenIcon,
-  PlusIcon,
   SettingsIcon,
-  UploadIcon,
   ToolCaseIcon,
 } from "@/components/icons";
 import { Brand } from "@/components/brand";
@@ -40,12 +37,10 @@ type SharedSidebarConfig = {
   tags: { name: string; count: number }[];
   tag: string | null;
   memosInbox?: number;
-  onCreate: () => void;
   onImport?: () => void;
   onBookmarklet?: () => void;
   onManageTags?: () => void;
   onTag: (name: string | null) => void;
-  actionLabel?: string;
 };
 
 export type SidebarConfig = SharedSidebarConfig &
@@ -175,61 +170,6 @@ export function CollectionSidebar(props: SidebarProps) {
           )}
         </Link>
       </nav>
-
-      <button
-        type="button"
-        onClick={() => {
-          props.onCreate();
-          props.onNavigate?.();
-        }}
-        className={cn("side-action mt-4", collapsed && "is-compact")}
-        aria-label={props.actionLabel ?? "新增收藏"}
-        title={collapsed ? (props.actionLabel ?? "新增收藏") : undefined}
-      >
-        <PlusIcon size={15} />
-        {!collapsed && (props.actionLabel ?? "新增收藏")}
-      </button>
-
-      {(props.onImport || props.onBookmarklet) && (
-        <div
-          className={cn(
-            "mt-2 grid gap-1.5",
-            collapsed ? "grid-cols-1" : "grid-cols-2",
-          )}
-        >
-          {props.onImport && (
-            <button
-              type="button"
-              onClick={() => {
-                props.onImport?.();
-                props.onNavigate?.();
-              }}
-              className={cn("side-action-secondary", collapsed && "is-compact")}
-              aria-label="导入书签"
-              title={collapsed ? "导入书签" : undefined}
-            >
-              <UploadIcon size={13} />
-              {!collapsed && "导入书签"}
-            </button>
-          )}
-
-          {props.onBookmarklet && (
-            <button
-              type="button"
-              onClick={() => {
-                props.onBookmarklet?.();
-                props.onNavigate?.();
-              }}
-              className={cn("side-action-secondary", collapsed && "is-compact")}
-              aria-label="一键保存"
-              title={collapsed ? "一键保存" : undefined}
-            >
-              <BookmarkIcon size={13} />
-              {!collapsed && "一键保存"}
-            </button>
-          )}
-        </div>
-      )}
 
       <CollectionDirectory config={props} collapsed={collapsed} onNavigate={props.onNavigate} />
 

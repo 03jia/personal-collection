@@ -15,12 +15,12 @@ const sidebar: SidebarConfig = {
   settings: { displayName: null, avatarUrl: null },
   folders: [], tags: [], folder: null, tag: null,
   stats: { total: 0, thisWeek: 0 }, unfiledCount: 0,
-  onCreate: vi.fn(), onFolder: vi.fn(), onTag: vi.fn(),
+  onFolder: vi.fn(), onTag: vi.fn(),
 };
 
 it("closes mobile navigation from inside or with Escape and returns focus to its trigger", async () => {
   const user = userEvent.setup();
-  render(<CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} actions={null}>内容</CollectionShell>);
+  render(<CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} search={null} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }}>内容</CollectionShell>);
   const trigger = screen.getByRole("button", { name: "打开目录" });
   await user.click(trigger);
   let dialog = screen.getByRole("dialog", { name: "目录" });
@@ -47,7 +47,7 @@ it("closes the directory and releases scroll lock when switching to desktop, the
   const media = { matches: false, addEventListener: (_: string, fn: () => void) => listeners.add(fn), removeEventListener: (_: string, fn: () => void) => listeners.delete(fn) };
   vi.stubGlobal("matchMedia", () => media);
   try {
-    const { unmount } = render(<CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} actions={null}>内容</CollectionShell>);
+    const { unmount } = render(<CollectionShell sidebar={sidebar} path={[]} onRoot={vi.fn()} search={null} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }}>内容</CollectionShell>);
     await userEvent.setup().click(screen.getByRole("button", { name: "打开目录" }));
     expect(document.body.style.overflow).toBe("hidden");
     act(() => { media.matches = true; listeners.forEach((fn) => fn()); });
