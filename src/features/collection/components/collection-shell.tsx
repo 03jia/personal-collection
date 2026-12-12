@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 import * as m from "motion/react-m";
 import { Brand } from "@/components/brand";
-import { ChevronDownIcon, ChevronIcon } from "@/components/icons";
+import { ChevronIcon } from "@/components/icons";
 import type { PrimaryActionConfig } from "@/components/primary-action";
 import { Topbar } from "@/components/topbar";
 import type { MemoViewFilter } from "@/features/memos/schema";
@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
 import { AppDock } from "./app-dock";
 import { FolderNavMenu } from "./folder-nav-menu";
 import { TagNavMenu } from "./tag-nav-menu";
+import { MemoTagNavMenu } from "@/features/memos/components/memo-tag-nav-menu";
 import type { SidebarConfig } from "./collection-sidebar";
-import { MobileDirectorySheet } from "./mobile-directory-sheet";
 
 const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", memos: "随记" } as const;
 
@@ -21,7 +21,7 @@ type Crumb = { id: string; name: string };
 
 /**
  * 页面骨架（布局重构步骤 1）：顶部栏（品牌 ｜ 类型导航 ｜ 视图工具）+ 正文 + 底部 Dock。
- * 侧栏已退役；文件夹、标签与管理入口暂由「打开目录」面板承载，步骤 2–3 改为悬浮浮层。
+ * 侧栏已退役；文件夹、标签与管理入口都在顶部悬浮浮层里（手机为底部面板）。
  */
 export function CollectionShell({
   sidebar, path, onRoot, onPathFolder, count, search, primary, tools, overlay, children,
@@ -42,8 +42,6 @@ export function CollectionShell({
   rootLabel?: string;
   contentClassName?: string;
 }) {
-  const [directoryOpen, setDirectoryOpen] = useState(false);
-
   const root = rootLabel ?? ROOT_LABELS[sidebar.kind];
   const current = path.at(-1);
   const ancestors = path.slice(0, -1);
@@ -58,16 +56,10 @@ export function CollectionShell({
       <Topbar>
         <div className="topbar-inner app-topbar">
           <Brand href="/" subtitle={meta} className="app-brand min-w-0" />
-          <ShellNav
-            sidebar={sidebar}
-            onRoot={onRoot}
-            directoryOpen={directoryOpen}
-            onOpenDirectory={() => setDirectoryOpen(true)}
-          />
+          <ShellNav sidebar={sidebar} onRoot={onRoot} />
           <div className="app-topbar-tools">{tools}</div>
         </div>
       </Topbar>
-      {directoryOpen && <MobileDirectorySheet sidebar={sidebar} onClose={() => setDirectoryOpen(false)} />}
       <main id="main" tabIndex={-1} className="min-w-0">
         <div className={contentClassName}>
           <div className="path-bar" data-kind={sidebar.kind}>
@@ -102,27 +94,8 @@ export function CollectionShell({
   );
 }
 
-/** 顶部类型导航：网站 / Skills 为「全部 ｜ 文件夹 ▾ ｜ 标签 ▾」；随记标签暂由目录面板承载（步骤 6 改浮层）。 */
-function ShellNav({ sidebar, onRoot, directoryOpen, onOpenDirectory }: {
-  sidebar: SidebarConfig;
-  onRoot: () => void;
-  directoryOpen: boolean;
-  onOpenDirectory: () => void;
-}) {
-  const directory = (label: string) => (
-    <button
-      type="button"
-      onClick={onOpenDirectory}
-      aria-label="打开目录"
-      aria-haspopup="dialog"
-      aria-expanded={directoryOpen}
-      className="top-nav-item"
-    >
-      <span>{label}</span>
-      <ChevronDownIcon size={12} className="opacity-60" />
-    </button>
-  );
-
+/** 顶部类型导航：网站 / Skills 为「全部 ｜ (发现) ｜ 文件夹 ▾ ｜ 标签 ▾」；随记为视图胶囊 + 「标签 ▾」。 */
+function ShellNav({ sidebar, onRoot }: { sidebar: SidebarConfig; onRoot: () => void }) {
   if (sidebar.kind === "memos") {
     const totals = sidebar.memoTotals;
     const chip = (view: MemoViewFilter, label: string, count: number | undefined) => (
@@ -144,7 +117,14 @@ function ShellNav({ sidebar, onRoot, directoryOpen, onOpenDirectory }: {
           {chip("done", "已完成", totals.done)}
         </div>
         {chip("today", "今日记录", totals.today)}
-        {directory("标签")}
+        <MemoTagNavMenu
+          tags={sidebar.memoTags}
+          view={sidebar.memoView}
+          tag={sidebar.tag}
+          tagType={sidebar.memoTagType}
+          onSelect={sidebar.onMemoTag}
+          onManage={sidebar.onManageMemoTags}
+        />
       </nav>
     );
   }

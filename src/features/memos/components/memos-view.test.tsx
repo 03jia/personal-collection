@@ -83,12 +83,12 @@ const memo: Memo = {
   updatedAt: "2026-11-28T01:00:00.000Z",
 };
 
-/** 返回已打开的目录面板；未打开时从顶部导航打开。 */
+/** 返回已打开的顶部「标签」浮层；未打开时点击打开（布局重构步骤 6）。 */
 async function directory(user: ReturnType<typeof userEvent.setup>) {
-  const open = screen.queryByRole("dialog", { name: "目录" });
-  if (open) return within(open);
-  await user.click(screen.getByRole("button", { name: "打开目录" }));
-  return within(screen.getByRole("dialog", { name: "目录" }));
+  const panel = () => document.querySelector<HTMLElement>(".hover-menu-panel");
+  if (panel()) return within(panel()!);
+  await user.click(screen.getByRole("button", { name: "标签" }));
+  return within(panel()!);
 }
 
 describe("MemosView tags", () => {
@@ -363,13 +363,11 @@ describe("MemosView filters", () => {
     expect(screen.getByRole("button", { name: "今日记录" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("closes the mobile drawer after selecting a memo view and keeps a visible filter summary", async () => {
+  it("selects a memo view from the topbar and keeps the page heading in sync", async () => {
     const user = userEvent.setup();
     renderView();
-    await user.click(screen.getByRole("button", { name: "打开目录" }));
-    const drawer = within(screen.getByRole("dialog", { name: "目录" }));
-    await user.click(drawer.getByRole("button", { name: "已完成" }));
-    expect(screen.queryByRole("dialog", { name: "目录" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "打开目录" })).toBeNull();
+    await user.click(within(screen.getByRole("navigation", { name: "随记导航" })).getByRole("button", { name: "已完成" }));
     expect(screen.getByRole("heading", { name: "已完成", level: 1 })).toBeInTheDocument();
     expect(listMemosAction).toHaveBeenLastCalledWith({ status: "done", offset: 0 });
   });

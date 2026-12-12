@@ -26,7 +26,7 @@ const memos: SidebarConfig = {
   settings: { displayName: null, avatarUrl: null },
   tags: [], tag: null, onTag: vi.fn(),
   memoView: "all", memoTotals: { note: 1, inbox: 0, done: 0, today: 0 }, onMemoView: vi.fn(),
-  memoTags: [], onMemoTag: vi.fn(), onManageMemoTags: vi.fn(),
+  memoTags: [{ type: "note", name: "灵感", count: 1 }], onMemoTag: vi.fn(), onManageMemoTags: vi.fn(),
 };
 
 function renderShell(props: Partial<React.ComponentProps<typeof CollectionShell>> = {}) {
@@ -37,27 +37,17 @@ function renderShell(props: Partial<React.ComponentProps<typeof CollectionShell>
   );
 }
 
-it("opens the memo directory from the topbar, traps focus and returns it to the trigger", async () => {
+it("opens memo tags from a topbar hover menu and closes it with Escape", async () => {
   const user = userEvent.setup();
   renderShell({ sidebar: memos });
-  const trigger = screen.getByRole("button", { name: "打开目录" });
+  expect(screen.queryByRole("button", { name: "打开目录" })).toBeNull();
+  const trigger = within(screen.getByRole("navigation", { name: "随记导航" })).getByRole("button", { name: "标签" });
   await user.click(trigger);
-  let dialog = screen.getByRole("dialog", { name: "目录" });
-  expect(dialog).toContainElement(document.activeElement as HTMLElement);
-  expect(document.body.style.overflow).toBe("hidden");
-  await user.click(within(dialog).getByRole("button", { name: "关闭目录" }));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(trigger).toHaveFocus();
-  expect(document.body.style.overflow).not.toBe("hidden");
-
-  await user.click(trigger);
-  dialog = screen.getByRole("dialog", { name: "目录" });
-  const buttons = within(dialog).getAllByRole("button");
-  buttons.at(-1)!.focus();
-  await user.tab();
-  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(document.querySelector(".hover-menu-panel")).not.toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(document.querySelector(".hover-menu-panel")).toBeNull();
   expect(trigger).toHaveFocus();
 });
 

@@ -543,6 +543,11 @@ export function MemosView({
           setTimeout(() => captureRef.current?.querySelector<HTMLTextAreaElement>("div:not([hidden]) > section > textarea")?.focus(), 0);
         },
       }}
+      tools={
+        <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(true)}>
+          <CalendarIcon size={15} />{selectedDate ?? "选择日期"}
+        </button>
+      }
       contentClassName="memo-page"
     >
         <div ref={captureRef}>
@@ -564,9 +569,6 @@ export function MemosView({
 
         <div className="memo-toolbar flex-wrap items-center justify-between gap-y-3 pb-3">
           <p className="text-[13px] text-muted" aria-live="polite">{busy ? "正在查找…" : error ? "暂时无法读取随记" : `共 ${total} 条随记`}</p>
-          <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(true)}>
-            <CalendarIcon size={15} />{selectedDate ?? "选择日期"}
-          </button>
         </div>
 
         {hasFilters && (
