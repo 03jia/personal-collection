@@ -90,7 +90,6 @@ export function SkillsLibraryTab({
   sort,
   onlyPartial,
   folders,
-  tags,
   stats,
   partialCount,
   items,
@@ -231,11 +230,25 @@ export function SkillsLibraryTab({
             type="button"
             onClick={() => void handleRefreshAll()}
             disabled={batchRefreshing || total === 0}
-            className="btn btn-secondary btn-sm"
+            title={batchRefreshing ? "刷新中…" : "刷新全部（最多 200 条）"}
+            className="icon-button disabled:opacity-50"
           >
-            <RefreshIcon size={13} />
-            {batchRefreshing ? "刷新中…" : "刷新全部"}
+            <RefreshIcon size={15} className={batchRefreshing ? "animate-spin" : undefined} />
+            <span className="sr-only">{batchRefreshing ? "刷新中…" : "刷新全部"}</span>
           </button>
+
+          {/* 信息完整性是状态筛选，不是标签；标签筛选在顶部「标签 ▾」浮层。 */}
+          {showPartialFilter && (
+            <button
+              type="button"
+              aria-pressed={onlyPartial}
+              onClick={() => update({ partialOnly: !onlyPartial }, "replace")}
+              className={cn("skill-partial-toggle", onlyPartial && "is-on")}
+            >
+              只看信息不完整
+              <span className="font-mono text-[10px] tabular-nums opacity-70">{partialCount}</span>
+            </button>
+          )}
 
           {(query || folder || tag || onlyPartial) && (
             <button type="button" onClick={resetFilters} className="btn btn-ghost btn-sm">
@@ -257,41 +270,6 @@ export function SkillsLibraryTab({
           )}
         </div>
       </div>
-
-      {(tags.length > 0 || showPartialFilter) && (
-        <div className="enter enter-2 mt-4 flex flex-wrap items-center gap-2">
-          {/* 信息完整性是状态筛选，不是分类，排在最前并用虚线边框区分于标签 */}
-          {showPartialFilter && (
-            <button
-              type="button"
-              aria-pressed={onlyPartial}
-              onClick={() => update({ partialOnly: !onlyPartial }, "replace")}
-              className={cn(
-                "chip border-dashed",
-                onlyPartial ? "border-accent bg-accent/10 text-accent" : "text-muted",
-              )}
-            >
-              只看信息不完整
-              <span className="font-mono text-[10px] tabular-nums opacity-70">
-                {partialCount}
-              </span>
-            </button>
-          )}
-          {tags.map((item) => (
-            <button
-              key={item.name}
-              type="button"
-              onClick={() => update({ tag: tag === item.name ? null : item.name }, "push")}
-              className={cn("chip", tag === item.name && "chip-active")}
-            >
-              #{item.name}
-              <span className="font-mono text-[10px] tabular-nums opacity-55">
-                {item.count}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
 
       {selecting && (
         <SelectionBar
@@ -316,6 +294,7 @@ export function SkillsLibraryTab({
 
       <SkillsLibraryList
         items={items}
+        folders={folders}
         total={total}
         loading={loading}
         loadingMore={loadingMore}

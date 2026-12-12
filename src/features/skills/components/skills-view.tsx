@@ -260,6 +260,7 @@ export function SkillsView(props: Props) {
         icon: <ToolCaseIcon size={14} />,
         onClick: openDiscover,
       }}
+      contentClassName="page-content pb-28"
       onRoot={goToRoot}
       onPathFolder={(id) => update({ folder: id }, "push")}
       overlay={
