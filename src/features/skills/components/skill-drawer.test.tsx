@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   clearCollectionCache,
@@ -10,6 +10,8 @@ import {
 const mocks = vi.hoisted(() => ({
   copyText: vi.fn(),
   saveSkillAction: vi.fn(),
+  updateSavedSkillAction: vi.fn(),
+  readSavedSkillDetail: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
   refresh: vi.fn(),
@@ -22,8 +24,12 @@ vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: mocks.success, error: mocks.error }),
 }));
 vi.mock("@/lib/clipboard", () => ({ copyText: mocks.copyText }));
-vi.mock("@/features/settings/actions", () => ({ generateSiteIntroAction: vi.fn() }));
-vi.mock("../actions", () => ({ saveSkillAction: mocks.saveSkillAction }));
+vi.mock("@/features/settings/actions", () => ({ generateSkillIntroAction: vi.fn() }));
+vi.mock("../actions", () => ({
+  saveSkillAction: mocks.saveSkillAction,
+  updateSavedSkillAction: mocks.updateSavedSkillAction,
+}));
+vi.mock("../read-skills", () => ({ readSavedSkillDetail: mocks.readSavedSkillDetail }));
 vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn() }));
 
 import { SkillDrawer, type SkillDetailData } from "./skill-drawer";
@@ -50,6 +56,22 @@ function renderDrawer() {
       folders={[]}
       suggestions={[]}
       existing={null}
+      onClose={vi.fn()}
+    />,
+  );
+}
+
+const library = { userId: "user-1", id: "skill-1", updatedAt: "2026-01-01T00:00:00.000Z" };
+const existing = { id: library.id, folderId: null, tags: ["开发"], note: "初始备注" };
+
+function renderSavedDrawer(saved = library) {
+  return render(
+    <SkillDrawer
+      detail={{ ...detail, skillMd: null }}
+      folders={[]}
+      suggestions={[]}
+      existing={existing}
+      library={saved}
       onClose={vi.fn()}
     />,
   );
@@ -119,5 +141,111 @@ describe("SkillDrawer SKILL.md copy", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("SkillDrawer saved Markdown", () => {
+  beforeEach(() => {
+    clearCollectionCache();
+    vi.resetAllMocks();
+    mocks.updateSavedSkillAction.mockResolvedValue({ ok: true });
+  });
+
+  it("opens with metadata and organizes the saved entry while Markdown loads", async () => {
+    const response = new Promise(() => {});
+    mocks.readSavedSkillDetail.mockReturnValue(response);
+    const user = userEvent.setup();
+
+    renderSavedDrawer();
+
+    expect(screen.getByRole("heading", { name: "tdd" })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("正在读取 SKILL.md");
+    expect(screen.getByDisplayValue("初始备注")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "保存修改" }));
+    expect(mocks.updateSavedSkillAction).toHaveBeenCalledExactlyOnceWith(library.id, {
+      folderId: null,
+      tagNames: ["开发"],
+      note: "初始备注",
+    });
+    expect(mocks.saveSkillAction).not.toHaveBeenCalled();
+  });
+
+  it("deduplicates a pending read and reuses its result after reopening", async () => {
+    let resolveRead: (result: unknown) => void = () => {};
+    mocks.readSavedSkillDetail.mockReturnValue(new Promise((resolve) => { resolveRead = resolve; }));
+    renderSavedDrawer().unmount();
+    const drawer = renderSavedDrawer();
+    expect(mocks.readSavedSkillDetail).toHaveBeenCalledExactlyOnceWith(library.userId, library.id);
+
+    resolveRead({ ok: true, skillMd: "# 保存的正文", updatedAt: library.updatedAt });
+    expect(await screen.findByText("# 保存的正文")).toBeVisible();
+
+    drawer.unmount();
+    renderSavedDrawer();
+    expect(screen.getByText("# 保存的正文")).toBeVisible();
+    expect(mocks.readSavedSkillDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a late response after clearing the collection cache", async () => {
+    let resolveOld: (result: unknown) => void = () => {};
+    mocks.readSavedSkillDetail
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce({ ok: true, skillMd: "# 新正文", updatedAt: library.updatedAt });
+    const drawer = renderSavedDrawer();
+
+    act(() => clearCollectionCache());
+    expect(await screen.findByText("# 新正文")).toBeVisible();
+    await act(async () => resolveOld({ ok: true, skillMd: "# 旧正文", updatedAt: library.updatedAt }));
+    expect(screen.queryByText("# 旧正文")).not.toBeInTheDocument();
+
+    drawer.unmount();
+    renderSavedDrawer();
+    expect(screen.getByText("# 新正文")).toBeVisible();
+    expect(mocks.readSavedSkillDetail).toHaveBeenCalledTimes(2);
+  });
+
+  it("isolates cached Markdown by account and version", async () => {
+    const updatedAt = "2026-01-02T00:00:00.000Z";
+    mocks.readSavedSkillDetail
+      .mockResolvedValueOnce({ ok: true, skillMd: "# 账号一正文", updatedAt: library.updatedAt })
+      .mockResolvedValueOnce({ ok: true, skillMd: "# 新版本正文", updatedAt })
+      .mockResolvedValueOnce({ ok: true, skillMd: "# 账号二正文", updatedAt });
+    const first = renderSavedDrawer();
+    expect(await screen.findByText("# 账号一正文")).toBeVisible();
+    first.unmount();
+    const changed = renderSavedDrawer({ ...library, updatedAt });
+    expect(await screen.findByText("# 新版本正文")).toBeVisible();
+    changed.unmount();
+
+    renderSavedDrawer({ ...library, userId: "user-2", updatedAt });
+
+    expect(screen.queryByText("# 新版本正文")).not.toBeInTheDocument();
+    expect(await screen.findByText("# 账号二正文")).toBeVisible();
+    expect(mocks.readSavedSkillDetail).toHaveBeenCalledTimes(3);
+  });
+
+  it("allows retry after a temporary read failure", async () => {
+    mocks.readSavedSkillDetail
+      .mockResolvedValueOnce({ ok: false, message: "加载失败，请检查网络后重试" })
+      .mockResolvedValueOnce({ ok: true, skillMd: "# 已恢复", updatedAt: library.updatedAt });
+    const user = userEvent.setup();
+    renderSavedDrawer();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("加载失败");
+    await user.click(screen.getByRole("button", { name: "重试" }));
+
+    expect(await screen.findByText("# 已恢复")).toBeVisible();
+    expect(mocks.readSavedSkillDetail).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not repeat a request after authentication expires", async () => {
+    mocks.readSavedSkillDetail.mockResolvedValueOnce({
+      ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录",
+    });
+    renderSavedDrawer();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "保存修改" })).toBeDisabled());
+    expect(mocks.error).toHaveBeenCalledWith("登录状态已失效", expect.anything());
+    expect(mocks.readSavedSkillDetail).toHaveBeenCalledTimes(1);
   });
 });

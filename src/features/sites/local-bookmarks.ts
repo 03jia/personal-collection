@@ -4,6 +4,8 @@ import path from "node:path";
 
 export const MAX_LOCAL_BOOKMARKS_BYTES = 5 * 1024 * 1024;
 
+export class LocalBookmarkError extends Error {}
+
 export type LocalBookmarkSource = {
   id: string;
   browser: string;
@@ -83,10 +85,10 @@ export function listLocalBookmarkSources(): LocalBookmarkSource[] {
 
 export function readLocalBookmarks(id: string): string {
   const source = candidates().find((entry) => entry.id === id);
-  if (!source) throw new Error("没有找到这个浏览器的书签文件");
+  if (!source) throw new LocalBookmarkError("没有找到这个浏览器的书签文件");
 
   if (statSync(source.file).size > MAX_LOCAL_BOOKMARKS_BYTES) {
-    throw new Error("书签文件超过 5MB，请改用导出 HTML 的方式");
+    throw new LocalBookmarkError("书签文件超过 5MB，请改用导出 HTML 的方式");
   }
   return readFileSync(source.file, "utf8");
 }

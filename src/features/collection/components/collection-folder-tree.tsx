@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import { ChevronIcon, FolderIcon } from "@/components/icons";
 import { COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
 import { cn } from "@/lib/utils";
-import { listBookmarksAction } from "@/features/collection/actions";
+import { FolderGroups } from "./use-collection-dataset";
+import { readBookmarks } from "@/features/collection/reads";
 import {
   collectionCacheKey,
   toCollectionQuery,
@@ -73,6 +74,7 @@ export function CollectionFolderTree({
   onDeleteBookmark,
   depth = 0,
 }: Props) {
+  const groups = useContext(FolderGroups);
   const treeId = useId();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [previews, setPreviews] = useState<Record<string, PreviewState>>({});
@@ -88,7 +90,10 @@ export function CollectionFolderTree({
   }
 
   function previewOf(id: string): PreviewState {
-    return previews[id] ?? EMPTY_PREVIEW;
+    if (!groups) return previews[id] ?? EMPTY_PREVIEW;
+    const items = groups.get(id) ?? [];
+    const pages = previews[id]?.pages || PREVIEW_PAGES;
+    return { ...EMPTY_PREVIEW, pages, items: items.slice(0, pages * COLLECTION_PAGE_SIZE), total: items.length };
   }
 
   function updatePreview(id: string, patch: Partial<PreviewState>) {
@@ -117,7 +122,7 @@ export function CollectionFolderTree({
       else next.add(id);
       return next;
     });
-    if (open) void ensurePreview(id);
+    if (open && !groups) void ensurePreview(id);
   }
 
   async function ensurePreview(id: string) {
@@ -146,7 +151,7 @@ export function CollectionFolderTree({
     updatePreview(id, { loading: true, error: null, loadMoreError: false });
 
     const first = await requestCollectionPage(key, 1, () =>
-      listBookmarksAction({
+      readBookmarks({
         expectedUserId: userId,
         ...queryOf(id),
         page: 1,
@@ -171,7 +176,7 @@ export function CollectionFolderTree({
 
     if (items.length < Math.min(total, PREVIEW_SIZE)) {
       const second = await requestCollectionPage(key, 2, () =>
-        listBookmarksAction({
+        readBookmarks({
           expectedUserId: userId,
           ...queryOf(id),
           page: 2,
@@ -213,6 +218,10 @@ export function CollectionFolderTree({
   }
 
   async function loadMore(id: string, data?: PreviewData) {
+    if (groups) {
+      updatePreview(id, { pages: previewOf(id).pages + 1 });
+      return;
+    }
     const base = data ?? previewsRef.current[id];
     const current = previewsRef.current[id];
     if (!base || current?.loadingMore || current?.loading) return;
@@ -222,7 +231,7 @@ export function CollectionFolderTree({
     updatePreview(id, { loadingMore: true, loadMoreError: false });
 
     const response = await requestCollectionPage(key, next, () =>
-      listBookmarksAction({
+      readBookmarks({
         expectedUserId: userId,
         ...queryOf(id),
         page: next,
@@ -308,7 +317,7 @@ export function CollectionFolderTree({
 
               {(preview.loading || preview.error || preview.items.length > 0) && (
                 <div className="border-b border-border/70 bg-subtle/20">
-                  {preview.loading ? (
+                  {preview.loading && !preview.items.length ? (
                     <p className="px-4 py-5 text-[12px] text-muted">加载中…</p>
                   ) : preview.error && preview.items.length === 0 ? (
                     <p className="flex items-center gap-3 px-4 py-5 text-[12px] text-muted">

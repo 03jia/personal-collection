@@ -1,6 +1,6 @@
 import { notifyFailure } from "@/lib/action-feedback";
-import { fetchImportMetaAction } from "./actions";
 import type { ImportEntry } from "./bookmark-import";
+import { chunkSiteUrls, fetchImportMeta, META_BATCH_SIZE } from "./reads";
 
 export type Meta = {
   title: string;
@@ -17,7 +17,6 @@ export type MetaProgress = {
   batchesTotal: number;
 };
 
-export const META_BATCH_SIZE = 25;
 const META_BATCH_CONCURRENCY = 2;
 
 export async function fetchMetaFor(
@@ -28,10 +27,7 @@ export async function fetchMetaFor(
   cancelledRef: { current: boolean },
   onBatch: (progress: MetaProgress) => void,
 ): Promise<{ meta: Map<string, Meta>; failed: string[] } | null> {
-  const chunks: ImportEntry[][] = [];
-  for (let index = 0; index < entries.length; index += META_BATCH_SIZE) {
-    chunks.push(entries.slice(index, index + META_BATCH_SIZE));
-  }
+  const chunks = chunkSiteUrls("importMeta", entries, (entry) => entry.url, META_BATCH_SIZE);
 
   const meta = new Map<string, Meta>();
   const failed: string[] = [];
@@ -39,20 +35,22 @@ export async function fetchMetaFor(
   let completed = 0;
   let batchesDone = 0;
 
+  function updateProgress() {
+    onBatch({ completed, total: entries.length, batchesDone, batchesTotal: chunks.length });
+  }
+
   async function worker() {
     while (cursor < chunks.length) {
       if (metaRunRef.current !== runId || Date.now() >= deadline) return;
       const chunk = chunks[cursor++];
-      const result = await fetchImportMetaAction(
-        chunk.map((entry) => ({ url: entry.url, title: entry.title })),
-      );
+      const result = await fetchImportMeta(chunk.map((entry) => entry.url));
       if (metaRunRef.current !== runId) return;
 
       if (!result.ok) {
         if (result.code === "UNAUTHENTICATED") notifyFailure(result);
         failed.push(...chunk.map((entry) => entry.url));
       } else {
-        const requested = new Set(chunk.map((entry) => entry.url));
+        const requested = new Map(chunk.map((entry) => [entry.url, entry.title]));
         for (const item of result.results) {
           if (!requested.has(item.url)) continue;
           if (item.failed) {
@@ -60,7 +58,7 @@ export async function fetchMetaFor(
             continue;
           }
           meta.set(item.url, {
-            title: item.title,
+            title: item.title || requested.get(item.url) || "",
             summary: item.summary,
             siteName: item.siteName,
             faviconUrl: item.faviconUrl,
@@ -71,15 +69,11 @@ export async function fetchMetaFor(
 
       completed += chunk.length;
       batchesDone += 1;
-      onBatch({
-        completed,
-        total: entries.length,
-        batchesDone,
-        batchesTotal: chunks.length,
-      });
+      updateProgress();
     }
   }
 
+  updateProgress();
   await Promise.all(
     Array.from(
       { length: Math.min(META_BATCH_CONCURRENCY, chunks.length) },

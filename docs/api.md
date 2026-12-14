@@ -1,21 +1,24 @@
 # 个人收藏夹 · 接口文档
 
-- 版本：v1.9
-- 日期：2026-11-29
-- 状态：与当前 Server Actions 实现一致
+- 版本：v2.0
+- 日期：2026-12-14
+- 状态：与当前 Server Actions 和 Route Handlers 一致
 - 关联：[PRD](./PRD.md)｜[技术架构](./architecture.md)｜[数据库设计](./database.md)｜[设计规范](./design.md)
 
 ## 1. 接口形态
 
-项目没有对外 REST API。页面通过 Next.js Server Actions 完成认证与写操作，所有 Action 位于：
+项目使用 Next.js Server Actions 完成认证与写操作，页面交互按需调用站内 GET；接口仅供本站使用。Server Actions 位于各功能的 `actions.ts` 文件。
 
 - `src/features/auth/actions.ts`
+- `src/features/collection/actions.ts`
 - `src/features/sites/actions.ts`
 - `src/features/skills/actions.ts`
 - `src/features/settings/actions.ts`
 - `src/features/memos/actions.ts`
 
 调用方式由 React 客户端直接导入函数，或在 `<form action={...}>` 中使用。Action 在服务端执行，浏览器不直接接触数据库。
+
+站内读取由 `src/lib/read-api.ts` 发起，请求参数以 JSON 放入 `X-Collection-Query` 请求头。客户端默认使用 `encodeURIComponent` 编码，较长的输入也支持 `b64:` 加 UTF-8 Base64；请求无正文。GET 返回 JSON 和 `Cache-Control: private, no-store`，成功为 HTTP 200，会话无效或账号不匹配为 401，其余失败为 400。网络失败或网关返回非 JSON 时显示“加载失败，请检查网络后重试”。导出下载使用单独的请求约定，见 §6.1。
 
 ### 1.1 通用返回结构
 
@@ -65,10 +68,10 @@ type AuthState = {
 | 函数 | 用途 | 未登录行为 |
 | --- | --- | --- |
 | `requirePageUser(nextPath?)` | 页面取数前校验 | `redirect("/login")` 或携带 `next` 跳转 |
-| `requireUser()` | Server Action 内校验 | 抛出 `UNAUTHENTICATED` |
-| `guard()` | 包装 Action，转换异常（`src/features/collection/action-guard.ts`） | 返回 `{ ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" }` |
+| `requireUser()` | Server Action 和站内 GET 的会话校验 | 抛出 `UNAUTHENTICATED` |
+| `guard()` | 包装 Action 和站内 GET 的处理逻辑（`src/features/collection/action-guard.ts`） | 返回 `{ ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" }` |
 
-所有写操作与外部抓取 Action（包括 `previewSiteAction`）都要求登录，并在入口调用 `requireUser()`。例外只有 §2.1–§2.6 的注册、登录、验证与找回密码接口：它们面向未登录用户，靠限流、一次性 token 与邀请码约束，不做 `requireUser()`。
+站内读取、写操作和外部抓取均要求登录，数据归属来自会话。收藏、Skills、随记和 AI 设置 GET 还接受 `expectedUserId`（UUID）用于核对发起请求的页面账号；校验失败时停止读取。§2.1–§2.6 的注册、登录、验证与找回密码面向未登录用户，继续使用各自的限流、一次性 token 或邀请码约束。
 
 ### 1.3 通用错误
 
@@ -79,7 +82,7 @@ type AuthState = {
 | 数据库或未知异常 | `{ ok: false, message: "操作失败，请稍后重试" }` | `UNKNOWN` |
 | 文件夹同级重名 | `{ ok: false, message: "已存在同名文件夹" }` | `FOLDER_NAME_TAKEN` |
 
-失败结构为 `{ ok: false; message: string; code?: FailureCode }`，`code` 取 `"UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN"`；它是给客户端判断用的可选字段，展示文案仍以 `message` 为准。Action 内部手动返回的校验失败不带 `code`。
+失败结构为 `{ ok: false; message: string; code?: FailureCode }`，`code` 取 `"UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN"`。客户端用 `code` 判断错误类型，展示文案以 `message` 为准。普通输入校验失败不带 `code`。
 
 `guard()` 会捕获所有未处理异常并返回通用提示；未知错误日志仅包含代码内的 `[scope]` 和固定 `{ code: "UNKNOWN" }`，不传递原始异常对象、message、SQL、params 或 cause。客户端同样不接收数据库错误细节。已知鉴权、文件夹重名和受控错误映射保持原有返回规则。
 
@@ -278,18 +281,9 @@ requirePageUser(nextPath?: string): Promise<{ id: string; email: string }>
 
 ## 3. 收藏与文件夹接口
 
-### 3.1 `previewSiteAction`
+### 3.1 `GET /api/sites` · `preview`
 
-抓取网页元信息，用于新增或编辑收藏时预填。编辑收藏时的「重新读取」复用该 Action，只更新表单，不直接写库；用户点击保存后才持久化。
-
-```ts
-previewSiteAction(rawUrl: string): Promise<
-  | { ok: true; preview: SitePreview }
-  | { ok: false; message: string }
->
-```
-
-`SitePreview`：
+抓取网页元信息，用于新增或编辑收藏时预填。请求头参数为 `{ op: "preview", url: string }`，URL trim 后须为 1–2000 字符。成功返回 `{ ok: true, preview: SitePreview }`。编辑时的「重新读取」只更新表单，点击保存后才持久化。
 
 ```ts
 type SitePreview = {
@@ -302,7 +296,7 @@ type SitePreview = {
 };
 ```
 
-**鉴权：要求登录。** 未登录调用返回 `{ ok: false, message: "登录状态已失效，请重新登录" }`。每次调用扣减 1 次用户抓取配额（600 次 / 小时），超限返回 `{ ok: false, message: "请求过于频繁，请稍后再试" }`。新增抓取入口必须复用鉴权与配额检查。
+每次抓取扣减 1 次用户抓取配额（600 次 / 小时）。超限返回“请求过于频繁，请稍后再试”。
 
 抓取规则：
 
@@ -329,7 +323,7 @@ type SitePreview = {
 | `faviconUrl` | `link[rel~=icon]` → `/favicon.ico` |
 | `coverUrl` | `og:image` → `twitter:image` |
 
-错误消息包括：`只支持 http/https 链接`、`不能抓取本机或内网地址`、`域名解析失败`、`抓取超时`、`重定向次数过多`、`页面超过 2MB，无法抓取`、`该链接不是网页`、`目标站点返回 <status>`、`无法访问该链接`。
+常见失败包括“链接格式不正确”“不能抓取本机或内网地址”“域名解析失败”“抓取超时”“重定向次数过多”“页面超过 2MB，无法抓取”或“该链接不是网页”。
 
 已知边界：连接已绑定到校验时解析出的地址，DNS rebinding 窗口关闭；上游若在连接建立前更换 DNS 记录，本次抓取会失败而不是访问新地址。
 
@@ -571,116 +565,74 @@ Array<{
 说明：
 
 - 该 Action 不接收文件，也不解析 HTML/JSON；解析在浏览器完成，避免 Server Action 请求体上限。
-- 本 Action 不抓取网页元信息；元数据由 `fetchImportMetaAction` 提前抓取并随条目传入。
+- 导入前可用 `/api/sites` 的 `importMeta` 操作抓取元信息，随后随条目传入。
 - 客户端分批调用，某批失败时不会回滚之前已成功的批次。
 
-### 3.11 `checkExistingUrlsAction`
+### 3.11 `GET /api/sites` · `existing`
 
-导入预览前按当前账号查询已存在的 URL。
+导入预览前按当前账号查询已存在的 URL。输入 `{ op: "existing", urls: string[] }`，成功返回 `{ ok: true, existing: string[] }`。
 
-```ts
-checkExistingUrlsAction(rawUrls: string[]): Promise<ActionResult<{ existing: string[] }>>
-```
-
-- `rawUrls` 最多 5000 条；服务端重新 `normalizeUrl` 后去重。
+- `urls` 最多 5000 条；服务端重新 `normalizeUrl` 后去重。客户端以约 7 KiB 的编码长度为分批目标，最多并发 4 批。
 - 只查询当前用户、`kind = "site"`，每 1000 条分块查询。
 - 返回库中已存在的归一化 URL；客户端据此从预览中剔除重复项。
 
-### 3.12 `fetchImportMetaAction`
+### 3.12 `GET /api/sites` · `importMeta`
 
-批量抓取导入条目的页面元信息。
-
-```ts
-fetchImportMetaAction(
-  rawEntries: { url: string; title: string }[],
-): Promise<ActionResult<{ results: ImportMetaResult[] }>>
-```
+批量抓取导入条目的页面元信息。输入 `{ op: "importMeta", urls: string[] }`，成功返回 `{ ok: true, results: ImportMetaResult[] }`。每项保留原请求 URL，顺序与请求一致。
 
 ```ts
-type ImportMetaResult = {
-  url: string;
-  title: string;
-  summary: string | null;
-  siteName: string | null;
-  faviconUrl: string | null;
-  coverUrl: string | null;
-  failed: boolean;
-};
+type ImportMetaResult =
+  | (SitePreview & { failed: false })
+  | { url: string; failed: true };
 ```
 
-- 每批最多 25 条；服务端并发 4；整批共享 8 秒截止时间。客户端以 2 批并发调用，整体最多 60 秒，超出后剩余条目按失败返回。
-- 单条失败返回 `failed: true` 与传入的标题，不抛出整批错误。
-- 鉴权、SSRF 与响应体限制与 `previewSiteAction` 一致。
+- 每批 1–25 条，同时按编码长度分批。服务端并发 4，整批共享 8 秒截止时间。客户端并发 2 批，初次抓取 60 秒、重试 45 秒后停止发起新批次，剩余条目标记为失败。
+- 单条失败只返回 URL 和 `failed: true`，客户端沿用书签标题。
+- 鉴权、SSRF 与响应体限制与 §3.1 一致。
 - 按本批条目数扣减用户抓取配额；超限时整批返回 `{ ok: false, message: "请求过于频繁，请稍后再试" }`，不发起网络请求。
 - 返回值只包含图片 URL，不包含图片二进制。
 
-### 3.13 `listLocalBookmarkSourcesAction`
+### 3.13 `GET /api/sites` · `localSources`
 
-列出本机可读取的浏览器书签来源。
-
-```ts
-listLocalBookmarkSourcesAction(): Promise<
-  ActionResult<{ sources: { id: string; browser: string; profile: string }[] }>
->
-```
+列出本机可读取的浏览器书签来源。输入 `{ op: "localSources" }`，成功返回 `{ ok: true, sources: { id: string; browser: string; profile: string }[] }`。
 
 - 部署在 Vercel 时返回空列表（没有用户本机文件）；本地开发与自托管生产环境可用。
 - 支持 macOS 的 Chrome、Edge、Brave、Arc，以及 Windows 的 Chrome、Edge、Brave。
 - 只返回服务端白名单计算出的来源，不接受客户端路径。
 
-### 3.14 `readLocalBookmarksAction`
+### 3.14 `GET /api/sites` · `localBookmarks`
 
-读取指定本机浏览器配置的 `Bookmarks` 文件。
+读取指定本机浏览器配置的 `Bookmarks` 文件。输入 `{ op: "localBookmarks", id: string }`，成功返回 `{ ok: true, name: string, text: string }`。
 
-```ts
-readLocalBookmarksAction(id: string): Promise<ActionResult<{ name: string; text: string }>>
-```
-
-- `id` 必须匹配 `listLocalBookmarkSourcesAction` 返回的来源。
-- 文件超过 5MB 时拒绝读取。
+- `id` 为 1–200 字符，须匹配 §3.13 返回的来源。
+- 文件超过 5MB 或运行在 Vercel 时拒绝读取。底层文件系统错误映射成“读取本机书签失败，请改用导出的 HTML 文件”。
 - 读取结果交给浏览器端 `parseBookmarkFile` 解析，后续流程与文件导入一致。
 
-### 3.15 `listBookmarksAction`
+### 3.15 `GET /api/collection` · `page`
 
-按筛选条件分页读取当前用户的收藏。筛选、排序与计数全部在 SQL 中完成，前端不再对全量数据过滤。
-
-```ts
-listBookmarksAction(raw: CollectionQuery & {
-  expectedUserId: string;
-  page: number;
-  pageSize: number;
-}): Promise<
-  | { ok: true; items: Bookmark[]; total: number; page: number; pageSize: number }
-  | { ok: false; message: string }
->
-```
+完整数据超过上限或当前条件需使用数据库匹配时，按筛选条件分页读取。输入 `CollectionQuery & { mode: "page"; expectedUserId: string; page: number; pageSize?: number }`，成功返回 `{ ok: true, items: Bookmark[], total: number, page: number, pageSize: number }`。`items` 省略 `userId` 和 `meta.skillMd`。
 
 `CollectionQuery`：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `kind` | `site` / `skill` | 收藏分类 |
-| `folderIds` | string[] \| null | 文件夹子树；与 `unfiled` 互斥 |
-| `unfiled` | boolean | 只看未分类条目 |
+| `folderIds` | string[] \| string \| null | 最多 500 个文件夹 UUID，支持数组或将每个 UUID 编为 16 字节后拼接的 Base64URL 字符串 |
+| `unfiled` | boolean | 为 true 时只看未分类条目，优先于 `folderIds` |
 | `tag` | string \| null | 单标签精确匹配 |
-| `q` | string | 关键词，最多 120 字符；匹配标题、摘要、备注、URL、站点名、标签与 Skill 来源 |
+| `q` | string | 关键词 trim 后最多 120 字符，匹配标题、摘要、备注、URL、站点名、标签、Skill 来源与标识 |
 | `sort` | `recent` / `oldest` / `title` / `updated` / `installs` | 排序；`installs` 读取 `meta.installs` |
 | `partialOnly` | boolean? | 只看 Skills 信息不完整的条目 |
 
-- `expectedUserId` 必填且为 UUID，由当前页面传入，用于核对页面账号与实际会话是否一致；不一致返回 `{ ok: false, code: "UNAUTHENTICATED", message: "账号已切换，请刷新页面后重试" }`，不访问收藏数据。它不是授权凭据，数据归属仍仅来自 `requireUser()`，客户端额外的 `userId` 被忽略。
+- `expectedUserId` 与会话不一致时返回 401 和 `UNAUTHENTICATED`，提示“账号已切换，请刷新页面后重试”。所有查询使用会话账号及指定分类。
 - `page` 为 1–5000 的整数，`pageSize` 默认 15，最大 120。
 - 返回 `total` 为同条件总数，用于“加载更多”和“选择全部 N 条结果”。
 - 所有条件始终附加 `userId`；客户端传入的文件夹 id 不额外校验归属，跨账号 id 只会得到空结果。
+- 参数无效提示“筛选条件不正确”，未知异常提示“加载失败，请稍后重试”。
 
-### 3.16 `listBookmarkIdsAction`
+### 3.16 `GET /api/collection` · `ids`
 
-返回当前筛选条件下的全部条目 id，供批量选择使用。
-
-```ts
-listBookmarkIdsAction(raw: CollectionQuery & { expectedUserId: string }): Promise<
-  { ok: true; ids: string[]; truncated: boolean } | { ok: false; message: string }
->
-```
+分页回退时供批量选择使用。输入 `CollectionQuery & { mode: "ids"; expectedUserId: string }`，成功返回 `{ ok: true, ids: string[], truncated: boolean }`。
 
 - 最多返回 5000 个 id；超过时 `truncated: true`，前端提示只选择了前 5000 条。
 - 账号绑定与失败行为同 §3.15：验证 `expectedUserId` 与会话一致后才查询，客户端字段不能改变实际归属。
@@ -717,21 +669,33 @@ deleteTagAction(
 - 只移除标签本身，不删除收藏。
 - 返回受影响条数。
 
+### 3.19 `GET /api/collection` · `dataset`
+
+读取账号某一分类的完整列表和概览。输入 `{ mode: "dataset", expectedUserId: string, kind: "site" | "skill" }`。
+
+```ts
+{
+  ok: true;
+  items: Bookmark[] | null;
+  folders: Folder[];
+  unfiledCount: number;
+  stats: { total: number; thisWeek: number };
+  tags: { name: string; count: number }[];
+  fetchedAt: number; // Unix 毫秒
+}
+```
+
+每账号每分类最多返回 2,000 条，`items` 省略 `userId` 和 `meta.skillMd`。超过上限时 `items` 为 `null`，仍返回概览，Skills 还返回分页所需的 `savedExternalIds` 和 `partialCount`，客户端改用 §3.15 和 §3.16。`items: []` 表示分类中没有收藏。
+
 ## 4. Skills 接口
 
-Skills 相关 Action 均位于 `src/features/skills/actions.ts`，全部要求登录。外部请求固定指向 skills.sh 与 raw.githubusercontent.com，不接受客户端传入任意抓取地址。
+Skills 写操作位于 `src/features/skills/actions.ts`。读取使用 `GET /api/skills`，每项操作均校验会话和 `expectedUserId`。外部请求固定指向 skills.sh 与 raw.githubusercontent.com。
 
 搜索、详情与刷新都扣减与其他抓取入口共用的用户配额（600 次 / 小时，批量刷新按条目数计费）；超限返回 `请求过于频繁，请稍后再试`，不发起外部请求。
 
-### 4.1 `searchSkillsAction`
+### 4.1 `GET /api/skills` · `search`
 
-按关键词搜索 skills.sh。
-
-```ts
-searchSkillsAction(
-  query: string,
-): Promise<{ ok: true; results: SkillSearchResult[] } | { ok: false; message: string }>
-```
+按关键词搜索 skills.sh。输入 `{ op: "search", expectedUserId, query: string }`，成功返回 `{ ok: true, results: SkillSearchResult[] }`。
 
 `SkillSearchResult`：
 
@@ -759,21 +723,13 @@ type SkillSearchResult = {
 
 | 条件 | `message` |
 | --- | --- |
-| 关键词少于 2 字符 | `请输入至少 2 个字符` |
+| 关键词类型或长度非法 | `请输入至少 2 个字符` |
 | skills.sh 不可用或返回非 2xx | `skills.sh 暂不可用，可稍后重试` |
 | 未登录 | `登录状态已失效，请重新登录` |
 
-### 4.2 `loadSkillDetailAction`
+### 4.2 `GET /api/skills` · `detail`
 
-读取单个 Skill 的详情与 `SKILL.md` 快照。
-
-```ts
-loadSkillDetailAction(
-  source: string,
-  skillId: string,
-  options?: { force?: boolean },
-): Promise<{ ok: true; detail: SkillDetail } | { ok: false; message: string }>
-```
+读取单个 Skill 的上游详情与 `SKILL.md` 快照。输入 `{ op: "detail", expectedUserId, source: string, skillId: string, force?: boolean }`，成功返回 `{ ok: true, detail: SkillDetail }`。
 
 `SkillDetail`：
 
@@ -881,22 +837,28 @@ refreshSkillsAction(
 
 错误：`请选择要刷新的条目`、`登录状态已失效，请重新登录`。
 
-### 4.6 `getSkillSaveStateAction`
+### 4.6 `GET /api/skills` · `save-state`
 
-查询某个 Skill 是否已保存，并返回保存时的文件夹、标签与备注，用于从搜索结果打开详情抽屉。
+查询某个 Skill 是否已保存，用于从搜索结果打开详情抽屉。输入 `{ op: "save-state", expectedUserId, source: string, skillId: string }`。
 
 ```ts
-getSkillSaveStateAction(
-  source: string,
-  skillId: string,
-): Promise<
-  | { ok: true; existing: { id: string; folderId: string | null; tags: string[]; note: string | null } | null }
-  | { ok: false; message: string }
->
+{ ok: true; existing: { id: string; folderId: string | null; tags: string[]; note: string | null } | null }
 ```
 
 - `source` 与 `skillId` 先经过格式校验；非法时按未保存处理。
-- 只按当前用户与 `externalId = source/skillId` 查询，不读取其他账号数据。
+- 按会话用户、`kind = "skill"` 与 `externalId = source/skillId` 查询。
+
+### 4.7 `GET /api/skills` · `saved-detail`
+
+从已保存的收藏按需读取 `SKILL.md`。输入 `{ op: "saved-detail", expectedUserId, id: UUID }`，成功返回 `{ ok: true, skillMd: string | null, updatedAt: string }`，其中 `updatedAt` 为 ISO 时间。正文缺失或无效时返回 `null`。id 非法或在当前用户的 Skill 收藏中找不到条目时返回“条目不存在”。
+
+此操作读取本地数据库快照，不消耗外部抓取配额。客户端按账号、条目和更新时间在内存中复用，收藏写入后失效。
+
+### 4.8 `updateSavedSkillAction`
+
+编辑已收藏 Skill 的文件夹、标签与备注。调用 `updateSavedSkillAction(id, input)`，其中 `id` 为 UUID，`input` 为 `{ folderId: string | null, tagNames?: string[], note?: string }`。校验沿用 §4.3，省略标签或备注时默认清空。只更新当前账号的 `skill` 条目，保留标题、摘要与快照，成功返回 `{ ok: true }` 并重新校验 `/skills`。
+
+输入无效返回“保存内容不完整”，文件夹不可用返回“文件夹不存在”，条目缺失或范围不匹配返回“条目不存在”。登录失效遵循 §1.3。
 
 ## 5. 设置与 AI 生成接口
 
@@ -921,16 +883,16 @@ updateProfileAction(input: unknown): Promise<Result>
 - 成功后重新校验 `/sites` 与 `/skills`，Action 响应附带的页面更新侧栏资料，客户端不再调用 `router.refresh()`。
 - 错误：`填写内容不完整`、`头像链接需为 http/https 地址`。
 
-### 5.2 `getAiSettingsAction`
+### 5.2 `GET /api/settings`
 
-读取当前用户的 AI 账户列表、当前账户与用户 Prompt。设置弹窗第一次进入 AI 分页时调用，增删账户后也用它重新读取；页面首屏不携带这些数据。
+读取当前用户的 AI 账户列表、当前账户与用户 Prompt。输入 `{ expectedUserId: string }`，设置第一次进入 AI 分页及账户变更后调用。
 
 ```ts
-getAiSettingsAction(): Promise<Result<{ accounts: PublicAiAccount[]; activeId: string | null; prompt: string | null }>>
+{ ok: true; value: { accounts: PublicAiAccount[]; activeId: string | null; prompt: string | null } }
 ```
 
-- 只返回 Key 末 4 位、模型列表与添加时间，不含密文。
-- `PublicAiAccount` 字段：`id`、`label`、`keyHint`、`model`、`models`、`createdAt`。
+- `PublicAiAccount` 包含 `id`、`label`、`keyHint`、`model`、`models`、`createdAt`。`keyHint` 为 Key 的末 4 位，响应不含密钥正文或密文。
+- 参数无效或账号不匹配时返回 401 和 `UNAUTHENTICATED`。其他未知异常提示“AI 设置读取失败，请稍后重试”。
 
 ### 5.3 `addAiAccountAction`
 
@@ -1115,7 +1077,7 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 
 ## 6. 页面路由
 
-页面路由如下。除页面外只有一个 Route Handler：`GET /api/export?format=json|html`，详见 6.1。
+页面路由如下。导出下载见 §6.1，交互读取路由见 §6.2。
 
 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- |
@@ -1125,6 +1087,7 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 | `/sites` | 需要登录 | 网站收藏页。未登录重定向 `/login` |
 | `/skills` | 需要登录 | Skills 收藏页。未登录重定向 `/login` |
 | `/memos` | 需要登录 | 随记页。未登录跳 `/login?next=%2Fmemos`，登录后回到随记 |
+| `/me` | 需要登录 | 我的页面，进入 AI 设置时按需读取账户信息 |
 
 `/sites`、`/skills` 与 `/memos` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。`/memos` 依赖迁移 `0009`，该迁移已于 2026-11-28 在生产库执行并核验，见 `docs/database.md` §5。
 
@@ -1143,6 +1106,18 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 响应头：`content-type` 为 `application/json` 或 `text/html`（UTF-8），`content-disposition: attachment; filename="collection-YYYY-MM-DD.json|html"`，`cache-control: no-store`。
 - JSON 结构：`{ version: 2, exportedAt, user: { email }, folders: [...], bookmarks: [...], memos: [...] }`。随记每项白名单为 id、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt，无记录时为 `[]`，未置顶的 pinnedAt 为 null。收藏和随记均**不输出 `userId`**；不含 `ai_accounts`、密钥或 Session。
 - HTML 为 `<!DOCTYPE NETSCAPE-Bookmark-file-1>` 格式，`<H3>` 表示文件夹、`<A HREF ADD_DATE>` 表示书签；标题、文件夹名与 URL 做 HTML 转义。
+
+### 6.2 交互读取路由
+
+下列 GET 均要求登录，使用 Node runtime 和 `dynamic = "force-dynamic"`，请求格式和状态码见 §1。
+
+| 路径 | 用途 | 详细契约 |
+| --- | --- | --- |
+| `/api/sites` | 网站预览、导入查重及抓取、本机书签 | §3.1、§3.11–§3.14 |
+| `/api/collection` | 网站与 Skills 的完整列表、分页和批选 ID | §3.15–§3.16、§3.19 |
+| `/api/skills` | 搜索、上游详情、保存状态、已收藏正文 | §4.1–§4.2、§4.6–§4.7 |
+| `/api/settings` | AI 账户与 Prompt | §5.2 |
+| `/api/memos` | 随记列表、统计和月历 | §8 |
 
 ## 7. 后续接口规划
 
@@ -1163,7 +1138,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 5. 返回 `{ ok, message? }`，不把底层异常直接暴露给客户端。
 6. 写操作成功后调用与分类对应的 `revalidatePath`。
 
-## 8. 随记 Actions（阶段 A / B）
+## 8. 随记接口（阶段 A / B）
 
 实现位于 `src/features/memos/actions.ts`。每个 Action 在 `guard({ scope: "memos.<name>" })` 内先调用 `requireUser()`，使用当前用户 id 访问 `src/server/db/memos.ts`；返回通用 `ActionResult`。
 
@@ -1176,9 +1151,18 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | `setMemoPinnedAction(id, pinned)` | UUID id 与 boolean（运行时严格校验 unknown） | `{ ok: true, memo }`，包含服务端 pinnedAt |
 | `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
 | `renameMemoTagAction(input)` | `{ type: "note" \| "todo", from: string, to: string }`，名称 trim 后 1–20 字符 | `{ ok: true, updated: number }`，同名不写库返回 0，目标已存在时合并 |
-| `listMemosAction(input)` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, tagType?: "note" \| "todo", offset: number }`，q trim 后最多 120 字符，offset 为 0–100000 的整数 | `{ ok: true, items, total }`，固定每页 20 条；total 为匹配筛选的数量 |
-| `getMemoSummaryAction(input)` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { note, inbox, done, today }, tags }`，不受当前列表搜索、标签或分页影响 |
-| `listMemoDaysAction(input)` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，每日待办/全部数量及当前用户最早现存记录的 ISO 创建时间；无记录日期不返回行，无随记时 firstCreatedAt 为 null |
+
+### 8.1 `GET /api/memos`
+
+请求头参数为 `{ mode, expectedUserId, input }`。账号与会话不一致时返回 401 和 `UNAUTHENTICATED`，不查询随记数据。
+
+| `mode` | `input` | 成功返回 |
+| --- | --- | --- |
+| `list` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, tagType?: "note" \| "todo", offset: number }`，q trim 后最多 120 字符，offset 为 0–100000 的整数 | `{ ok: true, items, total }`，固定每页 20 条；`total` 为匹配筛选的数量 |
+| `summary` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { note, inbox, done, today }, tags }`，与当前列表搜索、标签及分页无关 |
+| `days` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，日期无记录时省略该行，无随记时 `firstCreatedAt` 为 `null` |
+
+### 8.2 字段、行为与错误
 
 `tags` 摘要为 `{ type: "note" | "todo", name: string, count: number }[]`，note 仅笔记，todo 包含待处理与已完成。查询有 status 时按该状态限定，否则 tag 与 tagType 共同限定；没有 tagType 的旧链接仍跨类型匹配同名标签。重命名先鉴权并校验类型/名称，只更新当前用户本组已同步记录，不接收客户端 userId。客户端遇到本机该类型队列未清空时先提示同步；失败走 notifyFailure 且保留弹窗输入。
 
@@ -1192,12 +1176,12 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 类型独立于主题标签：`note` 为笔记，`inbox` 为待处理待办，`done` 为已完成待办。新建默认 note、可显式传 inbox，拒绝直接创建 done；旧记录不重写。笔记与待办不互转，状态接口拒绝目标 note，SQL 同时限定原记录 status 在 inbox/done 内，不能通过旧请求把笔记改为待办。
 - 更新只保存正文、来源、标签与 `updatedAt`，旧请求附带的 status 作为多余字段忽略，不传入数据层；记录类型、状态、完成时间、置顶时间保持。待办独立切换到 done 时写入完成时间，重新打开/撤销完成为 inbox 时清空 `doneAt`，同时更新 `updatedAt`；保留正文、来源、标签与创建时间。删除为硬删除，客户端使用 `Confirm` 确认。
 - 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
-- 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；成功写入后，以及挂载时设备当天区间与服务端 `initialToday`（Asia/Shanghai 当天）不同时，由 `getMemoSummaryAction` 更新侧栏统计与标签。该 Action 先鉴权、校验日期区间，并行执行两条查询：当前用户笔记、待办、已完成与区间内记录数的合并计数（`countMemoTotals`），以及全部标签；不接受客户端 userId。标签按次数降序、名称升序。
+- 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；成功写入后，以及挂载时设备当天区间与服务端 `initialToday`（Asia/Shanghai 当天）不同时，客户端用 `summary` 更新统计与标签。服务端并行查询会话用户的笔记、待办、已完成及区间内记录数（`countMemoTotals`）和全部标签。标签按次数降序、名称升序。
 - 列表省略 `status` 时查询三种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
-- `q` trim 后最多 120 字符，在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；不单独转义 `%` / `_`。页面 URL 裁剪与服务端 schema 复用 `MEMO_SEARCH_MAX`，直接调用 Action 超长会被拒绝。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合；列表与计数使用相同条件。offset 的服务端业务上限为 `MEMO_OFFSET_MAX = 100000`，非法或超限在列表/计数查询前拒绝；不截断 total、限制存储总量或改变完整导出。
+- `q` trim 后最多 120 字符，在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；`%` / `_` 保留 SQL 通配符语义。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合。列表与计数使用相同条件。服务端在查询前拒绝超长 `q`、超限或非法 `offset`。
 - 列表先按当前用户与全部筛选条件过滤，再按 pinnedAt 倒序且 null 最后、createdAt 倒序、id 倒序分页；页面将置顶笔记单独置于日期组之前，未置顶记录以设备本地创建日期分组。处理时间不参与排序。
 - 置顶接口先鉴权、校验 UUID 和 boolean，仅更新当前用户且状态为 note 的记录；true 使用数据库首次置顶时间，false 清空，返回完整 memo，原状态和内容不改。普通编辑保留 pinnedAt；待办状态接口无法命中笔记，不涉及笔记置顶。客户端禁止重复请求、失效列表缓存并重读已加载页；置顶仅 revalidate `/memos`，不影响侧栏状态计数。新接口与查询依赖 `0010`；已于 2026-12-01 经授权在当前应用连接库执行并核验列表 SQL，真实置顶写入交互仍待验收，其他环境执行前须确认目标及授权。
-- 月历 Action 先鉴权，再校验起止 ISO 时间、先后关系、最大 32 天及有效时区；使用会话 userId，忽略客户端 userId、状态、标签等额外参数。并行调用 `listMemoDays` 按该时区创建日期聚合完整记录、`getFirstMemoCreatedAt(userId)` 读取当前用户最早现存记录时间，均不受列表筛选或分页影响。客户端转换本地日期，将展示和翻月限制在首条记录日至今天；重新打开或切月时更新边界和统计，旧月份迟到响应不覆盖当前月。日期筛选复用列表的半开时间区间，与状态、q、tag 同时生效。
+- `days` 校验起止 ISO 时间、先后关系、最大 32 天及有效时区。按该时区统计会话用户每日待办和记录总数，并返回最早现存记录的 ISO 创建时间。客户端将翻月限制在首条记录日至今天，重新打开或切月时更新边界和统计。日期筛选使用列表的半开区间，可与状态、`q`、`tag` 组合。
 - 写入成功后 revalidate `/memos`；创建、待办状态变更和删除还会 revalidate `/sites`、`/skills`，使侧栏未完成待办计数更新。内容编辑与置顶不改变状态计数，仅刷新 `/memos`。列表与导出为只读操作，不刷新路径。
 
 | 场景 | `message` |
@@ -1214,4 +1198,4 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | 侧栏摘要日期参数非法 | `日期范围不正确` |
 | 月历范围或时区非法 | `日期范围或时区不正确，请重新打开日期选择器` |
 
-鉴权失效与未知异常复用 §1.3；客户端 Action 失败使用 `notifyFailure()`，不会显示连接串或数据库原始错误。
+鉴权失效与未知异常复用 §1.3。客户端使用 `notifyFailure()` 呈现通用失败提示。

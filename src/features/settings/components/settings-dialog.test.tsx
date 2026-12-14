@@ -10,10 +10,12 @@ import {
   setCollectionCache,
 } from "@/features/collection/components/collection-cache";
 
+import { readAiSettings } from "../reads";
+
+vi.mock("../reads", () => ({ readAiSettings: vi.fn() }));
 vi.mock("../actions", () => ({
   addAiAccountAction: vi.fn(),
   deleteAiAccountAction: vi.fn(),
-  getAiSettingsAction: vi.fn(),
   refreshAiModelsAction: vi.fn(),
   setActiveAiAccountAction: vi.fn(),
   testAiAccountAction: vi.fn(),
@@ -55,12 +57,12 @@ describe("SettingsDialog", () => {
     window.localStorage.clear();
     delete document.documentElement.dataset.theme;
     navigation.refresh.mockClear();
-    vi.mocked(settingsActions.getAiSettingsAction).mockReset().mockResolvedValue({ ok: true, value: emptyAi });
+    vi.mocked(readAiSettings).mockReset().mockResolvedValue({ ok: true, value: emptyAi });
   });
 
   it("数据 Tab 提供 JSON 与 HTML 两个下载入口", async () => {
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
 
     await user.click(screen.getByRole("tab", { name: "数据" }));
 
@@ -73,7 +75,7 @@ describe("SettingsDialog", () => {
 
   it("切换到 AI 设置后数据入口不再显示", async () => {
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
 
     await user.click(screen.getByRole("tab", { name: "数据" }));
     await user.click(screen.getByRole("tab", { name: "AI 设置" }));
@@ -83,19 +85,19 @@ describe("SettingsDialog", () => {
   });
 
   it("只在打开 AI 设置时读取一次账户与 Prompt，读取中原位显示加载态", async () => {
-    let resolve!: (value: Awaited<ReturnType<typeof settingsActions.getAiSettingsAction>>) => void;
-    vi.mocked(settingsActions.getAiSettingsAction).mockReturnValue(
+    let resolve!: (value: Awaited<ReturnType<typeof readAiSettings>>) => void;
+    vi.mocked(readAiSettings).mockReturnValue(
       new Promise((done) => {
         resolve = done;
       }),
     );
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
-    expect(settingsActions.getAiSettingsAction).not.toHaveBeenCalled();
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    expect(readAiSettings).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("tab", { name: "AI 设置" }));
     expect(screen.getByRole("status")).toHaveTextContent("正在读取 AI 设置");
-    expect(settingsActions.getAiSettingsAction).toHaveBeenCalledTimes(1);
+    expect(readAiSettings).toHaveBeenCalledTimes(1);
 
     await act(async () => resolve({ ok: true, value: savedAi }));
     expect(await screen.findByText("个人账户")).toBeInTheDocument();
@@ -105,32 +107,32 @@ describe("SettingsDialog", () => {
     await user.click(screen.getByRole("tab", { name: "数据" }));
     await user.click(screen.getByRole("tab", { name: "AI 设置" }));
     expect(screen.getByText("个人账户")).toBeInTheDocument();
-    expect(settingsActions.getAiSettingsAction).toHaveBeenCalledTimes(1);
+    expect(readAiSettings).toHaveBeenCalledTimes(1);
   });
 
   it("以 AI 设置为初始分页打开时立即读取，没有账户时直接显示添加表单", async () => {
-    render(<SettingsDialog email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
 
     expect(await screen.findByLabelText("API Key")).toBeInTheDocument();
-    expect(settingsActions.getAiSettingsAction).toHaveBeenCalledTimes(1);
+    expect(readAiSettings).toHaveBeenCalledTimes(1);
   });
 
   it("读取失败时原位提示，重试后显示内容", async () => {
-    vi.mocked(settingsActions.getAiSettingsAction)
+    vi.mocked(readAiSettings)
       .mockResolvedValueOnce({ ok: false, message: "服务暂时不可用，请稍后再试" })
       .mockResolvedValueOnce({ ok: true, value: savedAi });
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("服务暂时不可用，请稍后再试");
     await user.click(screen.getByRole("button", { name: "重试" }));
     expect(await screen.findByText("个人账户")).toBeInTheDocument();
-    expect(settingsActions.getAiSettingsAction).toHaveBeenCalledTimes(2);
+    expect(readAiSettings).toHaveBeenCalledTimes(2);
   });
 
   it("请求本身出错时显示可读提示，不暴露原始异常", async () => {
-    vi.mocked(settingsActions.getAiSettingsAction).mockRejectedValueOnce(new Error("Failed to fetch"));
-    render(<SettingsDialog email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
+    vi.mocked(readAiSettings).mockRejectedValueOnce(new Error("Failed to fetch"));
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("AI 设置读取失败，请检查网络后重试");
@@ -138,10 +140,10 @@ describe("SettingsDialog", () => {
   });
 
   it("AI 设置的写入不再触发整页刷新", async () => {
-    vi.mocked(settingsActions.getAiSettingsAction).mockResolvedValue({ ok: true, value: savedAi });
+    vi.mocked(readAiSettings).mockResolvedValue({ ok: true, value: savedAi });
     vi.mocked(settingsActions.updateAiPromptAction).mockResolvedValue({ ok: true });
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
 
     const prompt = await screen.findByLabelText("用户 Prompt");
     await user.clear(prompt);
@@ -157,7 +159,7 @@ describe("SettingsDialog", () => {
 
   it("外观选项立即应用并保存在本机", async () => {
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
 
     const group = screen.getByRole("group", { name: "外观" });
     await user.click(within(group).getByRole("button", { name: "深色" }));
@@ -174,7 +176,7 @@ describe("SettingsDialog", () => {
     vi.mocked(settingsActions.updateProfileAction).mockResolvedValue({ ok: true });
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
 
     await user.type(screen.getByLabelText("显示名称"), "新的名字");
     await user.click(screen.getByRole("button", { name: "保存资料" }));
@@ -190,7 +192,7 @@ describe("SettingsDialog", () => {
     vi.mocked(settingsActions.updateProfileAction).mockClear();
     vi.mocked(settingsActions.updateProfileAction).mockResolvedValue({ ok: true });
     const user = userEvent.setup();
-    render(<SettingsDialog email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
 
     await user.type(screen.getByLabelText("显示名称"), "新的名字");
     await user.click(screen.getByRole("button", { name: "保存资料" }));

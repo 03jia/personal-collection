@@ -19,10 +19,8 @@ import {
   isSafeSkillId,
   isSafeSkillUrl,
   isSafeSource,
-  searchSkills,
   SkillsError,
   type SkillDetail,
-  type SkillSearchResult,
 } from "./skills";
 
 const tagsSchema = z.array(z.string().trim().min(1).max(20)).max(8).default([]);
@@ -42,12 +40,13 @@ const detailSchema = z.object({
   partial: z.boolean(),
 });
 
-const saveSchema = z.object({
-  detail: detailSchema,
+const organizeSchema = z.object({
   folderId: z.string().uuid().nullable(),
   tagNames: tagsSchema,
   note: z.string().trim().max(2000).default(""),
 });
+
+const saveSchema = organizeSchema.extend({ detail: detailSchema });
 
 function revalidateSkills() {
   revalidatePath("/skills");
@@ -71,52 +70,6 @@ function buildMeta(detail: SkillDetail): SkillMeta {
 }
 
 const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "skills" });
-
-export async function searchSkillsAction(
-  query: string,
-): Promise<{ ok: true; results: SkillSearchResult[] } | Failure> {
-  return run(async () => {
-    const user = await requireUser();
-    const parsed = z.string().trim().min(2).max(80).safeParse(query);
-    if (!parsed.success) return { ok: false as const, message: "请输入至少 2 个字符" };
-    if (!(await consumeFetchQuota(user.id))) {
-      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
-    }
-
-    try {
-      return { ok: true as const, results: await searchSkills(parsed.data) };
-    } catch (error) {
-      return {
-        ok: false as const,
-        message: error instanceof SkillsError ? error.message : "skills.sh 暂不可用，可稍后重试",
-      };
-    }
-  });
-}
-
-export async function loadSkillDetailAction(
-  source: string,
-  skillId: string,
-  options?: { force?: boolean },
-): Promise<{ ok: true; detail: SkillDetail } | Failure> {
-  return run(async () => {
-    const user = await requireUser();
-    if (!isSafeSource(source) || !isSafeSkillId(skillId)) {
-      return { ok: false as const, message: "技能标识不合法" };
-    }
-    if (!(await consumeFetchQuota(user.id))) {
-      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
-    }
-    try {
-      return { ok: true as const, detail: await fetchSkillDetail(source, skillId, options) };
-    } catch (error) {
-      return {
-        ok: false as const,
-        message: error instanceof SkillsError ? error.message : "详情读取失败，可稍后重试",
-      };
-    }
-  });
-}
 
 export async function saveSkillAction(
   input: unknown,
@@ -176,29 +129,29 @@ export async function saveSkillAction(
   });
 }
 
-export type SkillSaveState = {
-  id: string;
-  folderId: string | null;
-  tags: string[];
-  note: string | null;
-} | null;
-
-export async function getSkillSaveStateAction(
-  source: string,
-  skillId: string,
-): Promise<{ ok: true; existing: SkillSaveState } | Failure> {
+export async function updateSavedSkillAction(id: string, input: unknown): Promise<{ ok: true } | Failure> {
   return run(async () => {
     const user = await requireUser();
-    if (!isSafeSource(source) || !isSafeSkillId(skillId)) {
-      return { ok: true as const, existing: null };
+    if (!z.string().uuid().safeParse(id).success) {
+      return { ok: false as const, message: "条目不存在" };
     }
-    const item = await findBookmarkByExternalId(user.id, "skill", `${source}/${skillId}`);
-    return {
-      ok: true as const,
-      existing: item
-        ? { id: item.id, folderId: item.folderId, tags: item.tags, note: item.note }
-        : null,
-    };
+    const parsed = organizeSchema.safeParse(input);
+    if (!parsed.success) return { ok: false as const, message: "保存内容不完整" };
+
+    const { folderId, tagNames, note } = parsed.data;
+    if (folderId && !(await folderBelongsTo(user.id, "skill", folderId))) {
+      return { ok: false as const, message: "文件夹不存在" };
+    }
+
+    const updated = await updateBookmark(user.id, "skill", id, {
+      folderId,
+      note: note || null,
+      tags: tagNames,
+    });
+    if (!updated) return { ok: false as const, message: "条目不存在" };
+
+    revalidateSkills();
+    return { ok: true as const };
   });
 }
 

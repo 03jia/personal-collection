@@ -28,7 +28,8 @@ const themes: [ThemePreference, string][] = [
   ["dark", "深色"],
 ];
 
-export function AccountView({ email, settings, memosInbox }: {
+export function AccountView({ userId, email, settings, memosInbox }: {
+  userId: string;
   email: string;
   settings: PublicSettings;
   memosInbox: number;
@@ -91,6 +92,7 @@ export function AccountView({ email, settings, memosInbox }: {
         </div>
         {tab && (
           <SettingsDialog
+            userId={userId}
             email={email}
             settings={settings}
             initialTab={tab}

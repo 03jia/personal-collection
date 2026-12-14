@@ -11,11 +11,11 @@ import {
 } from "./collection-cache";
 
 const mocks = vi.hoisted(() => ({
-  listBookmarksAction: vi.fn(),
+  readBookmarks: vi.fn(),
 }));
 
-vi.mock("@/features/collection/actions", () => ({
-  listBookmarksAction: mocks.listBookmarksAction,
+vi.mock("@/features/collection/reads", () => ({
+  readBookmarks: mocks.readBookmarks,
 }));
 
 vi.mock("sonner", () => ({
@@ -83,7 +83,7 @@ describe("CollectionFolderTree", () => {
   beforeEach(() => {
     clearCollectionCache();
     vi.clearAllMocks();
-    mocks.listBookmarksAction.mockImplementation(async ({ page: pageNumber }: { page: number }) => {
+    mocks.readBookmarks.mockImplementation(async ({ page: pageNumber }: { page: number }) => {
       if (pageNumber === 1) return page(1, 15, 40);
       if (pageNumber === 2) return page(16, 15, 40);
       return page(31, 10, 40);
@@ -100,8 +100,8 @@ describe("CollectionFolderTree", () => {
     expect(screen.queryByText("条目 31")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /进入文件夹/ })).not.toBeInTheDocument();
 
-    expect(mocks.listBookmarksAction).toHaveBeenCalledTimes(2);
-    expect(mocks.listBookmarksAction).toHaveBeenNthCalledWith(
+    expect(mocks.readBookmarks).toHaveBeenCalledTimes(2);
+    expect(mocks.readBookmarks).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
         kind: "site",
@@ -111,7 +111,7 @@ describe("CollectionFolderTree", () => {
         pageSize: 15,
       }),
     );
-    expect(mocks.listBookmarksAction).toHaveBeenNthCalledWith(
+    expect(mocks.readBookmarks).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ folderIds: ["f1"], page: 2, pageSize: 15 }),
     );
@@ -145,24 +145,24 @@ describe("CollectionFolderTree", () => {
     await user.click(screen.getByRole("button", { name: "展开 项目" }));
     expect(screen.getByText("条目 1")).toBeInTheDocument();
     expect(screen.getByText("条目 30")).toBeInTheDocument();
-    expect(mocks.listBookmarksAction).not.toHaveBeenCalled();
+    expect(mocks.readBookmarks).not.toHaveBeenCalled();
   });
 
   it("does not use another account's preview cache", async () => {
     const user = userEvent.setup();
     const otherKey = collectionCacheKey("other-user", toCollectionQuery({ ...state, folder: "f1" }, folders, "site"));
     setCollectionCache(otherKey, { items: [bookmark("private", "其他账号的私人收藏")], total: 1, pages: 1 });
-    mocks.listBookmarksAction.mockResolvedValue({ ok: false, code: "UNKNOWN", message: "加载失败" });
+    mocks.readBookmarks.mockResolvedValue({ ok: false, code: "UNKNOWN", message: "加载失败" });
     renderTree();
     await user.click(screen.getByRole("button", { name: "展开 项目" }));
     expect(await screen.findByText("加载失败")).toBeInTheDocument();
     expect(screen.queryByText("其他账号的私人收藏")).not.toBeInTheDocument();
-    expect(mocks.listBookmarksAction).toHaveBeenCalledWith(expect.objectContaining({ expectedUserId: userId }));
+    expect(mocks.readBookmarks).toHaveBeenCalledWith(expect.objectContaining({ expectedUserId: userId }));
   });
 
   it("discards the first preview page when the session expires while loading the second", async () => {
     const user = userEvent.setup();
-    mocks.listBookmarksAction
+    mocks.readBookmarks
       .mockResolvedValueOnce(page(1, 15, 40))
       .mockResolvedValueOnce({ ok: false, code: "UNAUTHENTICATED", message: "账号已切换" });
     renderTree();
@@ -181,7 +181,7 @@ describe("CollectionFolderTree", () => {
 
     await user.click(screen.getByRole("button", { name: "加载更多" }));
     expect(await screen.findByText("条目 40")).toBeInTheDocument();
-    expect(mocks.listBookmarksAction).toHaveBeenLastCalledWith(
+    expect(mocks.readBookmarks).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 3, pageSize: 15 }),
     );
 
@@ -217,7 +217,7 @@ describe("CollectionFolderTree", () => {
 
   it("shows only child folders when there are no direct bookmarks, and nothing for an empty leaf", async () => {
     const user = userEvent.setup();
-    mocks.listBookmarksAction.mockResolvedValue({
+    mocks.readBookmarks.mockResolvedValue({
       ok: true,
       items: [],
       total: 0,
@@ -227,7 +227,7 @@ describe("CollectionFolderTree", () => {
     const onOpen = renderTree();
 
     await user.click(screen.getByRole("button", { name: "展开 项目" }));
-    await waitFor(() => expect(mocks.listBookmarksAction).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.readBookmarks).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText("加载中…")).not.toBeInTheDocument());
     expect(screen.queryByText("暂无收藏")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /进入文件夹/ })).not.toBeInTheDocument();

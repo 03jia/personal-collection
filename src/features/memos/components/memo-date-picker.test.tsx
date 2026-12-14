@@ -1,26 +1,29 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listMemoDaysAction } from "../actions";
+import { readMemoDays } from "../reads";
 import { MemoDatePicker } from "./memo-date-picker";
 
-vi.mock("../actions", () => ({ listMemoDaysAction: vi.fn() }));
+vi.mock("../reads", () => ({ readMemoDays: vi.fn() }));
+
+const userId = "11111111-1111-4111-8111-111111111111";
 
 describe("MemoDatePicker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 29, 12));
-    vi.mocked(listMemoDaysAction).mockResolvedValue({ ok: true, days: [{ date: "2026-11-29", inbox: 2, total: 25 }], firstCreatedAt: new Date(2026, 10, 27, 23).toISOString() });
+    vi.mocked(readMemoDays).mockResolvedValue({ ok: true, days: [{ date: "2026-11-29", inbox: 2, total: 25 }], firstCreatedAt: new Date(2026, 10, 27, 23).toISOString() });
   });
   afterEach(() => vi.useRealTimers());
 
   it("shows full daily and monthly inbox/total counts and allows choosing an empty day", async () => {
     const onSelect = vi.fn();
     const user = userEvent.setup();
-    render(<MemoDatePicker value="2026-11-29" onSelect={onSelect} onClose={vi.fn()} />);
+    render(<MemoDatePicker userId={userId} value="2026-11-29" onSelect={onSelect} onClose={vi.fn()} />);
     const dialog = within(await screen.findByRole("dialog"));
     const day = await dialog.findByRole("button", { name: "2026年11月29日，待办 2 / 总数 25" });
+    expect(readMemoDays).toHaveBeenCalledWith(expect.objectContaining({ timeZone: expect.any(String) }), userId);
     expect(day).toHaveTextContent("2 / 25");
     expect(day).toHaveAttribute("aria-pressed", "true");
     expect(dialog.getByText("本月 2 / 25")).toBeInTheDocument();
@@ -34,14 +37,14 @@ describe("MemoDatePicker", () => {
   });
 
   it("ignores late responses after switching month and clears the selected date", async () => {
-    let finish!: (value: Awaited<ReturnType<typeof listMemoDaysAction>>) => void;
+    let finish!: (value: Awaited<ReturnType<typeof readMemoDays>>) => void;
     const firstCreatedAt = new Date(2026, 8, 13).toISOString();
-    vi.mocked(listMemoDaysAction).mockResolvedValueOnce({ ok: true, days: [], firstCreatedAt });
-    vi.mocked(listMemoDaysAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    vi.mocked(listMemoDaysAction).mockResolvedValueOnce({ ok: true, days: [{ date: "2026-09-13", inbox: 3, total: 4 }], firstCreatedAt });
+    vi.mocked(readMemoDays).mockResolvedValueOnce({ ok: true, days: [], firstCreatedAt });
+    vi.mocked(readMemoDays).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(readMemoDays).mockResolvedValueOnce({ ok: true, days: [{ date: "2026-09-13", inbox: 3, total: 4 }], firstCreatedAt });
     const onSelect = vi.fn();
     const user = userEvent.setup();
-    render(<MemoDatePicker value="2026-11-29" onSelect={onSelect} onClose={vi.fn()} />);
+    render(<MemoDatePicker userId={userId} value="2026-11-29" onSelect={onSelect} onClose={vi.fn()} />);
     await screen.findByRole("button", { name: "2026年11月29日，待办 0 / 总数 0" });
     await user.click(screen.getByRole("button", { name: "上一月" }));
     await user.click(screen.getByRole("button", { name: "上一月" }));
@@ -56,8 +59,8 @@ describe("MemoDatePicker", () => {
   });
 
   it("shows an empty state without selectable dates or month navigation when there are no memos", async () => {
-    vi.mocked(listMemoDaysAction).mockResolvedValue({ ok: true, days: [], firstCreatedAt: null });
-    render(<MemoDatePicker onSelect={vi.fn()} onClose={vi.fn()} />);
+    vi.mocked(readMemoDays).mockResolvedValue({ ok: true, days: [], firstCreatedAt: null });
+    render(<MemoDatePicker userId={userId} onSelect={vi.fn()} onClose={vi.fn()} />);
     expect(await screen.findByText("还没有随记，记下第一条后即可按日期回看。")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /2026年11月\d+日/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "上一月" })).toBeDisabled();
@@ -65,14 +68,14 @@ describe("MemoDatePicker", () => {
   });
 
   it("returns an old selected month to the earliest remaining memo month", async () => {
-    render(<MemoDatePicker value="2026-09-01" onSelect={vi.fn()} onClose={vi.fn()} />);
+    render(<MemoDatePicker userId={userId} value="2026-09-01" onSelect={vi.fn()} onClose={vi.fn()} />);
     expect(await screen.findByRole("button", { name: "2026年11月27日，待办 0 / 总数 0" })).toBeEnabled();
     expect(screen.getByRole("heading", { name: "2026年11月" })).toBeInTheDocument();
-    expect(listMemoDaysAction).toHaveBeenCalledTimes(2);
+    expect(readMemoDays).toHaveBeenCalledTimes(2);
   });
 
   it("opens a future selection in the current month and never exposes future dates", async () => {
-    render(<MemoDatePicker value="2027-01-15" onSelect={vi.fn()} onClose={vi.fn()} />);
+    render(<MemoDatePicker userId={userId} value="2027-01-15" onSelect={vi.fn()} onClose={vi.fn()} />);
     await screen.findByRole("button", { name: "2026年11月29日，待办 2 / 总数 25" });
     expect(screen.getByRole("heading", { name: "2026年11月" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /2026年11月30日/ })).not.toBeInTheDocument();
@@ -80,8 +83,8 @@ describe("MemoDatePicker", () => {
   });
 
   it("does not flash dates or zero statistics before the first boundary is loaded", async () => {
-    vi.mocked(listMemoDaysAction).mockReturnValue(new Promise(() => {}));
-    render(<MemoDatePicker onSelect={vi.fn()} onClose={vi.fn()} />);
+    vi.mocked(readMemoDays).mockReturnValue(new Promise(() => {}));
+    render(<MemoDatePicker userId={userId} onSelect={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByText("正在读取记录数…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /2026年11月\d+日/ })).not.toBeInTheDocument();
     expect(screen.queryByText("本月 0 / 0")).not.toBeInTheDocument();
@@ -90,9 +93,9 @@ describe("MemoDatePicker", () => {
 
   it("shows a retry on failure and handles Escape through the shared dialog layer", async () => {
     const onClose = vi.fn();
-    vi.mocked(listMemoDaysAction).mockResolvedValueOnce({ ok: false, message: "请稍后重试" });
+    vi.mocked(readMemoDays).mockResolvedValueOnce({ ok: false, message: "请稍后重试" });
     const user = userEvent.setup();
-    render(<MemoDatePicker value="2026-11-29" onSelect={vi.fn()} onClose={onClose} />);
+    render(<MemoDatePicker userId={userId} value="2026-11-29" onSelect={vi.fn()} onClose={onClose} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("请稍后重试");
     await user.click(screen.getByRole("button", { name: "重试" }));
     expect(await screen.findByRole("button", { name: "2026年11月29日，待办 2 / 总数 25" })).toBeEnabled();

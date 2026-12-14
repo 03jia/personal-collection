@@ -9,12 +9,6 @@ const {
   setMemoStatusMock,
   setMemoPinnedMock,
   deleteMemoMock,
-  listMemosMock,
-  countMemosMock,
-  countMemoTotalsMock,
-  listMemoTagsMock,
-  listMemoDaysMock,
-  getFirstMemoCreatedAtMock,
   renameMemoTagMock,
 } = vi.hoisted(() => ({
   requireUserMock: vi.fn(async () => ({ id: "11111111-1111-4111-8111-111111111111" })),
@@ -25,12 +19,6 @@ const {
   setMemoStatusMock: vi.fn(),
   setMemoPinnedMock: vi.fn(),
   deleteMemoMock: vi.fn(),
-  listMemosMock: vi.fn(),
-  countMemosMock: vi.fn(),
-  countMemoTotalsMock: vi.fn(),
-  listMemoTagsMock: vi.fn(),
-  listMemoDaysMock: vi.fn(),
-  getFirstMemoCreatedAtMock: vi.fn(),
   renameMemoTagMock: vi.fn(),
 }));
 
@@ -43,12 +31,6 @@ vi.mock("@/server/db/memos", () => ({
   setMemoStatus: setMemoStatusMock,
   setMemoPinned: setMemoPinnedMock,
   deleteMemo: deleteMemoMock,
-  listMemos: listMemosMock,
-  countMemos: countMemosMock,
-  countMemoTotals: countMemoTotalsMock,
-  listMemoTags: listMemoTagsMock,
-  listMemoDays: listMemoDaysMock,
-  getFirstMemoCreatedAt: getFirstMemoCreatedAtMock,
   renameMemoTag: renameMemoTagMock,
 }));
 
@@ -56,9 +38,6 @@ import {
   createMemoAction,
   syncMemoAction,
   deleteMemoAction,
-  listMemosAction,
-  getMemoSummaryAction,
-  listMemoDaysAction,
   setMemoStatusAction,
   setMemoPinnedAction,
   updateMemoAction,
@@ -160,12 +139,10 @@ describe("memos actions", () => {
     expect(createMemoMock).not.toHaveBeenCalled();
   });
 
-  it("rejects conversion to a note while keeping note queries available", async () => {
+  it("rejects conversion to a note", async () => {
     await expect(setMemoStatusAction(memoId, "note")).resolves.toMatchObject({ ok: false });
     expect(setMemoStatusMock).not.toHaveBeenCalled();
     expect(revalidatePathMock).not.toHaveBeenCalled();
-    await listMemosAction({ status: "note", offset: 0 });
-    expect(listMemosMock).toHaveBeenCalledWith({ userId, status: "note", offset: 0, limit: 20 });
   });
 
   it.each(["note", "inbox", "done", "other"])("does not forward a stale edit status of %s to the database", async (status) => {
@@ -181,37 +158,6 @@ describe("memos actions", () => {
     updateMemoMock.mockResolvedValue(memo);
     setMemoStatusMock.mockResolvedValue(memo);
     deleteMemoMock.mockResolvedValue(true);
-    listMemosMock.mockResolvedValue([memo]);
-    countMemosMock.mockResolvedValue(1);
-    listMemoTagsMock.mockResolvedValue([{ type: "todo", name: "待办", count: 4 }]);
-    listMemoDaysMock.mockResolvedValue([{ date: "2026-11-29", inbox: 2, total: 5 }]);
-    getFirstMemoCreatedAtMock.mockResolvedValue("2026-10-13T16:30:00.000Z");
-  });
-
-  it("authenticates monthly statistics and ignores client supplied ownership and filters", async () => {
-    const input = { createdFrom: "2026-10-31T16:00:00.000Z", createdBefore: "2026-11-30T16:00:00.000Z", timeZone: "Asia/Shanghai" };
-    await expect(listMemoDaysAction({ ...input, userId: "other", status: "done", tag: "忽略" })).resolves.toEqual({ ok: true, days: [{ date: "2026-11-29", inbox: 2, total: 5 }], firstCreatedAt: "2026-10-13T16:30:00.000Z" });
-    expect(listMemoDaysMock).toHaveBeenCalledWith({ ...input, userId });
-    expect(getFirstMemoCreatedAtMock).toHaveBeenCalledWith(userId);
-    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
-    await expect(listMemoDaysAction(input)).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
-    expect(listMemoDaysMock).toHaveBeenCalledTimes(1);
-    expect(getFirstMemoCreatedAtMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("rejects invalid time zones, incomplete or overly large statistics ranges", async () => {
-    const input = { createdFrom: "2026-11-01T00:00:00Z", createdBefore: "2026-12-01T00:00:00Z", timeZone: "UTC" };
-    for (const change of [{ timeZone: "invalid/zone" }, { createdBefore: "2027-01-01T00:00:00Z" }, { createdBefore: input.createdFrom }, { createdFrom: "yesterday" }, { timeZone: undefined }]) {
-      await expect(listMemoDaysAction({ ...input, ...change })).resolves.toMatchObject({ ok: false });
-    }
-    expect(listMemoDaysMock).not.toHaveBeenCalled();
-    expect(getFirstMemoCreatedAtMock).not.toHaveBeenCalled();
-  });
-
-  it("returns a null calendar boundary when the current user has no memos", async () => {
-    listMemoDaysMock.mockResolvedValue([]);
-    getFirstMemoCreatedAtMock.mockResolvedValue(null);
-    await expect(listMemoDaysAction({ createdFrom: "2026-11-01T00:00:00Z", createdBefore: "2026-12-01T00:00:00Z", timeZone: "UTC" })).resolves.toEqual({ ok: true, days: [], firstCreatedAt: null });
   });
 
   it("returns UNAUTHENTICATED when the session is missing", async () => {
@@ -266,11 +212,10 @@ describe("memos actions", () => {
     });
   });
 
-  it("passes the authenticated user id to update, status, delete and list", async () => {
+  it("passes the authenticated user id to update, status and delete", async () => {
     await updateMemoAction(memoId, { body: "改过", sourceUrl: null, tags: [] });
     await setMemoStatusAction(memoId, "done");
     await deleteMemoAction(memoId);
-    await listMemosAction({ status: "inbox", offset: 0 });
 
     expect(updateMemoMock).toHaveBeenCalledWith(userId, memoId, {
       body: "改过",
@@ -279,12 +224,6 @@ describe("memos actions", () => {
     });
     expect(setMemoStatusMock).toHaveBeenCalledWith(userId, memoId, "done");
     expect(deleteMemoMock).toHaveBeenCalledWith(userId, memoId);
-    expect(listMemosMock).toHaveBeenCalledWith({
-      userId,
-      status: "inbox",
-      offset: 0,
-      limit: 20,
-    });
   });
 
   it("rejects an invalid status before touching the database", async () => {
@@ -293,102 +232,6 @@ describe("memos actions", () => {
       message: "随记状态不正确",
     });
     expect(setMemoStatusMock).not.toHaveBeenCalled();
-  });
-
-  it("passes validated filters to both queries and ignores a client supplied user id", async () => {
-    const result = await listMemosAction({
-      userId: "another-user",
-      status: "done",
-      q: "  水费  ",
-      tag: "待办",
-      offset: 20,
-    });
-    expect(result).toEqual({ ok: true, items: [memo], total: 1 });
-    expect(listMemosMock).toHaveBeenCalledWith({
-      userId, status: "done", q: "水费", tag: "待办", offset: 20, limit: 20,
-    });
-    expect(countMemosMock).toHaveBeenCalledWith({
-      userId, status: "done", q: "水费", tag: "待办", offset: 20,
-    });
-  });
-
-  it("rejects malformed filters without querying", async () => {
-    for (const filters of [{ q: 12 }, { tag: "" }, { tag: "x".repeat(21) }, { offset: -1 }]) {
-      await expect(listMemosAction({ status: "inbox", offset: 0, ...filters })).resolves.toMatchObject({ ok: false });
-    }
-    expect(listMemosMock).not.toHaveBeenCalled();
-    expect(countMemosMock).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { q: "x".repeat(121), offset: 0 },
-    { offset: 100001 },
-    { offset: Number.MAX_SAFE_INTEGER },
-    { offset: Infinity },
-    { offset: 0.5 },
-  ])("rejects queries exceeding the server budget before database access: %j", async (input) => {
-    await expect(listMemosAction(input)).resolves.toMatchObject({ ok: false });
-    expect(listMemosMock).not.toHaveBeenCalled();
-    expect(countMemosMock).not.toHaveBeenCalled();
-  });
-
-  it.each([0, 100000])("accepts the query boundaries with trimmed 120-character search and offset %i", async (offset) => {
-    const q = "测".repeat(120);
-    await expect(listMemosAction({ q: `  ${q}  `, offset })).resolves.toMatchObject({ ok: true });
-    expect(listMemosMock).toHaveBeenCalledWith({ userId, q, offset, limit: 20 });
-    expect(countMemosMock).toHaveBeenCalledWith({ userId, q, offset });
-  });
-
-  it("explains how to recover from a search or pagination limit without exposing input", async () => {
-    await expect(listMemosAction({ q: "x".repeat(121), offset: 0 })).resolves.toEqual({
-      ok: false, message: "搜索内容最多 120 字符，请缩短后重试",
-    });
-    await expect(listMemosAction({ offset: 100001 })).resolves.toEqual({
-      ok: false, message: "已达到列表浏览上限，请按日期、标签或关键词缩小范围后重试",
-    });
-    expect(listMemosMock).not.toHaveBeenCalled();
-    expect(countMemosMock).not.toHaveBeenCalled();
-  });
-
-  it("supports all-status and today queries with a validated half-open date range", async () => {
-    const range = { createdFrom: "2026-11-28T16:00:00.000Z", createdBefore: "2026-11-29T16:00:00.000Z" };
-    await listMemosAction({ offset: 0 });
-    expect(listMemosMock).toHaveBeenLastCalledWith({ userId, offset: 0, limit: 20 });
-    await listMemosAction({ ...range, tag: "待办", offset: 20 });
-    expect(listMemosMock).toHaveBeenLastCalledWith({ userId, ...range, tag: "待办", offset: 20, limit: 20 });
-    expect(countMemosMock).toHaveBeenLastCalledWith({ userId, ...range, tag: "待办", offset: 20 });
-  });
-
-  it("rejects incomplete, invalid and reversed date ranges before querying", async () => {
-    const start = "2026-11-28T16:00:00.000Z";
-    for (const range of [
-      { createdFrom: start },
-      { createdBefore: start },
-      { createdFrom: "yesterday", createdBefore: start },
-      { createdFrom: start, createdBefore: start },
-      { createdFrom: "2026-11-29T16:00:00.000Z", createdBefore: start },
-    ]) {
-      await expect(listMemosAction({ ...range, offset: 0 })).resolves.toMatchObject({ ok: false });
-      await expect(getMemoSummaryAction(range)).resolves.toMatchObject({ ok: false });
-    }
-    expect(listMemosMock).not.toHaveBeenCalled();
-    expect(countMemosMock).not.toHaveBeenCalled();
-  });
-
-  it("returns unfiltered sidebar counts and tags for only the authenticated user", async () => {
-    const range = { createdFrom: "2026-11-28T16:00:00.000Z", createdBefore: "2026-11-29T16:00:00.000Z" };
-    countMemoTotalsMock.mockResolvedValueOnce({ note: 6, inbox: 4, done: 7, today: 3 });
-    await expect(getMemoSummaryAction({ ...range, userId: "another-user", tag: "ignored" })).resolves.toEqual({
-      ok: true, totals: { note: 6, inbox: 4, done: 7, today: 3 }, tags: [{ type: "todo", name: "待办", count: 4 }],
-    });
-    expect(countMemoTotalsMock).toHaveBeenCalledWith(userId, range);
-    expect(countMemosMock).not.toHaveBeenCalled();
-    expect(listMemoTagsMock).toHaveBeenCalledWith(userId);
-    expect(listMemosMock).not.toHaveBeenCalled();
-    requireUserMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
-    await expect(getMemoSummaryAction(range)).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
-    expect(countMemoTotalsMock).toHaveBeenCalledTimes(1);
-    expect(countMemosMock).not.toHaveBeenCalled();
   });
 
   it("treats a missing row as a user-safe not-found result", async () => {

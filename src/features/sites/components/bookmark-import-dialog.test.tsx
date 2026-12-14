@@ -9,10 +9,10 @@ import {
 import { BookmarkImportDialog } from "./bookmark-import-dialog";
 
 const mocks = vi.hoisted(() => ({
-  checkExistingUrlsAction: vi.fn(),
-  fetchImportMetaAction: vi.fn(),
+  checkExistingUrls: vi.fn(),
+  fetchImportMeta: vi.fn(),
   importBookmarksAction: vi.fn(),
-  readLocalBookmarksAction: vi.fn(),
+  readLocalBookmarks: vi.fn(),
   refresh: vi.fn(),
   toastError: vi.fn(),
   toastWarning: vi.fn(),
@@ -20,11 +20,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../actions", () => ({
-  checkExistingUrlsAction: mocks.checkExistingUrlsAction,
-  fetchImportMetaAction: mocks.fetchImportMetaAction,
   importBookmarksAction: mocks.importBookmarksAction,
-  listLocalBookmarkSourcesAction: vi.fn(async () => ({ ok: true, sources: [] })),
-  readLocalBookmarksAction: mocks.readLocalBookmarksAction,
+}));
+
+vi.mock("../reads", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../reads")>(),
+  checkExistingUrls: mocks.checkExistingUrls,
+  fetchImportMeta: mocks.fetchImportMeta,
+  listLocalBookmarkSources: vi.fn(async () => ({ ok: true, sources: [] })),
+  readLocalBookmarks: mocks.readLocalBookmarks,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -103,7 +107,7 @@ describe("BookmarkImportDialog", () => {
   beforeEach(() => {
     clearCollectionCache();
     vi.clearAllMocks();
-    mocks.checkExistingUrlsAction.mockResolvedValue({ ok: true, existing: [] });
+    mocks.checkExistingUrls.mockResolvedValue({ ok: true, existing: [] });
     mocks.importBookmarksAction.mockResolvedValue({
       ok: true,
       created: 2,
@@ -114,7 +118,7 @@ describe("BookmarkImportDialog", () => {
 
   it("shows failed metadata on a confirmation step and does not write until confirmed", async () => {
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
-    mocks.fetchImportMetaAction.mockResolvedValue(
+    mocks.fetchImportMeta.mockResolvedValue(
       metaResult(["https://example.com/a", "https://example.com/b"], [
         "https://example.com/b",
       ]),
@@ -135,7 +139,7 @@ describe("BookmarkImportDialog", () => {
   });
 
   it("retries only failed metadata and then imports after confirmation", async () => {
-    mocks.fetchImportMetaAction
+    mocks.fetchImportMeta
       .mockResolvedValueOnce(
         metaResult(["https://example.com/a", "https://example.com/b"], [
           "https://example.com/b",
@@ -150,9 +154,9 @@ describe("BookmarkImportDialog", () => {
     await screen.findByText("页面信息读取完成");
     await user.click(screen.getByRole("button", { name: "重试失败项" }));
 
-    await waitFor(() => expect(mocks.fetchImportMetaAction).toHaveBeenCalledTimes(2));
-    expect(mocks.fetchImportMetaAction.mock.calls[1][0]).toEqual([
-      { url: "https://example.com/b", title: "B" },
+    await waitFor(() => expect(mocks.fetchImportMeta).toHaveBeenCalledTimes(2));
+    expect(mocks.fetchImportMeta.mock.calls[1][0]).toEqual([
+      "https://example.com/b",
     ]);
     expect(await screen.findByText(/成功 2 条/)).toBeInTheDocument();
     expect(mocks.importBookmarksAction).not.toHaveBeenCalled();
@@ -163,7 +167,7 @@ describe("BookmarkImportDialog", () => {
 
   it("allows cancelling metadata fetching without writing", async () => {
     let resolveFetch: (value: ReturnType<typeof metaResult>) => void = () => {};
-    mocks.fetchImportMetaAction.mockReturnValue(
+    mocks.fetchImportMeta.mockReturnValue(
       new Promise((resolve) => {
         resolveFetch = resolve;
       }),
@@ -183,7 +187,7 @@ describe("BookmarkImportDialog", () => {
 
   it("ignores a late result from a cancelled metadata run after restarting", async () => {
     const pending: ((value: ReturnType<typeof metaResult>) => void)[] = [];
-    mocks.fetchImportMetaAction.mockImplementation(
+    mocks.fetchImportMeta.mockImplementation(
       () =>
         new Promise((resolve) => {
           pending.push(resolve);
@@ -209,7 +213,7 @@ describe("BookmarkImportDialog", () => {
 
   it("keeps close available while metadata is loading", async () => {
     let resolveFetch: (value: ReturnType<typeof metaResult>) => void = () => {};
-    mocks.fetchImportMetaAction.mockReturnValue(
+    mocks.fetchImportMeta.mockReturnValue(
       new Promise((resolve) => {
         resolveFetch = resolve;
       }),
@@ -258,11 +262,11 @@ describe("BookmarkImportDialog", () => {
 
   it("reports metadata progress by bookmark count and runs two batches concurrently", async () => {
     const pending: {
-      entries: { url: string; title: string }[];
+      entries: string[];
       resolve: (value: ReturnType<typeof metaResult>) => void;
     }[] = [];
-    mocks.fetchImportMetaAction.mockImplementation(
-      (entries: { url: string; title: string }[]) =>
+    mocks.fetchImportMeta.mockImplementation(
+      (entries: string[]) =>
         new Promise((resolve) => {
           pending.push({ entries, resolve });
         }),
@@ -276,15 +280,15 @@ describe("BookmarkImportDialog", () => {
     expect(pending[0].entries).toHaveLength(25);
     expect(pending[1].entries).toHaveLength(1);
 
-    pending[0].resolve(metaResult(pending[0].entries.map((entry) => entry.url)));
+    pending[0].resolve(metaResult(pending[0].entries));
     expect(await screen.findByText(/已完成 25\/26 条 · 批次 1\/2/)).toBeInTheDocument();
 
-    pending[1].resolve(metaResult(pending[1].entries.map((entry) => entry.url)));
+    pending[1].resolve(metaResult(pending[1].entries));
     expect(await screen.findByText("页面信息读取完成")).toBeInTheDocument();
   });
 
   it("only fetches metadata for the folders that stay selected", async () => {
-    mocks.fetchImportMetaAction.mockResolvedValue(
+    mocks.fetchImportMeta.mockResolvedValue(
       metaResult(["https://example.com/a", "https://example.com/b"]),
     );
 
@@ -295,10 +299,10 @@ describe("BookmarkImportDialog", () => {
     expect(screen.getByRole("button", { name: /获取 2 条页面信息/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
-    await waitFor(() => expect(mocks.fetchImportMetaAction).toHaveBeenCalledTimes(1));
-    expect(mocks.fetchImportMetaAction.mock.calls[0][0]).toEqual([
-      { url: "https://example.com/a", title: "A" },
-      { url: "https://example.com/b", title: "B" },
+    await waitFor(() => expect(mocks.fetchImportMeta).toHaveBeenCalledTimes(1));
+    expect(mocks.fetchImportMeta.mock.calls[0][0]).toEqual([
+      "https://example.com/a",
+      "https://example.com/b",
     ]);
     expect(await screen.findByRole("button", { name: /确认导入 2 条/ })).toBeInTheDocument();
   });
@@ -342,7 +346,7 @@ describe("BookmarkImportDialog", () => {
     expect(
       mocks.importBookmarksAction.mock.calls[0][0].map((entry: { url: string }) => entry.url),
     ).toEqual(["https://example.com/a", "https://example.com/b"]);
-    expect(mocks.fetchImportMetaAction).not.toHaveBeenCalled();
+    expect(mocks.fetchImportMeta).not.toHaveBeenCalled();
   });
 
   it("imports directly when metadata fetching is turned off", async () => {
@@ -353,7 +357,7 @@ describe("BookmarkImportDialog", () => {
     await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
 
     await waitFor(() => expect(mocks.importBookmarksAction).toHaveBeenCalledTimes(1));
-    expect(mocks.fetchImportMetaAction).not.toHaveBeenCalled();
+    expect(mocks.fetchImportMeta).not.toHaveBeenCalled();
   });
 
   it("reloads the list once after importing without a router refresh", async () => {

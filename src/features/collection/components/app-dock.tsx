@@ -39,7 +39,7 @@ export function AppDock({ active, memosInbox, search, primary }: {
                 key={key}
                 // 再次点击当前类型时保留完整筛选（沿用原手机底栏行为）。
                 href={current ? `${pathname}${query ? `?${query}` : ""}` : href}
-                prefetch={key === "site" || key === "skill" ? true : undefined}
+                prefetch={current ? false : key === "site" || key === "skill" ? true : undefined}
                 aria-label={label}
                 aria-current={current ? "page" : undefined}
                 data-kind={key}

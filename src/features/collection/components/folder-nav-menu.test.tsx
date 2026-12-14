@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listBookmarksAction } from "@/features/collection/actions";
+import { readBookmarks } from "@/features/collection/reads";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { clearCollectionCache } from "./collection-cache";
 import { FolderNavMenu } from "./folder-nav-menu";
 
 vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn(), renameFolderAction: vi.fn(), deleteFolderAction: vi.fn() }));
-vi.mock("@/features/collection/actions", () => ({ listBookmarksAction: vi.fn() }));
+vi.mock("@/features/collection/reads", () => ({ readBookmarks: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const folders: Folder[] = [
@@ -31,8 +31,8 @@ const item = (name: RegExp) => screen.getByRole("menuitem", { name });
 
 beforeEach(() => {
   clearCollectionCache();
-  vi.mocked(listBookmarksAction).mockReset();
-  vi.mocked(listBookmarksAction).mockResolvedValue({ ok: true, items: [figma], total: 1 } as never);
+  vi.mocked(readBookmarks).mockReset();
+  vi.mocked(readBookmarks).mockResolvedValue({ ok: true, items: [figma], total: 1 } as never);
 });
 
 describe("FolderNavMenu", () => {
@@ -42,7 +42,7 @@ describe("FolderNavMenu", () => {
     expect(item(/^设计/)).toHaveTextContent("3");
     expect(item(/^未分类/)).toHaveTextContent("2");
     expect(screen.queryByRole("menuitem", { name: /^参考/ })).toBeNull();
-    expect(listBookmarksAction).not.toHaveBeenCalled();
+    expect(readBookmarks).not.toHaveBeenCalled();
   });
 
   it("expands a folder into its subfolders and lazily loaded direct bookmarks", async () => {
@@ -55,8 +55,8 @@ describe("FolderNavMenu", () => {
     const link = await sub.findByRole("menuitem", { name: /Figma/ });
     expect(link).toHaveAttribute("href", "https://figma.com/");
     expect(link).toHaveAttribute("target", "_blank");
-    expect(listBookmarksAction).toHaveBeenCalledTimes(1);
-    expect(listBookmarksAction).toHaveBeenCalledWith(
+    expect(readBookmarks).toHaveBeenCalledTimes(1);
+    expect(readBookmarks).toHaveBeenCalledWith(
       expect.objectContaining({ expectedUserId: "u1", folderIds: ["design"], unfiled: false, q: "", tag: null, page: 1 }),
     );
   });

@@ -4,11 +4,12 @@ import { useState, type RefObject } from "react";
 import { toast } from "sonner";
 import { notifyFailure } from "@/lib/action-feedback";
 import {
+  BookmarkImportError,
   MAX_IMPORT_FILE_BYTES,
   parseBookmarkFile,
   type ImportPreview,
 } from "./bookmark-import";
-import { checkExistingUrlsAction, readLocalBookmarksAction } from "./actions";
+import { checkExistingUrls, readLocalBookmarks } from "./reads";
 
 export type Source = { id: string; browser: string; profile: string };
 
@@ -39,7 +40,7 @@ export function useBookmarkImportFile({
     setReading(true);
     try {
       const parsed = parseBookmarkFile(name, text);
-      const result = await checkExistingUrlsAction(parsed.entries.map((entry) => entry.url));
+      const result = await checkExistingUrls(parsed.entries.map((entry) => entry.url));
       if (!result.ok) {
         notifyFailure(result);
         return;
@@ -55,7 +56,7 @@ export function useBookmarkImportFile({
       setPhase("preview");
     } catch (error) {
       if (inputRef.current) inputRef.current.value = "";
-      toast.error(error instanceof Error ? error.message : "读取文件失败");
+      toast.error(error instanceof BookmarkImportError ? error.message : "读取文件失败");
     } finally {
       setReading(false);
     }
@@ -76,7 +77,7 @@ export function useBookmarkImportFile({
     reset();
     setReading(true);
     try {
-      const result = await readLocalBookmarksAction(source.id);
+      const result = await readLocalBookmarks(source.id);
       if (!result.ok) {
         notifyFailure(result);
         return;

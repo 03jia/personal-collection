@@ -12,7 +12,6 @@ import {
   addAiAccountAction,
   changePasswordAction,
   deleteAiAccountAction,
-  getAiSettingsAction,
   refreshAiModelsAction,
   setActiveAiAccountAction,
   testAiAccountAction,
@@ -21,6 +20,7 @@ import {
   updateProfileAction,
 } from "../actions";
 import type { Failure } from "@/features/collection/action-guard";
+import { readAiSettings } from "../reads";
 import type { PublicAiAccount, PublicSettings } from "../types";
 import { SettingsAiTab } from "./settings-ai-tab";
 import { SettingsDataTab } from "./settings-data-tab";
@@ -32,11 +32,13 @@ type Tab = "profile" | "ai" | "security" | "data";
 const AI_LOAD_FAILED = "AI 设置读取失败，请检查网络后重试";
 
 export function SettingsDialog({
+  userId,
   email,
   settings,
   initialTab = "profile",
   onClose,
 }: {
+  userId: string;
   email: string;
   settings: PublicSettings;
   initialTab?: Tab;
@@ -77,7 +79,7 @@ export function SettingsDialog({
   useEffect(() => {
     if (tab !== "ai" || aiStatus !== "idle") return;
     setAiStatus("loading");
-    void getAiSettingsAction()
+    void readAiSettings(userId)
       .catch((): Failure => ({ ok: false, message: AI_LOAD_FAILED }))
       .then((result) => {
         if (!result.ok || !result.value) {
@@ -94,7 +96,7 @@ export function SettingsDialog({
         setPrompt(loaded.prompt ?? "");
         setAiStatus("ready");
       });
-  }, [tab, aiStatus]);
+  }, [tab, aiStatus, userId]);
 
   function applyAccounts(next: PublicAiAccount[], nextActive?: string | null) {
     setAccounts(next);
@@ -102,7 +104,7 @@ export function SettingsDialog({
   }
 
   async function reload() {
-    const result = await getAiSettingsAction();
+    const result = await readAiSettings(userId);
     if (!result.ok) return notifyFailure(result);
     if (!result.value) return toast.error("读取账户失败，请重新打开设置");
     applyAccounts(result.value.accounts, result.value.activeId);

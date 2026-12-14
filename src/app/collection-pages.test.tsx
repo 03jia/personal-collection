@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
-import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
-import { countBookmarks, countPartialBookmarks, listBookmarks, listExternalIds } from "@/server/db/bookmarks";
+import { COLLECTION_MEMORY_LIMIT, COLLECTION_PAGE_SIZE } from "@/lib/kinds";
+import { countBookmarks, countPartialBookmarks, listBookmarks, listCollectionDataset, listExternalIds, type Bookmark } from "@/server/db/bookmarks";
 import { getCollectionOverview } from "@/server/db/folders";
 
 const mocks = vi.hoisted(() => ({ requirePageUser: vi.fn() }));
@@ -10,6 +10,7 @@ vi.mock("@/features/sites/components/collection-view", () => ({ CollectionView: 
 vi.mock("@/features/skills/components/skills-view", () => ({ SkillsView: () => null }));
 vi.mock("@/server/db/bookmarks", () => ({
   countBookmarks: vi.fn(async () => 0), listBookmarks: vi.fn(async () => []),
+  listCollectionDataset: vi.fn(async () => []),
   countPartialBookmarks: vi.fn(async () => 0), listExternalIds: vi.fn(async () => []),
 }));
 vi.mock("@/server/db/folders", () => ({
@@ -36,14 +37,19 @@ describe("collection page ownership", () => {
     }
   });
 
-  it("drops a stale folder id and queries the first page from the parsed URL state", async () => {
+  it("drops a stale folder id and queries the first page for an oversized collection", async () => {
     mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({
+      folders: [], unfiledCount: 0, stats: { total: COLLECTION_MEMORY_LIMIT + 1, thisWeek: 0 },
+    });
     const element = await SitesPage({ searchParams: Promise.resolve({ folder: "missing", tag: " 设计 ", q: " react " }) });
     const state = { folder: null, tag: "设计", q: "react", sort: "recent" as const };
     const query = toCollectionQuery(state, [], "site");
     expect(listBookmarks).toHaveBeenCalledWith({ userId: "account-a", ...query, limit: COLLECTION_PAGE_SIZE });
     expect(countBookmarks).toHaveBeenCalledWith({ userId: "account-a", ...query });
-    expect(element.props).toMatchObject({ kind: "site", initialUrlState: state });
+    expect(listCollectionDataset).not.toHaveBeenCalled();
+    expect(element.props).toMatchObject({ kind: "site", initialUrlState: state, initialFetchedAt: expect.any(Number) });
+    expect(element.props.initialDataset).toBeUndefined();
   });
 
   it("keeps a folder that belongs to the user", async () => {
@@ -52,8 +58,35 @@ describe("collection page ownership", () => {
       folders: [{ id: "f1", name: "设计", parentId: null }], unfiledCount: 0, stats: { total: 0, thisWeek: 0 },
     } as never);
     const element = await SitesPage({ searchParams: Promise.resolve({ folder: "f1" }) });
-    expect(listBookmarks).toHaveBeenCalledWith(expect.objectContaining({ folderIds: ["f1"], unfiled: false }));
+    expect(listCollectionDataset).toHaveBeenCalledExactlyOnceWith("account-a", "site");
+    expect(listBookmarks).not.toHaveBeenCalled();
     expect(element.props).toMatchObject({ initialUrlState: { folder: "f1" } });
+  });
+
+  it("sends the complete projected data only once when the collection is at the limit", async () => {
+    mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({
+      folders: [], unfiledCount: 0, stats: { total: COLLECTION_MEMORY_LIMIT, thisWeek: 0 },
+    });
+    const initialDataset = Array.from({ length: COLLECTION_MEMORY_LIMIT }, (_, index) => ({ id: `test-${index}` }) as Bookmark);
+    vi.mocked(listCollectionDataset).mockResolvedValueOnce(initialDataset);
+    const element = await SitesPage({ searchParams: Promise.resolve({ q: "react" }) });
+    expect(element.props.initialDataset).toBe(initialDataset);
+    expect(element.props).toMatchObject({ initialItems: [], initialTotal: 0, initialFetchedAt: expect.any(Number) });
+    expect(listBookmarks).not.toHaveBeenCalled();
+    expect(countBookmarks).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the filtered first page if the collection grows during the snapshot read", async () => {
+    mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
+    vi.mocked(listCollectionDataset).mockResolvedValueOnce(null);
+    vi.mocked(countBookmarks).mockResolvedValueOnce(1);
+    const item = { id: "result" } as Bookmark;
+    vi.mocked(listBookmarks).mockResolvedValueOnce([item]);
+    const element = await SitesPage({ searchParams: Promise.resolve({ q: "react" }) });
+    expect(listBookmarks).toHaveBeenCalledWith(expect.objectContaining({ q: "react", limit: COLLECTION_PAGE_SIZE }));
+    expect(element.props.initialDataset).toBeUndefined();
+    expect(element.props).toMatchObject({ initialItems: [item], initialTotal: 1 });
   });
 
   it.each([[0, "discover"], [3, "library"]] as const)("defaults the Skills tab from a library of %i items to %s", async (total, tab) => {
@@ -71,7 +104,7 @@ describe("collection page ownership", () => {
     expect(element.props).toMatchObject({ unfiledCount: 4, stats: { total: 7, thisWeek: 2 } });
   });
 
-  it("reads the Skills-only data with the first-page list after the first round, and never for sites", async () => {
+  it("queries extra Skills data only for the paginated fallback", async () => {
     mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
     let finishOverview!: (value: Awaited<ReturnType<typeof getCollectionOverview>>) => void;
     vi.mocked(getCollectionOverview).mockImplementationOnce(
@@ -80,11 +113,20 @@ describe("collection page ownership", () => {
     const pending = SkillsPage({ searchParams: Promise.resolve({}) });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getCollectionOverview).toHaveBeenCalledTimes(1);
+    expect(listCollectionDataset).not.toHaveBeenCalled();
     expect(listExternalIds).not.toHaveBeenCalled();
     expect(countPartialBookmarks).not.toHaveBeenCalled();
 
     finishOverview({ folders: [], unfiledCount: 0, stats: { total: 0, thisWeek: 0 } });
     await pending;
+    expect(listCollectionDataset).toHaveBeenCalledExactlyOnceWith("account-a", "skill");
+    expect(listExternalIds).not.toHaveBeenCalled();
+    expect(countPartialBookmarks).not.toHaveBeenCalled();
+
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({
+      folders: [], unfiledCount: 0, stats: { total: COLLECTION_MEMORY_LIMIT + 1, thisWeek: 0 },
+    });
+    await SkillsPage({ searchParams: Promise.resolve({}) });
     expect(listExternalIds).toHaveBeenCalledExactlyOnceWith("account-a", "skill");
     expect(countPartialBookmarks).toHaveBeenCalledExactlyOnceWith("account-a", "skill");
 

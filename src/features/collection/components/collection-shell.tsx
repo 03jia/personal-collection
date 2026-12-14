@@ -1,6 +1,8 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
+import type { Bookmark } from "@/server/db/bookmarks";
+import { FolderGroups } from "./use-collection-dataset";
 import * as m from "motion/react-m";
 import { Brand } from "@/components/brand";
 import { ChevronIcon } from "@/components/icons";
@@ -26,8 +28,10 @@ type Crumb = { id: string; name: string };
  */
 export function CollectionShell({
   sidebar, path, onRoot, onPathFolder, count, search, primary, tools, overlay, children,
-  rootLabel, contentClassName = "page-content",
+  groups, pending, rootLabel, contentClassName = "page-content",
 }: {
+  groups?: ReadonlyMap<string, Bookmark[]>;
+  pending?: boolean;
   sidebar: ShellNavConfig;
   path: Crumb[];
   onRoot: () => void;
@@ -43,6 +47,11 @@ export function CollectionShell({
   rootLabel?: string;
   contentClassName?: string;
 }) {
+  // 分页回退时保留上次提交的正文，禁止对旧筛选结果执行操作。
+  const previous = useRef(children);
+  useLayoutEffect(() => {
+    if (!pending) previous.current = children;
+  }, [children, pending]);
   const root = rootLabel ?? ROOT_LABELS[sidebar.kind];
   const current = path.at(-1);
   const ancestors = path.slice(0, -1);
@@ -51,7 +60,7 @@ export function CollectionShell({
     : sidebar.stats.total;
   const meta = `PRIVATE LIBRARY · ${total} ${sidebar.kind === "memos" ? "条随记" : "项收录"}`;
 
-  return (
+  const shell = (
     <div className="app-bg app-shell min-h-screen">
       <a href="#main" className="skip-link">跳到主要内容</a>
       <Topbar>
@@ -65,7 +74,7 @@ export function CollectionShell({
         </div>
       </Topbar>
       <main id="main" tabIndex={-1} className="min-w-0">
-        <div className={contentClassName}>
+        <div className={contentClassName} aria-busy={pending || undefined} inert={pending || undefined}>
           <div className="path-bar" data-kind={sidebar.kind}>
             <span className="kind-dot" aria-hidden />
             {current && (
@@ -89,13 +98,14 @@ export function CollectionShell({
               </span>
             )}
           </div>
-          {children}
+          {pending ? previous.current : children}
         </div>
       </main>
       <AppDock active={sidebar.kind} memosInbox={sidebar.memosInbox} search={search} primary={<PrimaryAction {...primary} placement="top" />} />
       {overlay}
     </div>
   );
+  return <FolderGroups value={groups}>{shell}</FolderGroups>;
 }
 
 /** 顶部类型导航：网站 / Skills 为「全部 ｜ (发现) ｜ 文件夹 ▾ ｜ 标签 ▾」；随记为视图胶囊 + 「标签 ▾」。 */

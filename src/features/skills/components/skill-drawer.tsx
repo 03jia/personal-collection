@@ -13,11 +13,12 @@ import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 import { generateSkillIntroAction } from "@/features/settings/actions";
 import { NoteField } from "@/features/settings/components/note-field";
-import { saveSkillAction } from "../actions";
+import { saveSkillAction, updateSavedSkillAction } from "../actions";
 import { createFolderAction } from "@/features/sites/actions";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { FolderDialog } from "@/features/collection/components/folder-dialog";
 import { FolderPicker } from "@/features/collection/components/folder-picker";
+import { useSavedSkillMarkdown, type SavedSkillDetail } from "./use-saved-skill-markdown";
 
 export type SkillDetailData = {
   source: string;
@@ -37,6 +38,7 @@ export type SkillDetailData = {
 export type SkillDrawerState = {
   detail: SkillDetailData;
   existing: { id: string; folderId: string | null; tags: string[]; note: string | null } | null;
+  library?: SavedSkillDetail;
 };
 
 type Props = {
@@ -44,11 +46,12 @@ type Props = {
   folders: Folder[];
   suggestions: string[];
   existing: { id: string; folderId: string | null; tags: string[]; note: string | null } | null;
+  library?: SavedSkillDetail;
   onClose: () => void;
   onSaved?: () => void;
 };
 
-export function SkillDrawer({ detail, folders, suggestions, existing, onClose, onSaved }: Props) {
+export function SkillDrawer({ detail, folders, suggestions, existing, library, onClose, onSaved }: Props) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const detailHref = isSafeSkillUrl(detail.detailUrl) ? detail.detailUrl : undefined;
@@ -63,6 +66,8 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderParent, setNewFolderParent] = useState("");
+  const markdown = useSavedSkillMarkdown(library);
+  const skillMd = library ? markdown.skillMd : detail.skillMd;
 
   useDialogLayer(panelRef, { onEscape: onClose });
 
@@ -81,8 +86,8 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   }
 
   async function copySkillMd() {
-    if (!detail.skillMd) return toast.error("没有可复制的 SKILL.md");
-    const copied = await copyText(detail.skillMd);
+    if (!skillMd) return toast.error("没有可复制的 SKILL.md");
+    const copied = await copyText(skillMd);
     if (copied) toast.success("SKILL.md 已复制");
     else toast.error("复制失败，请手动选择文本复制");
   }
@@ -118,13 +123,16 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
   }
 
   async function handleSave() {
+    if (saving || markdown.expired) return;
     setSaving(true);
-    const result = await saveSkillAction({
-      detail,
+    const input = {
       folderId: folderId || null,
       tagNames: tags,
       note,
-    });
+    };
+    const result = library
+      ? await updateSavedSkillAction(library.id, input)
+      : await saveSkillAction({ ...input, detail });
     setSaving(false);
     if (!result.ok) return notifyFailure(result);
 
@@ -288,7 +296,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || markdown.expired}
                 className="btn btn-primary shrink-0 disabled:opacity-50"
               >
                 {saving ? "保存中…" : existing ? "保存修改" : "保存到我的 Skills"}
@@ -346,7 +354,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
           <section className="mt-8 border-t border-border pt-6">
             <div className="mb-2.5 flex items-center justify-between gap-3">
               <h3 className="section-label">SKILL.md</h3>
-              {detail.skillMd && (
+              {skillMd && (
                 <button
                   type="button"
                   onClick={copySkillMd}
@@ -358,11 +366,23 @@ export function SkillDrawer({ detail, folders, suggestions, existing, onClose, o
                 </button>
               )}
             </div>
-            {detail.skillMd ? (
+            {skillMd && (
               <pre className="whitespace-pre-wrap break-words rounded-[14px] border border-border bg-bg px-4 py-4 font-mono text-[12px] leading-[1.75] text-ink/90">
-                {detail.skillMd}
+                {skillMd}
               </pre>
-            ) : (
+            )}
+            {markdown.loading && (
+              <p role="status" className="text-[13.5px] text-muted">正在读取 SKILL.md…</p>
+            )}
+            {markdown.error && (
+              <div role="alert" className="text-[13.5px] text-muted">
+                <p>{markdown.error}</p>
+                <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={markdown.retry}>
+                  重试
+                </button>
+              </div>
+            )}
+            {!skillMd && !markdown.loading && !markdown.error && !markdown.expired && (
               <p className="text-[13.5px] text-muted">没有读到 SKILL.md，可保存后稍后刷新。</p>
             )}
           </section>

@@ -21,6 +21,16 @@ const FRESH_MS = 30_000;
 const cache = new Map<string, StoredCollectionCacheEntry>();
 const inFlight = new Map<string, { promise: Promise<PageResponse<unknown>>; epoch: number }>();
 let epoch = 0;
+const listeners = new Set<() => void>();
+
+export function subscribeCollectionCache(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function getCollectionCacheEpoch() {
+  return epoch;
+}
 
 function isBrowser() {
   return typeof window !== "undefined";
@@ -55,6 +65,7 @@ export function clearCollectionCache(): void {
   cache.clear();
   inFlight.clear();
   epoch += 1;
+  listeners.forEach((listener) => listener());
 }
 
 export function isCollectionCacheFresh(entry: { savedAt: number }): boolean {

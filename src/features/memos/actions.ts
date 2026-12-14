@@ -4,22 +4,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
 import {
-  countMemos,
-  countMemoTotals,
   createMemo,
   syncMemo,
   deleteMemo,
-  getFirstMemoCreatedAt,
-  listMemos,
-  listMemoTags,
   renameMemoTag,
-  listMemoDays,
   setMemoStatus,
   setMemoPinned,
   updateMemo,
   type Memo,
-  type MemoTag,
-  type MemoDayCount,
 } from "@/server/db/memos";
 import { normalizeUrl } from "@/lib/validation";
 import { extractFirstUrl } from "./parse";
@@ -27,12 +19,7 @@ import {
   createMemoSchema,
   syncMemoSchema,
   renameMemoTagSchema,
-  memoDateRangeSchema,
-  memoCalendarSchema,
-  listMemosSchema,
   updateMemoSchema,
-  MEMO_PAGE_SIZE,
-  type MemoTotals,
 } from "./schema";
 import { guard, type Failure } from "@/features/collection/action-guard";
 
@@ -184,65 +171,4 @@ export async function setMemoPinnedAction(id: string, pinned: unknown): Promise<
     revalidateMemoPaths();
     return { ok: true as const, memo };
   }, { scope: "memos.pin" });
-}
-
-export async function listMemosAction(
-  input: unknown,
-): Promise<ActionResult<{ items: Memo[]; total: number }>> {
-  return guard(
-    async () => {
-      const user = await requireUser();
-      const parsed = listMemosSchema.safeParse(input);
-      if (!parsed.success) {
-        const overLimit = parsed.error.issues.find((issue) => issue.code === "too_big");
-        const message = overLimit?.path[0] === "q"
-          ? "搜索内容最多 120 字符，请缩短后重试"
-          : overLimit?.path[0] === "offset"
-            ? "已达到列表浏览上限，请按日期、标签或关键词缩小范围后重试"
-            : "筛选条件不正确";
-        return { ok: false as const, message };
-      }
-
-      const query = { ...parsed.data, userId: user.id };
-      const [items, total] = await Promise.all([
-        listMemos({ ...query, limit: MEMO_PAGE_SIZE }),
-        countMemos(query),
-      ]);
-      return { ok: true as const, items, total };
-    },
-    { scope: "memos.list" },
-  );
-}
-
-export async function getMemoSummaryAction(
-  input: unknown,
-): Promise<ActionResult<{ totals: MemoTotals; tags: MemoTag[] }>> {
-  return guard(
-    async () => {
-      const user = await requireUser();
-      const parsed = memoDateRangeSchema.safeParse(input);
-      if (!parsed.success) return { ok: false as const, message: "日期范围不正确" };
-      const [totals, tags] = await Promise.all([
-        countMemoTotals(user.id, parsed.data),
-        listMemoTags(user.id),
-      ]);
-      return { ok: true as const, totals, tags };
-    },
-    { scope: "memos.summary" },
-  );
-}
-
-export async function listMemoDaysAction(
-  input: unknown,
-): Promise<ActionResult<{ days: MemoDayCount[]; firstCreatedAt: string | null }>> {
-  return guard(async () => {
-    const user = await requireUser();
-    const parsed = memoCalendarSchema.safeParse(input);
-    if (!parsed.success) return { ok: false as const, message: "日期范围或时区不正确，请重新打开日期选择器" };
-    const [days, firstCreatedAt] = await Promise.all([
-      listMemoDays({ ...parsed.data, userId: user.id }),
-      getFirstMemoCreatedAt(user.id),
-    ]);
-    return { ok: true as const, days, firstCreatedAt };
-  }, { scope: "memos.calendar" });
 }

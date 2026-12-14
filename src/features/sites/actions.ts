@@ -3,12 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
-import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
 import {
   createBookmark,
   deleteBookmarks,
   findBookmarkByUrl,
-  findExistingUrls,
   importBookmarks,
   moveBookmarks,
   updateBookmark,
@@ -22,8 +20,6 @@ import {
 import { isHttpUrl, normalizeUrl } from "@/lib/validation";
 import type { CollectionKind } from "@/lib/kinds";
 import { guard, isFolderNameTaken, type Failure } from "@/features/collection/action-guard";
-import { listLocalBookmarkSources, readLocalBookmarks } from "./local-bookmarks";
-import { fetchSitePreview, PreviewError } from "./preview";
 
 export type ActionResult<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : T))
@@ -58,28 +54,6 @@ function revalidateCollection() {
 }
 
 const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "sites" });
-
-const previewUrlSchema = z.string().trim().min(1).max(2000);
-
-export async function previewSiteAction(rawUrl: string) {
-  return run(async () => {
-    const user = await requireUser();
-    const parsed = previewUrlSchema.safeParse(rawUrl);
-    if (!parsed.success) return { ok: false as const, message: "链接格式不正确" };
-    if (!(await consumeFetchQuota(user.id))) {
-      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
-    }
-    try {
-      const preview = await fetchSitePreview(parsed.data);
-      return { ok: true as const, preview };
-    } catch (error) {
-      return {
-        ok: false as const,
-        message: error instanceof PreviewError ? error.message : "抓取失败，请手动填写",
-      };
-    }
-  });
-}
 
 export async function createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   return run(async () => {
@@ -295,130 +269,5 @@ export async function importBookmarksAction(
     }
     if (result.created > 0 || result.foldersCreated > 0) revalidateCollection();
     return { ok: true as const, ...result };
-  });
-}
-
-export async function checkExistingUrlsAction(
-  rawUrls: string[],
-): Promise<ActionResult<{ existing: string[] }>> {
-  return run(async () => {
-    const user = await requireUser();
-    const parsed = z.array(z.string()).max(5000).safeParse(rawUrls);
-    if (!parsed.success) return { ok: false as const, message: "链接列表不正确" };
-
-    const urls = parsed.data
-      .map((url) => normalizeUrl(url))
-      .filter((url): url is string => Boolean(url));
-    const existing = await findExistingUrls(user.id, "site", urls);
-    return { ok: true as const, existing };
-  });
-}
-
-const META_BATCH_SIZE = 25;
-const META_CONCURRENCY = 4;
-const META_DEADLINE_MS = 8000;
-
-export type ImportMetaResult = {
-  url: string;
-  title: string;
-  summary: string | null;
-  siteName: string | null;
-  faviconUrl: string | null;
-  coverUrl: string | null;
-  failed: boolean;
-};
-
-export async function fetchImportMetaAction(
-  rawEntries: { url: string; title: string }[],
-): Promise<ActionResult<{ results: ImportMetaResult[] }>> {
-  return run(async () => {
-    const user = await requireUser();
-    const parsed = z
-      .array(z.object({ url: z.string().min(1), title: z.string().max(200).default("") }))
-      .min(1)
-      .max(META_BATCH_SIZE)
-      .safeParse(rawEntries);
-    if (!parsed.success) return { ok: false as const, message: "链接列表不正确" };
-
-    const entries = parsed.data;
-    if (!(await consumeFetchQuota(user.id, entries.length))) {
-      return { ok: false as const, message: FETCH_QUOTA_MESSAGE };
-    }
-    const results: ImportMetaResult[] = new Array(entries.length);
-    const deadline = Date.now() + META_DEADLINE_MS;
-    let cursor = 0;
-
-    async function worker() {
-      while (cursor < entries.length) {
-        const index = cursor++;
-        const entry = entries[index];
-        const fallback = entry.title.trim();
-        try {
-          const preview = await fetchSitePreview(entry.url, { deadline });
-          results[index] = {
-            url: entry.url,
-            title: preview.title || fallback,
-            summary: preview.summary,
-            siteName: preview.siteName,
-            faviconUrl: preview.faviconUrl,
-            coverUrl: preview.coverUrl,
-            failed: false,
-          };
-        } catch {
-          results[index] = {
-            url: entry.url,
-            title: fallback,
-            summary: null,
-            siteName: null,
-            faviconUrl: null,
-            coverUrl: null,
-            failed: true,
-          };
-        }
-      }
-    }
-
-    await Promise.all(
-      Array.from({ length: Math.min(META_CONCURRENCY, entries.length) }, () => worker()),
-    );
-    return { ok: true as const, results };
-  });
-}
-
-export async function listLocalBookmarkSourcesAction(): Promise<
-  ActionResult<{ sources: { id: string; browser: string; profile: string }[] }>
-> {
-  return run(async () => {
-    await requireUser();
-    if (process.env.VERCEL) {
-      return { ok: true as const, sources: [] };
-    }
-    return { ok: true as const, sources: listLocalBookmarkSources() };
-  });
-}
-
-export async function readLocalBookmarksAction(
-  id: string,
-): Promise<ActionResult<{ name: string; text: string }>> {
-  return run(async () => {
-    await requireUser();
-    if (process.env.VERCEL) {
-      return { ok: false as const, message: "本机书签读取仅在本地开发环境可用" };
-    }
-    const parsed = z.string().min(1).max(200).safeParse(id);
-    if (!parsed.success) return { ok: false as const, message: "书签来源不正确" };
-
-    try {
-      const text = readLocalBookmarks(parsed.data);
-      return { ok: true as const, name: `${parsed.data.replace("|", " · ")} · Bookmarks`, text };
-    } catch (error) {
-      return {
-        ok: false as const,
-        message:
-          error instanceof Error
-            ? error.message
-            : "读取本机书签失败，请改用导出的 HTML 文件",
-      };
-    }
   });
 }

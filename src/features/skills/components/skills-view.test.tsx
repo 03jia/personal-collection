@@ -108,8 +108,6 @@ vi.mock("@/features/collection/use-url-state", async () => {
 });
 
 vi.mock("../actions", () => ({
-  getSkillSaveStateAction: vi.fn(),
-  loadSkillDetailAction: vi.fn(),
   refreshSkillAction: vi.fn(),
   refreshSkillsAction: vi.fn(),
 }));

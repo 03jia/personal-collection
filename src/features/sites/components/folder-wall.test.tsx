@@ -1,13 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listBookmarksAction } from "@/features/collection/actions";
+import { readBookmarks } from "@/features/collection/reads";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { UNFILED } from "@/features/collection/folders";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { FolderWall, WALL_PREVIEW_CONCURRENCY } from "./folder-wall";
 
-vi.mock("@/features/collection/actions", () => ({ listBookmarksAction: vi.fn() }));
+vi.mock("@/features/collection/reads", () => ({ readBookmarks: vi.fn() }));
 
 function bookmark(id: string, folderId: string | null): Bookmark {
   return {
@@ -34,7 +34,7 @@ class ImmediateObserver {
 
 beforeEach(() => {
   clearCollectionCache();
-  vi.mocked(listBookmarksAction).mockReset();
+  vi.mocked(readBookmarks).mockReset();
   vi.stubGlobal("IntersectionObserver", ImmediateObserver);
 });
 
@@ -42,7 +42,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("FolderWall", () => {
   it("draws one pocket per root folder plus unfiled, never nested folders", () => {
-    vi.mocked(listBookmarksAction).mockReturnValue(new Promise(() => {}));
+    vi.mocked(readBookmarks).mockReturnValue(new Promise(() => {}));
     render(<FolderWall userId="u1" folders={folders} unfiledCount={2} sort="recent" onOpen={vi.fn()} />);
     expect(screen.getByRole("button", { name: "打开文件夹 文件夹0，1 条" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "打开文件夹 未分类，2 条" })).toBeInTheDocument();
@@ -52,36 +52,36 @@ describe("FolderWall", () => {
 
   it("loads at most three previews at a time and fills pockets as they arrive", async () => {
     const pending: ((value: unknown) => void)[] = [];
-    vi.mocked(listBookmarksAction).mockImplementation(
+    vi.mocked(readBookmarks).mockImplementation(
       (input) => new Promise((resolve) => {
         const folderId = (input as { folderIds: string[] | null }).folderIds?.[0] ?? null;
         pending.push(() => resolve({ ok: true, items: [bookmark(folderId ?? "u", folderId)], total: 1 }));
       }) as never,
     );
     render(<FolderWall userId="u1" folders={folders} unfiledCount={2} sort="recent" onOpen={vi.fn()} />);
-    await waitFor(() => expect(listBookmarksAction).toHaveBeenCalledTimes(WALL_PREVIEW_CONCURRENCY));
+    await waitFor(() => expect(readBookmarks).toHaveBeenCalledTimes(WALL_PREVIEW_CONCURRENCY));
     pending[0](undefined);
-    await waitFor(() => expect(listBookmarksAction).toHaveBeenCalledTimes(WALL_PREVIEW_CONCURRENCY + 1));
+    await waitFor(() => expect(readBookmarks).toHaveBeenCalledTimes(WALL_PREVIEW_CONCURRENCY + 1));
     expect(await screen.findByText("条目f0")).toBeInTheDocument();
-    expect(listBookmarksAction).toHaveBeenCalledWith(
+    expect(readBookmarks).toHaveBeenCalledWith(
       expect.objectContaining({ expectedUserId: "u1", folderIds: ["f0"], q: "", tag: null, page: 1 }),
     );
   });
 
   it("skips empty folders and shows their subfolders as cards", () => {
-    vi.mocked(listBookmarksAction).mockReturnValue(new Promise(() => {}));
+    vi.mocked(readBookmarks).mockReturnValue(new Promise(() => {}));
     const list: Folder[] = [
       { id: "empty", name: "空的", parentId: null, position: 0, count: 0 },
       { id: "sub", name: "子文件夹甲", parentId: "empty", position: 0, count: 0 },
     ];
     render(<FolderWall userId="u1" folders={list} unfiledCount={0} sort="recent" onOpen={vi.fn()} />);
-    expect(listBookmarksAction).not.toHaveBeenCalled();
+    expect(readBookmarks).not.toHaveBeenCalled();
     expect(screen.getByText("子文件夹甲")).toBeInTheDocument();
     expect(screen.getByText("空文件夹")).toBeInTheDocument();
   });
 
   it("opens a folder or the unfiled view on click", async () => {
-    vi.mocked(listBookmarksAction).mockReturnValue(new Promise(() => {}));
+    vi.mocked(readBookmarks).mockReturnValue(new Promise(() => {}));
     const onOpen = vi.fn();
     const user = userEvent.setup();
     render(<FolderWall userId="u1" folders={folders} unfiledCount={2} sort="recent" onOpen={onOpen} />);

@@ -13,9 +13,13 @@ vi.mock("@/features/collection/components/collection-shell", () => ({
     <div>{tools}<button type="button" onClick={primary.onClick}>{primary.label}</button>{children}</div>,
 }));
 vi.mock("../use-url-state", () => ({ useMemoUrlState: () => ({ state: { view: "all", q: "" }, update: vi.fn() }) }));
-vi.mock("../actions", () => ({ syncMemoAction: vi.fn(), getMemoSummaryAction: vi.fn(() => new Promise(() => {})),
-  listMemosAction: vi.fn(() => new Promise(() => {})), listMemoDaysAction: vi.fn(),
+vi.mock("../actions", () => ({ syncMemoAction: vi.fn(),
   deleteMemoAction: vi.fn(), updateMemoAction: vi.fn(), setMemoStatusAction: vi.fn(), setMemoPinnedAction: vi.fn() }));
+vi.mock("../reads", () => ({
+  readMemoSummary: vi.fn(() => new Promise(() => {})),
+  readMemos: vi.fn(() => new Promise(() => {})),
+  readMemoDays: vi.fn(),
+}));
 vi.mock("@/lib/action-feedback", () => ({ notifyFailure: vi.fn() }));
 const userId = "11111111-1111-4111-8111-111111111111";
 const props = { userId, email: "test@example.com", settings: { displayName: null, avatarUrl: null },

@@ -27,6 +27,12 @@ it("uses four real destinations and preserves the active page's filters", () => 
   expect(nav.getByRole("link", { name: "我的" })).not.toHaveAttribute("aria-current");
 });
 
+it("does not prefetch each local filter URL while keeping the other collection warm", () => {
+  render(<AppDock active="site" />);
+  expect(screen.getByRole("link", { name: "网站" })).toHaveAttribute("data-prefetch", "false");
+  expect(screen.getByRole("link", { name: "Skills" })).toHaveAttribute("data-prefetch", "true");
+});
+
 it.each([0, undefined])("does not invent a badge when inbox is %s", (memosInbox) => {
   render(<AppDock active="me" memosInbox={memosInbox} />);
   expect(screen.getByRole("link", { name: "随记" })).toHaveTextContent(/^随记$/);

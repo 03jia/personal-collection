@@ -13,13 +13,11 @@ export default async function SkillsPage({
 }) {
   const user = await requirePageUser();
   const params = await searchParams;
-  const data = await loadCollectionPageData(user.id, "skill", params, async () => {
-    const [savedExternalIds, partialCount] = await Promise.all([
-      listExternalIds(user.id, "skill"),
-      countPartialBookmarks(user.id, "skill"),
-    ]);
-    return { savedExternalIds, partialCount };
-  });
+  const data = await loadCollectionPageData(user.id, "skill", params);
+  const [savedExternalIds, partialCount]: [string[], number] = data.initialDataset ? [[], 0] : await Promise.all([
+    listExternalIds(user.id, "skill"),
+    countPartialBookmarks(user.id, "skill"),
+  ]);
 
-  return <SkillsView key={user.id} userId={user.id} email={user.email} {...data} />;
+  return <SkillsView key={user.id} userId={user.id} email={user.email} savedExternalIds={savedExternalIds} partialCount={partialCount} {...data} />;
 }

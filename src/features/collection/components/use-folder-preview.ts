@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { listBookmarksAction } from "@/features/collection/actions";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { FolderGroups } from "./use-collection-dataset";
+import { readBookmarks } from "@/features/collection/reads";
 import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
 import { COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
@@ -25,8 +26,7 @@ export type FolderPreview = {
 const EMPTY: FolderPreview = { items: [], total: 0, pages: 0, loading: false, error: null, loadMoreError: false };
 
 /**
- * 文件夹浮层里的直属收藏：展开到某个文件夹时才请求，按页加载，结果与列表共用同一份客户端缓存
- * （缓存键与进入该文件夹后的列表一致，进入后直接命中）。不改后端，复用单文件夹查询。
+ * 浮层直接切片展示本地分组。超出内存上限时按需请求，并与进入文件夹后的列表共用分页缓存。
  */
 export function useFolderPreview({ userId, kind, folders, sort }: {
   userId?: string;
@@ -34,6 +34,7 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
   folders: Folder[];
   sort: SortKey;
 }) {
+  const groups = useContext(FolderGroups);
   const [entries, setEntries] = useState<Record<string, FolderPreview>>({});
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
@@ -63,7 +64,7 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
       patch(id, page === 1 ? { loading: true, error: null, loadMoreError: false } : { loading: true, loadMoreError: false });
 
       const response = await requestCollectionPage(key, page, () =>
-        listBookmarksAction({ expectedUserId: userId, ...query, page, pageSize: COLLECTION_PAGE_SIZE }),
+        readBookmarks({ expectedUserId: userId, ...query, page, pageSize: COLLECTION_PAGE_SIZE }),
       );
       inflight.current.delete(id);
       if (!isCollectionCacheEpochCurrent(response.epoch)) {
@@ -90,6 +91,7 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
 
   const ensure = useCallback(
     (id: string): Promise<void> => {
+      if (groups) return Promise.resolve();
       const current = entriesRef.current[id];
       if (current && (current.loading || current.pages > 0)) return Promise.resolve();
       if (userId) {
@@ -101,22 +103,31 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
       }
       return loadPage(id, 1);
     },
-    [userId, queryOf, patch, loadPage],
+    [groups, userId, queryOf, patch, loadPage],
   );
 
   const loadMore = useCallback(
     (id: string) => {
+      if (groups) {
+        patch(id, { pages: (entriesRef.current[id]?.pages ?? 1) + 1 });
+        return;
+      }
       const current = entriesRef.current[id];
       if (!current || current.loading) return;
       void loadPage(id, current.pages + 1);
     },
-    [loadPage],
+    [groups, loadPage, patch],
   );
 
   /** 浮层关闭时清掉内存里的预览；下次打开先查缓存（增删改后缓存已清空，会重新请求）。 */
   const reset = useCallback(() => setEntries({}), []);
 
-  const get = useCallback((id: string) => entries[id] ?? EMPTY, [entries]);
+  const get = useCallback((id: string) => {
+    if (!groups) return entries[id] ?? EMPTY;
+    const items = groups.get(id) ?? [];
+    const pages = entries[id]?.pages ?? 1;
+    return { ...EMPTY, items: items.slice(0, pages * COLLECTION_PAGE_SIZE), total: items.length, pages };
+  }, [groups, entries]);
 
-  return { get, ensure, loadMore, reset };
+  return { get, ensure, loadMore, reset, local: Boolean(groups) };
 }

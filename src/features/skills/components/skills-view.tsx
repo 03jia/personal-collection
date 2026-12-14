@@ -18,7 +18,9 @@ import {
   useBookmarkSelection,
   useFolderNavigation,
 } from "@/features/collection/components/use-collection";
+import { useCollectionDataset } from "@/features/collection/components/use-collection-dataset";
 import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
+import { CollectionLoadError } from "@/features/collection/components/collection-parts";
 import { SkillDrawer, type SkillDrawerState } from "./skill-drawer";
 import { SkillsLibraryTab } from "./skills-library-tab";
 
@@ -33,6 +35,8 @@ type Props = {
   userId: string;
   email: string;
   settings: PublicSettings;
+  initialDataset?: Bookmark[];
+  initialFetchedAt?: number;
   initialItems: Bookmark[];
   initialTotal: number;
   initialKey: string;
@@ -49,6 +53,7 @@ type Props = {
 type TabKey = "discover" | "library";
 
 export function SkillsView(props: Props) {
+  const { dataset, fresh, expired, refresh } = useCollectionDataset(props, "skill");
   const {
     userId,
     email,
@@ -57,14 +62,13 @@ export function SkillsView(props: Props) {
     initialTotal,
     initialKey,
     initialUrlState,
-    folders,
-    tags,
-    unfiledCount,
-    stats,
-    savedExternalIds,
-    partialCount,
   } = props;
+  const { folders, tags, unfiledCount, stats } = fresh ?? props;
 
+  const savedExternalIds = useMemo(() => dataset
+    ? dataset.flatMap((item) => item.externalId ? [item.externalId] : [])
+    : fresh?.savedExternalIds ?? props.savedExternalIds, [dataset, fresh, props.savedExternalIds]);
+  const partialCount = dataset?.filter((item) => item.meta.partial === true).length ?? fresh?.partialCount ?? props.partialCount;
   const fallback = useMemo<CollectionUrlState>(
     () => ({
       folder: null,
@@ -124,6 +128,7 @@ export function SkillsView(props: Props) {
   );
 
   const {
+    groups,
     items,
     total,
     loading,
@@ -138,10 +143,12 @@ export function SkillsView(props: Props) {
     loadAllIds,
     reload,
   } = usePagedBookmarks({
+    dataset,
+    refreshDataset: refresh,
     userId,
     initialItems,
     initialTotal,
-    initialKey,
+    initialKey: props.initialDataset ? null : initialKey,
     query: pagedQuery,
   });
 
@@ -228,8 +235,14 @@ export function SkillsView(props: Props) {
     });
   }
 
+  if (expired) {
+    return <CollectionLoadError message="登录状态已变更，请重新登录" code="UNAUTHENTICATED" onRetry={() => window.location.reload()} />;
+  }
+
   return (
     <CollectionShell
+      groups={groups}
+      pending={loading}
       sidebar={{
         userId,
         sort,
@@ -267,6 +280,8 @@ export function SkillsView(props: Props) {
         <>
           {tab === "discover" && (
             <SkillDiscoverDialog
+              userId={userId}
+              library={dataset}
               savedExternalIds={savedExternalIds}
               onOpenDetail={setDrawer}
               onClose={closeDiscover}
@@ -275,6 +290,8 @@ export function SkillsView(props: Props) {
 
           {drawer && (
             <SkillDrawer
+              key={drawer.library?.id ?? drawer.detail.detailUrl}
+              library={drawer.library}
               detail={drawer.detail}
               folders={visibleFolders}
               suggestions={tags.map((item) => item.name)}
@@ -308,6 +325,7 @@ export function SkillsView(props: Props) {
       }
     >
         <SkillsLibraryTab
+          userId={userId}
           query={query}
           setQuery={setQuery}
           folder={folder}
@@ -320,7 +338,7 @@ export function SkillsView(props: Props) {
           partialCount={partialCount}
           items={items}
           total={total}
-          loading={loading}
+          loading={loading && !items.length}
           loadingMore={loadingMore}
           loadMoreError={loadMoreError}
           selectingAll={selectingAll}

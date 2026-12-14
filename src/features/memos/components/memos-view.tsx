@@ -11,17 +11,17 @@ import { CollectionLoadError } from "@/features/collection/components/collection
 import type { PublicSettings } from "@/features/settings/types";
 import {
   deleteMemoAction,
-  getMemoSummaryAction,
-  listMemosAction,
   setMemoStatusAction,
   setMemoPinnedAction,
   updateMemoAction,
   renameMemoTagAction,
 } from "@/features/memos/actions";
+import { readMemos, readMemoSummary } from "@/features/memos/reads";
 import type { Memo, MemoTag, MemoTagType } from "@/server/db/memos";
 import type { MemoDateRange, MemoTotals, MemoViewFilter } from "@/features/memos/schema";
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { notifyFailure } from "@/lib/action-feedback";
+import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 import { MemoComposeDialog } from "./memo-compose-dialog";
 import { MemoItem } from "./memo-item";
 import { MemoDatePicker } from "./memo-date-picker";
@@ -125,6 +125,7 @@ export function MemosView({
   const loadedPagesRef = useRef(1);
   const loadedQueryRef = useRef<string | null>(initialReady ? memoCacheKey(userId, toMemoQuery(initialState)) : null);
   const pendingRequestRef = useRef(false);
+  const expiredRef = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -135,14 +136,40 @@ export function MemosView({
     document.getElementById(`memo-pin-${id}`)?.focus();
   }, [items, pendingPins]);
 
+  const expire = useCallback(() => {
+    if (expiredRef.current) return;
+    expiredRef.current = true;
+    clearMemoCache();
+    requestRef.current += 1;
+    summaryRequestRef.current += 1;
+    pendingRequestRef.current = false;
+    setItems([]);
+    setTotal(0);
+    setTotals({ note: 0, inbox: 0, done: 0 });
+    setTagSuggestions([]);
+    setLoading(false);
+    setLoadingMore(false);
+    setRefreshing(false);
+    setError({ code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" });
+  }, []);
+
+  useEffect(() => {
+    const onExpire = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === userId) expire();
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpire);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpire);
+  }, [expire, userId]);
+
   const refreshSummary = useCallback(async () => {
+    if (expiredRef.current) return;
     const requestId = ++summaryRequestRef.current;
-    const result = await getMemoSummaryAction(dayRangeRef.current ?? memoDayRange());
+    const result = await readMemoSummary(dayRangeRef.current ?? memoDayRange(), userId);
     if (requestId !== summaryRequestRef.current) return;
-    if (!result.ok) return notifyFailure(result);
+    if (!result.ok) return result.code === "UNAUTHENTICATED" ? expire() : notifyFailure(result);
     setTotals(result.totals);
     setTagSuggestions(result.tags);
-  }, []);
+  }, [expire, userId]);
 
   function rememberTag(tag: string, type: MemoTagType) {
     setTagSuggestions((current) =>
@@ -163,7 +190,7 @@ export function MemosView({
   }
 
   const load = useCallback(async (nextView: MemoViewFilter, offset = 0, background = false) => {
-    if (offset > 0 && pendingRequestRef.current) return;
+    if (expiredRef.current || (offset > 0 && pendingRequestRef.current)) return;
     const filters = filtersRef.current;
     const query = toMemoQuery({ ...filters, view: nextView }, dayRangeRef.current ?? undefined);
     const key = memoCacheKey(userId, query);
@@ -186,15 +213,13 @@ export function MemosView({
     if (offset === 0 && !silent) {
       loadedQueryRef.current = null;
       loadedPagesRef.current = 1;
-      setItems([]);
-      setTotal(0);
     }
 
-    let responses: { result: Awaited<ReturnType<typeof listMemosAction>>; epoch: number }[];
+    let responses: { result: Awaited<ReturnType<typeof readMemos>>; epoch: number }[];
     try {
       responses = await Promise.all(Array.from({ length: offset > 0 ? 1 : pages }, (_, index) => {
         const pageOffset = offset > 0 ? offset : index * MEMO_PAGE_SIZE;
-        return requestMemoPage(key, pageOffset, () => listMemosAction({ ...query, offset: pageOffset }));
+        return requestMemoPage(key, pageOffset, () => readMemos({ ...query, offset: pageOffset }, userId));
       }));
     } catch {
       responses = [{ result: { ok: false, message: "随记暂时无法加载，请重试" }, epoch: -1 }];
@@ -207,6 +232,7 @@ export function MemosView({
     const results = responses.map((response) => response.result);
     const failure = results.find((result) => !result.ok);
     if (failure && !failure.ok) {
+      if (failure.code === "UNAUTHENTICATED") return expire();
       if (offset === 0 && !silent) setError(failure);
       else {
         notifyFailure(failure);
@@ -231,7 +257,7 @@ export function MemosView({
     ));
     setTotal(result.total);
     setMemoCache(key, { items: nextItems, total: result.total, pages: loadedPagesRef.current }, epoch);
-  }, [userId]);
+  }, [expire, userId]);
 
   useEffect(() => {
     const key = memoCacheKey(userId, toMemoQuery({ ...filtersRef.current, view: viewRef.current }));
@@ -312,6 +338,7 @@ export function MemosView({
   }
 
   function handleSaved(memo: Memo) {
+    if (expiredRef.current) return;
     clearMemoCache();
     requestRef.current += 1;
     summaryRequestRef.current += 1;
@@ -471,6 +498,7 @@ export function MemosView({
 
   const changingQuery = serializeMemoUrlState(state) !== appliedStateRef.current;
   const busy = loading || changingQuery;
+  const expired = error?.code === "UNAUTHENTICATED";
   const hasMore = !busy && !error && items.length < total;
   const hasFilters = Boolean(appliedQuery || tag || selectedDate);
   const localIds = new Set(outbox.records.map((row) => row.memo.id));
@@ -517,7 +545,7 @@ export function MemosView({
       }}
       path={[{ id: view, name: viewLabels[view] }]}
       onRoot={() => { setQuery(""); update({ ...DEFAULT_MEMO_URL_STATE, tag: undefined, date: undefined }, "push"); }}
-      count={busy ? null : total}
+      count={busy || expired ? null : total}
       search={
         <TopbarSearch
           live
@@ -534,17 +562,17 @@ export function MemosView({
       primary={{
         label: "写随记",
         icon: <NotebookPenIcon size={14} />,
-        onClick: () => setComposing(true),
+        onClick: () => { if (!expired) setComposing(true); },
       }}
       tools={<>
-        <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(true)}>
+        <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen && !expired} disabled={expired} onClick={() => setCalendarOpen(true)}>
           <CalendarIcon size={15} />{selectedDate ?? "选择日期"}
         </button>
-        <MemoSyncStatus userId={userId} {...outbox} onRetry={outbox.retry} />
+        {!expired && <MemoSyncStatus userId={userId} {...outbox} onRetry={outbox.retry} />}
       </>}
       contentClassName="memo-page"
     >
-        {outbox.records.length > 0 && (
+        {!expired && outbox.records.length > 0 && (
           <section className="memo-day-group memo-local" aria-labelledby="memo-local-heading">
             <div className="memo-day-heading">
               <h2 id="memo-local-heading">仅保存在此设备 · 等待同步</h2>
@@ -571,10 +599,10 @@ export function MemosView({
           </div>
         )}
 
-        {busy ? (
-          <div className="memo-empty" aria-live="polite">加载中…</div>
-        ) : error ? (
+        {error ? (
           <CollectionLoadError message={error.message} code={error.code ?? null} onRetry={() => void load(viewRef.current)} />
+        ) : busy && items.length === 0 ? (
+          <div className="memo-empty" aria-live="polite">加载中…</div>
         ) : items.length === 0 ? (
           <div className="memo-empty">
             <p className="text-[18px] font-medium">{hasFilters ? "没有匹配的随记" : view === "inbox" ? "暂时没有待办" : view === "note" ? "还没有笔记" : view === "done" ? "还没有已完成的待办" : view === "today" ? "今天还没有记录" : "还没有随记"}</p>
@@ -586,7 +614,7 @@ export function MemosView({
             {hasFilters && <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={clearFilters}>清除筛选</button>}
           </div>
         ) : (
-          <div className="memo-days" aria-live="polite">
+          <div className="memo-days" aria-live="polite" aria-busy={busy} inert={busy || undefined}>
             {pinnedItems.length > 0 && (
               <section className="memo-day-group memo-pinned" aria-labelledby="memo-pinned-heading">
                 <div className="memo-day-heading memo-pinned-heading">
@@ -633,7 +661,7 @@ export function MemosView({
           </button>
         )}
 
-      {composing && (
+      {!expired && composing && (
         <MemoComposeDialog
           key={userId}
           userId={userId}
@@ -647,9 +675,9 @@ export function MemosView({
           onClose={() => setComposing(false)}
         />
       )}
-      {calendarOpen && <MemoDatePicker value={selectedDate} onSelect={selectDate} onClose={() => setCalendarOpen(false)} />}
-      {managingTags && <MemoTagManagerDialog type={managingTags} tags={suggestionsFor(managingTags).filter((item) => item.count > 0)} onRename={renameTag} onClose={() => setManagingTags(null)} />}
-      {editing && (
+      {!expired && calendarOpen && <MemoDatePicker userId={userId} value={selectedDate} onSelect={selectDate} onClose={() => setCalendarOpen(false)} />}
+      {!expired && managingTags && <MemoTagManagerDialog type={managingTags} tags={suggestionsFor(managingTags).filter((item) => item.count > 0)} onRename={renameTag} onClose={() => setManagingTags(null)} />}
+      {!expired && editing && (
         <MemoEditDialog
           memo={editing}
           tagSuggestions={suggestionsFor(editing.status === "note" ? "note" : "todo")}
@@ -658,7 +686,7 @@ export function MemosView({
           onSave={saveEdit}
         />
       )}
-      {deleting && (
+      {!expired && deleting && (
         <Confirm
           title="删除这条随记？"
           message="删除后无法恢复。"

@@ -52,6 +52,7 @@ const item: Bookmark = {
 function renderTab(overrides: Partial<Parameters<typeof SkillsLibraryTab>[0]> = {}) {
   return render(
     <SkillsLibraryTab
+      userId="user-1"
       query=""
       setQuery={vi.fn()}
       folder={null}
@@ -138,6 +139,20 @@ describe("SkillsLibraryTab cache invalidation", () => {
     );
     expect(mocks.reload).toHaveBeenCalledTimes(1);
     expect(getCollectionCache("cache-key")).toBeUndefined();
+  });
+
+  it("opens with list metadata and the key to load the saved Markdown", async () => {
+    const onOpenDetail = vi.fn();
+    const user = userEvent.setup();
+    renderTab({ onOpenDetail });
+
+    await user.click(screen.getByRole("button", { name: "查看详情" }));
+
+    expect(onOpenDetail).toHaveBeenCalledExactlyOnceWith({
+      detail: expect.objectContaining({ name: "tdd", skillMd: null }),
+      existing: { id: item.id, folderId: null, tags: [], note: null },
+      library: { userId: "user-1", id: item.id, updatedAt: item.updatedAt },
+    });
   });
 });
 

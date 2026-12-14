@@ -112,7 +112,7 @@ export function FolderWall({
             pocket={pocket}
             index={index}
             preview={preview.get(pocket.id)}
-            onVisible={request}
+            onVisible={preview.local ? undefined : request}
             onOpen={onOpen}
           />
         </div>
@@ -131,7 +131,7 @@ function FolderPocket({
   pocket: Pocket;
   index: number;
   preview: FolderPreview;
-  onVisible: (id: string) => void;
+  onVisible?: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -139,7 +139,7 @@ function FolderPocket({
   // 进入视口（提前 200px）才请求预览；空文件夹不请求。
   useEffect(() => {
     const node = ref.current;
-    if (!node || pocket.count === 0 || typeof IntersectionObserver === "undefined") return;
+    if (!onVisible || !node || pocket.count === 0 || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;

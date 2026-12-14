@@ -6,6 +6,7 @@ export const collectionKinds = ["site", "skill"] as const;
 export type CollectionKind = (typeof collectionKinds)[number];
 
 export const COLLECTION_PAGE_SIZE = 15;
+export const COLLECTION_MEMORY_LIMIT = 2_000;
 
 export const collectionKindMeta: Record<
   CollectionKind,

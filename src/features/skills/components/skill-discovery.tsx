@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ToolCaseIcon } from "@/components/icons";
 import { formatCount } from "@/lib/format";
 import { notifyFailure } from "@/lib/action-feedback";
-import {
-  getSkillSaveStateAction,
-  loadSkillDetailAction,
-  searchSkillsAction,
-} from "../actions";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
+import { readSkillDetail, readSkillSaveState, readSkillSearch } from "../read-skills";
+import type { Bookmark } from "@/server/db/bookmarks";
 import type { SkillSearchResult } from "../skills";
 import type { SkillDetailData, SkillDrawerState } from "./skill-drawer";
 
@@ -40,6 +38,8 @@ function writeHistory(keywords: string[]): void {
 }
 
 type Props = {
+  userId: string;
+  library?: Bookmark[];
   savedExternalIds: string[];
   /** 顶栏提交的关键词；id 每次提交都变化，用来触发搜索。 */
   request: { keyword: string; id: number } | null;
@@ -49,64 +49,84 @@ type Props = {
   onOpenDetail: (drawer: SkillDrawerState) => void;
 };
 
-export function SkillDiscovery({ savedExternalIds, request, draft, onPickKeyword, onOpenDetail }: Props) {
+export function SkillDiscovery({ userId, library, savedExternalIds, request, draft, onPickKeyword, onOpenDetail }: Props) {
   const [results, setResults] = useState<SkillSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searchedKeyword, setSearchedKeyword] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const detailRequest = useRef(0);
   const savedIds = useMemo(() => new Set(savedExternalIds), [savedExternalIds]);
 
   useEffect(() => {
     setHistory(readHistory());
+    return () => { detailRequest.current += 1; };
   }, []);
 
-  async function runSearch(rawKeyword: string) {
-    const keyword = rawKeyword.trim();
-    if (keyword.length < 2 || loading) return;
-
+  useEffect(() => {
+    if (!request) return;
+    const { keyword } = request;
+    let active = true;
     setLoading(true);
     setError(null);
-    const response = await searchSkillsAction(keyword);
-    setLoading(false);
-    setSearchedKeyword(keyword);
+    void readSkillSearch(userId, keyword).then((response) => {
+      if (!active) return;
+      setLoading(false);
 
-    if (response.ok) {
-      setResults(response.results);
-    } else {
-      setResults([]);
-      setError(response.message);
-    }
+      if (response.ok) {
+        setResults(response.results);
+        setSearchedKeyword(keyword);
+      } else {
+        setError(response.message);
+        if (response.code === "UNAUTHENTICATED") {
+          setResults([]);
+          setSearchedKeyword(null);
+          clearCollectionCache();
+          notifyFailure(response);
+        }
+      }
 
-    const next = [
-      keyword,
-      ...readHistory().filter((item) => item !== keyword),
-    ].slice(0, HISTORY_LIMIT);
-    setHistory(next);
-    writeHistory(next);
-  }
-
-  // 关键词在顶栏输入（design.md §5.6）；每次提交触发一次搜索。
-  const requestId = request?.id;
-  useEffect(() => {
-    if (request) void runSearch(request.keyword);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestId]);
+      const next = [
+        keyword,
+        ...readHistory().filter((item) => item !== keyword),
+      ].slice(0, HISTORY_LIMIT);
+      setHistory(next);
+      writeHistory(next);
+    });
+    return () => { active = false; };
+  }, [request, userId]);
 
   async function handleOpenSearch(result: SkillSearchResult) {
     const key = `${result.source}/${result.skillId}`;
+    const requestId = ++detailRequest.current;
     setLoadingKey(key);
+    const saved = library?.find((item) => item.externalId === key);
     const [response, state] = await Promise.all([
-      loadSkillDetailAction(result.source, result.skillId),
-      getSkillSaveStateAction(result.source, result.skillId),
+      readSkillDetail(userId, result.source, result.skillId),
+      library
+        ? { ok: true as const, existing: saved ? { id: saved.id, folderId: saved.folderId, tags: saved.tags, note: saved.note } : null }
+        : readSkillSaveState(userId, result.source, result.skillId),
     ]);
+    if (requestId !== detailRequest.current) return;
     setLoadingKey(null);
-    const existing = state.ok ? state.existing : null;
+    const expired = [response, state].find(
+      (result) => !result.ok && result.code === "UNAUTHENTICATED",
+    );
+    if (expired && !expired.ok) {
+      clearCollectionCache();
+      notifyFailure(expired);
+      return;
+    }
+
+    if (!state.ok) {
+      notifyFailure(state);
+      return;
+    }
+    const existing = state.existing;
 
     if (!response.ok) {
       notifyFailure(response);
-      if (response.code === "UNAUTHENTICATED") return;
       const detail: SkillDetailData = {
         source: result.source,
         skillId: result.skillId,
@@ -147,9 +167,9 @@ export function SkillDiscovery({ savedExternalIds, request, draft, onPickKeyword
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12.5px] leading-relaxed text-muted/80">
+        <p role="status" className="text-[12.5px] leading-relaxed text-muted/80">
           {loading
-            ? "Searching, please wait..."
+            ? "正在搜索…"
             : draft.trim().length === 1
               ? "至少输入 2 个字符。"
               : ""}
@@ -194,7 +214,7 @@ export function SkillDiscovery({ savedExternalIds, request, draft, onPickKeyword
         </p>
       )}
 
-      {!error && searchedKeyword && (
+      {searchedKeyword && (
         <div className="mt-8 flex items-end justify-between gap-4 border-b border-border pb-3">
           <div>
             <p className="section-label">Results</p>

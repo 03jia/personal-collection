@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Folder } from "@/server/db/bookmarks";
 import {
@@ -10,7 +10,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   createFolderAction: vi.fn(),
-  previewSiteAction: vi.fn(),
+  previewSite: vi.fn(),
   createBookmarkAction: vi.fn(),
   updateBookmarkAction: vi.fn(),
   generateSiteIntroAction: vi.fn(),
@@ -26,10 +26,10 @@ vi.mock("sonner", () => ({
 }));
 vi.mock("../actions", () => ({
   createFolderAction: mocks.createFolderAction,
-  previewSiteAction: mocks.previewSiteAction,
   createBookmarkAction: mocks.createBookmarkAction,
   updateBookmarkAction: mocks.updateBookmarkAction,
 }));
+vi.mock("../reads", () => ({ previewSite: mocks.previewSite }));
 vi.mock("@/features/settings/actions", () => ({
   generateSiteIntroAction: mocks.generateSiteIntroAction,
 }));
@@ -149,6 +149,41 @@ describe("BookmarkDialog folder creation", () => {
     expect(mocks.createFolderAction).toHaveBeenCalledTimes(1);
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the existing title and URL visible until preview finishes", async () => {
+  const preview = {
+    url: "https://example.com/final",
+    title: "新标题",
+    summary: null,
+    siteName: null,
+    faviconUrl: null,
+    coverUrl: null,
+  };
+  let complete!: (result: { ok: true; preview: typeof preview }) => void;
+  mocks.previewSite.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+  const user = userEvent.setup();
+
+  render(
+    <BookmarkDialog
+      kind="site"
+      folders={folders}
+      tagSuggestions={[]}
+      editing={null}
+      initial={{ url: "https://example.com", title: "旧标题" }}
+      onClose={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "读取" }));
+  expect(screen.getByRole("button", { name: "读取中" })).toBeDisabled();
+  expect(screen.getByLabelText("标题")).toHaveValue("旧标题");
+  expect(screen.getByLabelText("链接")).toHaveValue("https://example.com");
+  expect(mocks.previewSite).toHaveBeenCalledWith("https://example.com");
+
+  await act(async () => { complete({ ok: true, preview }); });
+  expect(screen.getByLabelText("标题")).toHaveValue("新标题");
+  expect(screen.getByLabelText("链接")).toHaveValue("https://example.com/final");
 });
 
 describe("BookmarkDialog dialog layers", () => {

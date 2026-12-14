@@ -64,10 +64,11 @@ vi.mock("@/server/ai/key-crypto", () => ({
 
 import {
   addAiAccountAction,
-  getAiSettingsAction,
   testAiAccountAction,
   updateAiModelAction,
 } from "./actions";
+
+import { GET } from "@/app/api/settings/route";
 
 const user = { id: "11111111-1111-4111-8111-111111111111", email: "me@example.com" };
 const accountId = "22222222-2222-4222-8222-222222222222";
@@ -128,8 +129,14 @@ describe("AI account actions", () => {
     const value = { accounts: [], activeId: null, prompt: "只写一句" };
     mocks.getAiSettings.mockResolvedValue(value);
 
-    expect(await getAiSettingsAction()).toEqual({ ok: true, value });
+    const request = (expectedUserId: string) => new Request("https://example.org/api/settings", {
+      headers: { "X-Collection-Query": encodeURIComponent(JSON.stringify({ expectedUserId })) },
+    });
+    const response = await GET(request(user.id));
+    expect(await response.json()).toEqual({ ok: true, value });
+    expect(response.headers.get("cache-control")).toContain("no-store");
     expect(mocks.requireUser).toHaveBeenCalledTimes(1);
+    expect((await GET(request(accountId))).status).toBe(401);
     expect(mocks.getAiSettings).toHaveBeenCalledExactlyOnceWith(user.id);
   });
 });

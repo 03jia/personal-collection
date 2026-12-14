@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { CloseIcon, SearchIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import type { Bookmark } from "@/server/db/bookmarks";
 import { SkillDiscovery } from "./skill-discovery";
 import type { SkillDrawerState } from "./skill-drawer";
 
@@ -11,10 +12,14 @@ import type { SkillDrawerState } from "./skill-drawer";
  * 关键词只在框内输入，回车或点放大镜才请求；每次打开输入框为空。按需加载，只在打开时挂载。
  */
 export function SkillDiscoverDialog({
+  userId,
+  library,
   savedExternalIds,
   onOpenDetail,
   onClose,
 }: {
+  userId: string;
+  library?: Bookmark[];
   savedExternalIds: string[];
   onOpenDetail: (drawer: SkillDrawerState) => void;
   onClose: () => void;
@@ -89,6 +94,8 @@ export function SkillDiscoverDialog({
         </form>
 
         <SkillDiscovery
+          userId={userId}
+          library={library}
           savedExternalIds={savedExternalIds}
           request={request}
           draft={draft}

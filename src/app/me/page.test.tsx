@@ -22,7 +22,7 @@ it("authenticates /me before reading the current user's public snapshot and coun
   expect(getPublicSettings).toHaveBeenCalledExactlyOnceWith("user-a");
   expect(countMemos).toHaveBeenCalledExactlyOnceWith({ userId: "user-a", status: "inbox" });
   expect(order).toEqual(["auth", "settings", "count"]);
-  expect(page.props).toEqual({ email: "test@example.com", settings, memosInbox: 3 });
+  expect(page.props).toEqual({ userId: "user-a", email: "test@example.com", settings, memosInbox: 3 });
 });
 
 it("does not read any user data if authentication redirects", async () => {

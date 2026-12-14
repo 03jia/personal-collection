@@ -3,24 +3,37 @@ import {
   collectionCacheKey,
   parseCollectionUrlState,
   toCollectionQuery,
+  type CollectionQuery,
   type CollectionUrlState,
 } from "./url-state";
-import { COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
-import { countBookmarks, listBookmarks } from "@/server/db/bookmarks";
+import { COLLECTION_MEMORY_LIMIT, COLLECTION_PAGE_SIZE, type CollectionKind } from "@/lib/kinds";
+import { countBookmarks, listBookmarks, listCollectionDataset } from "@/server/db/bookmarks";
 import { getCollectionOverview } from "@/server/db/folders";
 import { countMemos } from "@/server/db/memos";
 import { listTags } from "@/server/db/tags";
 import { getPublicSettings } from "@/server/db/user-settings";
 
+async function loadInitialBookmarks(userId: string, query: CollectionQuery, total: number) {
+  const initialDataset = total <= COLLECTION_MEMORY_LIMIT
+    ? await listCollectionDataset(userId, query.kind)
+    : null;
+  if (initialDataset) return { initialDataset, initialItems: [], initialTotal: 0 };
+
+  const [initialItems, initialTotal] = await Promise.all([
+    listBookmarks({ userId, ...query, limit: COLLECTION_PAGE_SIZE }),
+    countBookmarks({ userId, ...query }),
+  ]);
+  return { initialItems, initialTotal };
+}
+
 /**
  * 网站与 Skills 页面共用的首屏取数；调用方须先完成 requirePageUser()。
- * `loadExtra` 放在第二轮与首屏列表并行（Skills 用），让第一轮并发不超过连接池上限 5。
+ * 完整快照可直接推导 Skills 的额外字段，仅分页回退需另查。
  */
-export async function loadCollectionPageData<E extends object = Record<never, never>>(
+export async function loadCollectionPageData(
   userId: string,
   kind: CollectionKind,
   searchParams: Record<string, string | string[] | undefined>,
-  loadExtra?: () => Promise<E>,
 ) {
   const parsed = parseCollectionUrlState(searchParams, kind);
 
@@ -42,22 +55,17 @@ export async function loadCollectionPageData<E extends object = Record<never, ne
   }
   const query = toCollectionQuery(initialUrlState, folders, kind);
 
-  const [initialItems, initialTotal, extra] = await Promise.all([
-    listBookmarks({ userId, ...query, limit: COLLECTION_PAGE_SIZE }),
-    countBookmarks({ userId, ...query }),
-    loadExtra ? loadExtra() : ({} as E),
-  ]);
+  const initialBookmarks = await loadInitialBookmarks(userId, query, stats.total);
 
   return {
-    ...extra,
     folders,
     tags,
     unfiledCount,
     stats,
     settings,
     memosInbox,
-    initialItems,
-    initialTotal,
+    ...initialBookmarks,
+    initialFetchedAt: Date.now(),
     initialKey: collectionCacheKey(userId, query),
     initialUrlState,
   };

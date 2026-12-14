@@ -6,7 +6,8 @@ import type { PublicSettings } from "../types";
 
 vi.mock("next/link", () => ({ default: "a" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/me", useSearchParams: () => new URLSearchParams() }));
-vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), getAiSettingsAction: vi.fn(async () => ({ ok: true, value: { accounts: [], activeId: null, prompt: null } })), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateAiPromptAction: vi.fn(), updateProfileAction: vi.fn() }));
+vi.mock("../reads", () => ({ readAiSettings: vi.fn(async () => ({ ok: true, value: { accounts: [], activeId: null, prompt: null } })) }));
+vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateAiPromptAction: vi.fn(), updateProfileAction: vi.fn() }));
 vi.mock("@/features/auth/actions", () => ({ logoutAction: vi.fn() }));
 vi.mock("@/features/collection/components/collection-cache", () => ({ clearCollectionCache: vi.fn() }));
 vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: vi.fn() }));
@@ -18,7 +19,7 @@ beforeEach(() => { window.localStorage.clear(); delete document.documentElement.
 
 it("opens each existing settings tab without duplicating its forms", async () => {
   const user = userEvent.setup();
-  render(<AccountView email="reader@example.com" settings={settings} memosInbox={2} />);
+  render(<AccountView userId="u" email="reader@example.com" settings={settings} memosInbox={2} />);
   expect(screen.getByText("reader@example.com")).toBeInTheDocument();
   const dock = within(screen.getByRole("navigation", { name: "主导航" }));
   expect(dock.getByRole("link", { name: "网站" })).toHaveAttribute("href", "/sites");
@@ -34,7 +35,7 @@ it("opens each existing settings tab without duplicating its forms", async () =>
 
 it("applies the chosen theme locally and reuses the PWA install guide", async () => {
   const user = userEvent.setup();
-  render(<AccountView email="reader@example.com" settings={settings} memosInbox={0} />);
+  render(<AccountView userId="u" email="reader@example.com" settings={settings} memosInbox={0} />);
   await user.click(screen.getByRole("button", { name: "深色" }));
   expect(document.documentElement.dataset.theme).toBe("dark");
   expect(window.localStorage.getItem("pc.theme")).toBe("dark");
@@ -44,7 +45,7 @@ it("applies the chosen theme locally and reuses the PWA install guide", async ()
 
 it("keeps the page theme buttons in sync after changing the theme inside settings", async () => {
   const user = userEvent.setup();
-  render(<AccountView email="reader@example.com" settings={settings} memosInbox={0} />);
+  render(<AccountView userId="u" email="reader@example.com" settings={settings} memosInbox={0} />);
   await user.click(screen.getByRole("button", { name: "个人资料" }));
   const dialog = await screen.findByRole("dialog", { name: "设置" });
   await user.click(within(dialog).getByRole("button", { name: "深色" }));

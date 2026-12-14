@@ -8,7 +8,7 @@ vi.mock("next/link", () => ({ default: ({ prefetch, ...props }: React.ComponentP
 vi.mock("next/navigation", () => ({ usePathname: () => "/sites", useSearchParams: () => new URLSearchParams("folder=design") }));
 vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialog: () => null }));
 vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn(), renameFolderAction: vi.fn(), deleteFolderAction: vi.fn() }));
-vi.mock("@/features/collection/actions", () => ({ listBookmarksAction: vi.fn() }));
+vi.mock("@/features/collection/reads", () => ({ readBookmarks: vi.fn() }));
 
 const site: ShellNavConfig = {
   kind: "site", email: "test@example.com",

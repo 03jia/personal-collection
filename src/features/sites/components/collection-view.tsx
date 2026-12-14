@@ -42,6 +42,7 @@ import {
 } from "@/features/collection/components/collection-parts";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import { useBookmarkSelection, useFolderNavigation } from "@/features/collection/components/use-collection";
+import { useCollectionDataset } from "@/features/collection/components/use-collection-dataset";
 import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
 
 const BookmarkImportDialog = lazyDialog(() => import("./bookmark-import-dialog").then((m) => m.BookmarkImportDialog));
@@ -55,6 +56,8 @@ type Props = {
   kind: CollectionKind;
   email: string;
   settings: PublicSettings;
+  initialDataset?: Bookmark[];
+  initialFetchedAt?: number;
   initialItems: Bookmark[];
   initialTotal: number;
   initialKey: string;
@@ -74,6 +77,7 @@ const SITE_URL_FALLBACK: CollectionUrlState = {
 };
 
 export function CollectionView(props: Props) {
+  const { dataset, fresh, expired, refresh } = useCollectionDataset(props, "site");
   const {
     userId,
     kind,
@@ -83,11 +87,8 @@ export function CollectionView(props: Props) {
     initialTotal,
     initialKey,
     initialUrlState,
-    folders,
-    tags,
-    unfiledCount,
-    stats,
   } = props;
+  const { folders, tags, unfiledCount, stats } = fresh ?? props;
 
   const { state, update } = useCollectionUrlState(kind, SITE_URL_FALLBACK, initialUrlState);
   const [query, setQuery] = useState(state.q);
@@ -144,6 +145,7 @@ export function CollectionView(props: Props) {
   );
 
   const {
+    groups,
     items,
     total,
     loading,
@@ -158,10 +160,12 @@ export function CollectionView(props: Props) {
     loadAllIds,
     reload,
   } = usePagedBookmarks({
+    dataset,
+    refreshDataset: refresh,
     userId,
     initialItems,
     initialTotal,
-    initialKey,
+    initialKey: props.initialDataset ? null : initialKey,
     query: pagedQuery,
   });
 
@@ -263,8 +267,14 @@ export function CollectionView(props: Props) {
     );
   }
 
+  if (expired) {
+    return <CollectionLoadError message="登录状态已变更，请重新登录" code="UNAUTHENTICATED" onRetry={() => window.location.reload()} />;
+  }
+
   return (
     <CollectionShell
+      groups={groups}
+      pending={loading}
       sidebar={{
         kind,
         userId,
@@ -466,7 +476,7 @@ export function CollectionView(props: Props) {
             onOpen={(id) => update({ folder: id }, "push")}
           />
         )
-      ) : loading ? (
+      ) : loading && !items.length ? (
         <div className="mt-10 flex items-center justify-center py-16 text-[13px] text-muted">
           加载中…
         </div>

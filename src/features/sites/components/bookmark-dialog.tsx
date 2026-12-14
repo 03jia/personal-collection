@@ -15,9 +15,9 @@ import { NoteField } from "@/features/settings/components/note-field";
 import {
   createBookmarkAction,
   createFolderAction,
-  previewSiteAction,
   updateBookmarkAction,
 } from "../actions";
+import { previewSite } from "../reads";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { FolderPicker } from "@/features/collection/components/folder-picker";
 
@@ -77,10 +77,10 @@ export function BookmarkDialog({
     if (!target.trim()) return toast.error("先粘贴一个链接");
 
     setFetching(true);
-    const result = await previewSiteAction(target);
+    const result = await previewSite(target);
     setFetching(false);
     if (!result.ok) {
-      if ("code" in result && result.code === "UNAUTHENTICATED") return notifyFailure(result);
+      if (result.code === "UNAUTHENTICATED") return notifyFailure(result);
       return toast.error(`${result.message}，可手动填写`);
     }
 

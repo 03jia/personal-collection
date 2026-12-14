@@ -12,5 +12,5 @@ export default async function MePage() {
     getPublicSettings(user.id),
     countMemos({ userId: user.id, status: "inbox" }),
   ]);
-  return <AccountView email={user.email} settings={settings} memosInbox={memosInbox} />;
+  return <AccountView userId={user.id} email={user.email} settings={settings} memosInbox={memosInbox} />;
 }

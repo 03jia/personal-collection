@@ -1,0 +1,53 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { COLLECTION_MEMORY_LIMIT } from "@/lib/kinds";
+
+const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+
+vi.mock("./client", async () => {
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  return { getDb: () => drizzle({ query: queryMock } as never) };
+});
+
+import { listCollectionDataset, updateBookmark } from "./bookmarks";
+
+const userId = "11111111-1111-4111-8111-111111111111";
+const id = "22222222-2222-4222-8222-222222222222";
+const timestamp = "2026-12-13T23:42:00.000Z";
+const meta = { source: "author/repo", skillId: "example", installs: 2 };
+const row = [id, "skill", "test-skill", null, "https://example.test/", "Example", null, null, ["设计"], null, null, null, meta, timestamp, timestamp];
+
+describe("collection list projection", () => {
+  beforeEach(() => queryMock.mockReset());
+
+  it("returns projected bookmark fields in database title order under the account and kind", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [row] });
+    await expect(listCollectionDataset(userId, "skill")).resolves.toEqual([{
+      id, kind: "skill", externalId: "test-skill", folderId: null, url: "https://example.test/", title: "Example",
+      summary: null, note: null, tags: ["设计"], siteName: null, faviconUrl: null, coverUrl: null,
+      meta, createdAt: timestamp, updatedAt: timestamp,
+    }]);
+
+    const [{ text }, params] = queryMock.mock.calls[0];
+    expect(text.split(" from ")[0]).not.toContain('"user_id"');
+    expect(text).toContain('"meta" - \'skillMd\'');
+    expect(text).toMatch(/where .*"user_id" = \$1 and .*"kind" = \$2/);
+    expect(text).toContain('order by "bookmarks"."title" asc, "bookmarks"."id" asc');
+    expect(params).toEqual([userId, "skill", COLLECTION_MEMORY_LIMIT + 1]);
+  });
+
+  it("accepts exactly the in-memory limit and does not return a partial dataset above it", async () => {
+    queryMock.mockResolvedValueOnce({ rows: Array(COLLECTION_MEMORY_LIMIT).fill(row) });
+    queryMock.mockResolvedValueOnce({ rows: Array(COLLECTION_MEMORY_LIMIT + 1).fill(row) });
+    await expect(listCollectionDataset(userId, "skill")).resolves.toHaveLength(COLLECTION_MEMORY_LIMIT);
+    await expect(listCollectionDataset(userId, "skill")).resolves.toBeNull();
+  });
+
+  it("leaves title and summary untouched when a partial update omits them", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [[id]] });
+    await expect(updateBookmark(userId, "skill", id, { folderId: null, tags: [], note: "编辑备注" })).resolves.toBe(true);
+    const [{ text }, params] = queryMock.mock.calls[0];
+    expect(text).not.toContain('"title"');
+    expect(text).not.toContain('"summary"');
+    expect(params).toEqual(expect.arrayContaining([userId, "skill", id]));
+  });
+});

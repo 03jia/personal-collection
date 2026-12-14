@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import type { CollectionKind } from "@/lib/kinds";
+import { COLLECTION_MEMORY_LIMIT, type CollectionKind } from "@/lib/kinds";
 import { getDb } from "./client";
 import { bookmarks, folders } from "./schema";
 
@@ -42,7 +42,7 @@ export type ListInput = {
 // 只有信息不完整时才写入 meta.partial: true，缺这个键的旧数据按信息完整处理。
 const onlyPartial = sql`coalesce(${bookmarks.meta}->>'partial', 'false') = 'true'`;
 
-const toBookmark = (row: typeof bookmarks.$inferSelect): Bookmark => ({
+const toBookmark = (row: Omit<typeof bookmarks.$inferSelect, "userId">): Bookmark => ({
   ...row,
   kind: row.kind as CollectionKind,
   createdAt: row.createdAt.toISOString(),
@@ -104,7 +104,23 @@ function orderBy(sort?: SortKey): SQL[] {
 
 export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
   const base = getDb()
-    .select()
+    .select({
+      id: bookmarks.id,
+      kind: bookmarks.kind,
+      externalId: bookmarks.externalId,
+      folderId: bookmarks.folderId,
+      url: bookmarks.url,
+      title: bookmarks.title,
+      summary: bookmarks.summary,
+      note: bookmarks.note,
+      tags: bookmarks.tags,
+      siteName: bookmarks.siteName,
+      faviconUrl: bookmarks.faviconUrl,
+      coverUrl: bookmarks.coverUrl,
+      meta: sql`${bookmarks.meta} - 'skillMd'`.mapWith(bookmarks.meta),
+      createdAt: bookmarks.createdAt,
+      updatedAt: bookmarks.updatedAt,
+    })
     .from(bookmarks)
     .where(and(...listConditions(input)))
     .orderBy(...orderBy(input.sort));
@@ -114,6 +130,19 @@ export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
     : await base;
 
   return rows.map(toBookmark);
+}
+
+export async function listCollectionDataset(
+  userId: string,
+  kind: CollectionKind,
+): Promise<Bookmark[] | null> {
+  const items = await listBookmarks({
+    userId,
+    kind,
+    sort: "title",
+    limit: COLLECTION_MEMORY_LIMIT + 1,
+  });
+  return items.length <= COLLECTION_MEMORY_LIMIT ? items : null;
 }
 
 export async function countBookmarks(
@@ -275,8 +304,8 @@ export async function updateBookmark(
   id: string,
   input: {
     folderId: string | null;
-    title: string;
-    summary: string | null;
+    title?: string;
+    summary?: string | null;
     note: string | null;
     tags: string[];
     siteName?: string | null;

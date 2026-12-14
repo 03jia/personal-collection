@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { ChevronIcon, CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
-import { listMemoDaysAction } from "../actions";
+import { readMemoDays } from "../reads";
 import { localDateKey, memoMonthRange } from "../dates";
 import type { MemoDayCount } from "@/server/db/memos";
 
-export function MemoDatePicker({ value, onSelect, onClose }: {
+export function MemoDatePicker({ userId, value, onSelect, onClose }: {
+  userId: string;
   value?: string;
   onSelect: (date?: string) => void;
   onClose: () => void;
@@ -26,7 +27,7 @@ export function MemoDatePicker({ value, onSelect, onClose }: {
     setLoading(true);
     setError("");
     setDays([]);
-    void listMemoDaysAction({ ...memoMonthRange(month), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+    void readMemoDays({ ...memoMonthRange(month), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, userId)
       .then((result) => {
         if (!active) return;
         if (result.ok) {
@@ -48,7 +49,7 @@ export function MemoDatePicker({ value, onSelect, onClose }: {
         setLoading(false);
       });
     return () => { active = false; };
-  }, [month, retry]);
+  }, [month, retry, userId]);
 
   const today = localDateKey();
   const monthKey = localDateKey(month).slice(0, 7);

@@ -34,13 +34,14 @@ function detailFromItem(item: Bookmark): SkillDetailData | null {
     stars: meta.stars ?? null,
     firstSeen: meta.firstSeen ?? null,
     repository: meta.repository ?? null,
-    skillMd: meta.skillMd ?? null,
+    skillMd: null,
     detailUrl: meta.detailUrl,
     partial: meta.partial ?? false,
   };
 }
 
 type Props = {
+  userId: string;
   query: string;
   setQuery: (value: string) => void;
   folder: string | null;
@@ -83,6 +84,7 @@ type Props = {
 };
 
 export function SkillsLibraryTab({
+  userId,
   query,
   setQuery,
   folder,
@@ -144,6 +146,7 @@ export function SkillsLibraryTab({
     onOpenDetail({
       detail,
       existing: { id: item.id, folderId: item.folderId, tags: item.tags, note: item.note },
+      library: { userId, id: item.id, updatedAt: item.updatedAt },
     });
   }
 

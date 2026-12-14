@@ -10,13 +10,13 @@ import {
   type ImportPreview,
 } from "../bookmark-import";
 import {
-  META_BATCH_SIZE,
   fetchMetaFor,
   type Meta,
   type MetaProgress,
 } from "../bookmark-import-meta";
 import { useBookmarkImportFile, type Source } from "../bookmark-import-parse";
-import { importBookmarksAction, listLocalBookmarkSourcesAction } from "../actions";
+import { importBookmarksAction } from "../actions";
+import { listLocalBookmarkSources } from "../reads";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { BookmarkImportProgressStep } from "./bookmark-import-progress-step";
 import type { Summary } from "./bookmark-import-progress-step";
@@ -66,7 +66,7 @@ export function BookmarkImportDialog({
 
   useEffect(() => {
     let active = true;
-    void listLocalBookmarkSourcesAction().then((result) => {
+    void listLocalBookmarkSources().then((result) => {
       if (active && result.ok) setSources(result.sources);
     });
     return () => {
@@ -137,12 +137,6 @@ export function BookmarkImportDialog({
     setRetried(false);
     setSummary(null);
     setStep("");
-    setMetaProgress({
-      completed: 0,
-      total: selectedEntries.length,
-      batchesDone: 0,
-      batchesTotal: Math.ceil(selectedEntries.length / META_BATCH_SIZE),
-    });
 
     let result: Awaited<ReturnType<typeof fetchMetaFor>>;
     try {
@@ -177,13 +171,6 @@ export function BookmarkImportDialog({
     cancelledRef.current = false;
     const runId = ++metaRunRef.current;
     setRetried(true);
-    setRetryProgress({
-      completed: 0,
-      total: failedUrls.length,
-      batchesDone: 0,
-      batchesTotal: Math.ceil(failedUrls.length / META_BATCH_SIZE),
-    });
-
     const failed = new Set(failedUrls);
     const entries = selectedEntries.filter((entry) => failed.has(entry.url));
     let result: Awaited<ReturnType<typeof fetchMetaFor>>;
