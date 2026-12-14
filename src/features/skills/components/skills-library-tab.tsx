@@ -65,6 +65,7 @@ type Props = {
   loadMore: () => Promise<void>;
   loadAllIds: () => Promise<{ ids: string[]; truncated: boolean } | null>;
   reload: () => Promise<void>;
+  onSaved?: (bookmark: Bookmark) => void;
   selecting: boolean;
   selected: Set<string>;
   moving: boolean;
@@ -107,6 +108,7 @@ export function SkillsLibraryTab({
   loadMore,
   loadAllIds,
   reload,
+  onSaved,
   selecting,
   selected,
   moving,
@@ -163,13 +165,14 @@ export function SkillsLibraryTab({
 
   async function handleRefresh(item: Bookmark) {
     setRefreshingId(item.id);
-    const result = await refreshSkillAction(item.id);
+    const result = await refreshSkillAction(item.id).catch(() => ({ ok: false as const, message: "刷新失败，请重试" }));
     setRefreshingId(null);
     if (!result.ok) {
       notifyFailure(result);
       return;
     }
     toast.success("元数据已刷新");
+    if (onSaved) return onSaved(result.bookmark);
     clearCollectionCache();
     void reload();
   }

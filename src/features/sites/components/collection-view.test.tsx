@@ -84,7 +84,8 @@ vi.mock("@/features/collection/components/use-collection", () => ({
     path: folder ? [{ id: folder, name: "AI 工具" }] : [],
     childFolders: folder ? folders.filter((item) => item.parentId === folder) : [],
   }),
-  useBookmarkSelection: () => ({
+  useBookmarkSelection: ({ onChanged }: { onChanged: () => void }) => ({
+    saved: onChanged,
     selecting: false,
     setSelecting: vi.fn(),
     selected: new Set<string>(),

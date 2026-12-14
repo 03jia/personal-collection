@@ -1,16 +1,19 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { broadcastChange } from "@/lib/cache-sync";
 import { Brand } from "@/components/brand";
 import type { Folder } from "@/server/db/bookmarks";
 import { BookmarkDialog } from "./bookmark-dialog";
 
 export function QuickSave({
+  userId,
   url,
   title,
   folders,
   tagSuggestions,
 }: {
+  userId: string;
   url: string;
   title: string;
   folders: Folder[];
@@ -31,6 +34,8 @@ export function QuickSave({
         tagSuggestions={tagSuggestions}
         editing={null}
         initial={{ url, title }}
+        onSaved={() => broadcastChange(userId, "site")}
+        onFolderChanged={() => broadcastChange(userId, "site")}
         redirectOnSave="/sites"
         onClose={() => router.push("/sites")}
       />

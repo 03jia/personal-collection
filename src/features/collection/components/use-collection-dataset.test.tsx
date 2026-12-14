@@ -70,3 +70,21 @@ it("reacts only to its own session expiring", () => {
   expire("a");
   expect(result.current.expired).toBe(true);
 });
+
+it("updates skill counts and ignores a late read even when its timestamp is newer", async () => {
+  const initial = seed();
+  const { result } = renderHook(() => useCollectionDataset(initial, "skill"));
+  const item = { id: "a", externalId: "org/a", tags: ["tag"], meta: { partial: true },
+    createdAt: new Date().toISOString(), folderId: null, kind: "skill" as const, updatedAt: new Date().toISOString(),
+    url: "https://example.com", title: "a", summary: null, note: null, siteName: null, faviconUrl: null, coverUrl: null };
+  read.mockResolvedValue({ ok: true, items: [], fetchedAt: Date.now() + 500 });
+  await act(async () => {
+    const pending = result.current.refresh();
+    result.current.patch(() => [item]);
+    await pending;
+  });
+  expect(result.current.fresh).toMatchObject({
+    items: [item], partialCount: 1, savedExternalIds: ["org/a"], unfiledCount: 1,
+    tags: [{ name: "tag", count: 1 }], stats: { total: 1, thisWeek: 1 },
+  });
+});

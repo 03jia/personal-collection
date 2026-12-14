@@ -35,12 +35,8 @@ function normalizeMemoSource(value: string | null | undefined): string | null {
   return normalized && normalized.length <= 2000 ? normalized : null;
 }
 
-function revalidateMemoPaths(inboxChanged = false) {
+function revalidateMemoPaths() {
   revalidatePath("/memos");
-  if (inboxChanged) {
-    revalidatePath("/sites");
-    revalidatePath("/skills");
-  }
 }
 
 function notFound(): Failure {
@@ -72,7 +68,7 @@ export async function syncMemoAction(input: unknown): Promise<ActionResult<{ mem
     const memo = await syncMemo({ id: clientId, userId: user.id, body, tags, status,
       createdAt: new Date(createdAt), sourceUrl: normalizeMemoSource(sourceUrl === undefined ? extractFirstUrl(body) : sourceUrl) });
     if (!memo) return { ok: false as const, message: "记录编号冲突，请先导出本机备份后联系维护者" };
-    revalidateMemoPaths(true);
+    revalidateMemoPaths();
     return { ok: true as const, memo };
   }, { scope: "memos.sync", fallbackMessage: "云端暂时无法同步，本机记录已保留，请稍后重试" });
 }
@@ -97,7 +93,7 @@ export async function createMemoAction(
         tags: parsed.data.tags,
         status: parsed.data.status,
       });
-      revalidateMemoPaths(true);
+      revalidateMemoPaths();
       return { ok: true as const, memo };
     },
     { scope: "memos.create" },
@@ -131,7 +127,7 @@ export async function updateMemoAction(
 export async function setMemoStatusAction(
   id: string,
   status: unknown,
-): Promise<ActionResult> {
+): Promise<ActionResult<{ memo: Memo }>> {
   return guard(
     async () => {
       const user = await requireUser();
@@ -140,8 +136,8 @@ export async function setMemoStatusAction(
       if (!parsed.success) return { ok: false as const, message: "随记状态不正确" };
       const memo = await setMemoStatus(user.id, id, parsed.data);
       if (!memo) return notFound();
-      revalidateMemoPaths(true);
-      return { ok: true as const };
+      revalidateMemoPaths();
+      return { ok: true as const, memo };
     },
     { scope: "memos.status" },
   );
@@ -153,7 +149,7 @@ export async function deleteMemoAction(id: string): Promise<ActionResult> {
       const user = await requireUser();
       if (!idSchema.safeParse(id).success) return notFound();
       if (!(await deleteMemo(user.id, id))) return notFound();
-      revalidateMemoPaths(true);
+      revalidateMemoPaths();
       return { ok: true as const };
     },
     { scope: "memos.delete" },

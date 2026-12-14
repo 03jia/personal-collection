@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
 import {
+  type Bookmark,
+  listBookmarkProjection,
   createBookmark,
   deleteBookmarks,
   findBookmarkByUrl,
@@ -55,7 +57,7 @@ function revalidateCollection() {
 
 const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "sites" });
 
-export async function createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>> {
+export async function createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>> {
   return run(async () => {
     const user = await requireUser();
     const parsed = saveSchema.safeParse(input);
@@ -90,14 +92,14 @@ export async function createBookmarkAction(input: unknown): Promise<ActionResult
     });
 
     revalidateCollection();
-    return { ok: true as const, id: bookmark.id };
+    return { ok: true as const, id: bookmark.id, bookmark: listBookmarkProjection(bookmark) };
   });
 }
 
 export async function updateBookmarkAction(
   id: string,
   input: unknown,
-): Promise<ActionResult> {
+): Promise<ActionResult<{ bookmark: Bookmark }>> {
   return run(async () => {
     const user = await requireUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "条目不存在" };
@@ -121,7 +123,7 @@ export async function updateBookmarkAction(
     if (!updated) return { ok: false as const, message: "条目不存在" };
 
     revalidateCollection();
-    return { ok: true as const };
+    return { ok: true as const, bookmark: listBookmarkProjection(updated) };
   });
 }
 

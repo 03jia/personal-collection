@@ -24,6 +24,13 @@ export type Bookmark = {
   updatedAt: string;
 };
 
+export function listBookmarkProjection(row: Bookmark & { userId?: string }): Bookmark {
+  const bookmark = { ...row, meta: { ...row.meta } };
+  delete bookmark.userId;
+  delete bookmark.meta.skillMd;
+  return bookmark;
+}
+
 export type SortKey = "recent" | "oldest" | "title" | "updated" | "installs";
 
 export type ListInput = {
@@ -102,25 +109,27 @@ function orderBy(sort?: SortKey): SQL[] {
   }
 }
 
+const listFields = {
+  id: bookmarks.id,
+  kind: bookmarks.kind,
+  externalId: bookmarks.externalId,
+  folderId: bookmarks.folderId,
+  url: bookmarks.url,
+  title: bookmarks.title,
+  summary: bookmarks.summary,
+  note: bookmarks.note,
+  tags: bookmarks.tags,
+  siteName: bookmarks.siteName,
+  faviconUrl: bookmarks.faviconUrl,
+  coverUrl: bookmarks.coverUrl,
+  meta: sql`${bookmarks.meta} - 'skillMd'`.mapWith(bookmarks.meta),
+  createdAt: bookmarks.createdAt,
+  updatedAt: bookmarks.updatedAt,
+};
+
 export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
   const base = getDb()
-    .select({
-      id: bookmarks.id,
-      kind: bookmarks.kind,
-      externalId: bookmarks.externalId,
-      folderId: bookmarks.folderId,
-      url: bookmarks.url,
-      title: bookmarks.title,
-      summary: bookmarks.summary,
-      note: bookmarks.note,
-      tags: bookmarks.tags,
-      siteName: bookmarks.siteName,
-      faviconUrl: bookmarks.faviconUrl,
-      coverUrl: bookmarks.coverUrl,
-      meta: sql`${bookmarks.meta} - 'skillMd'`.mapWith(bookmarks.meta),
-      createdAt: bookmarks.createdAt,
-      updatedAt: bookmarks.updatedAt,
-    })
+    .select(listFields)
     .from(bookmarks)
     .where(and(...listConditions(input)))
     .orderBy(...orderBy(input.sort));
@@ -294,7 +303,7 @@ export async function createBookmark(input: {
   coverUrl: string | null;
   meta: Record<string, unknown>;
 }): Promise<Bookmark> {
-  const rows = await getDb().insert(bookmarks).values(input).returning();
+  const rows = await getDb().insert(bookmarks).values(input).returning(listFields);
   return toBookmark(rows[0]);
 }
 
@@ -313,13 +322,13 @@ export async function updateBookmark(
     coverUrl?: string | null;
     meta?: Record<string, unknown>;
   },
-): Promise<boolean> {
+): Promise<Bookmark | null> {
   const rows = await getDb()
     .update(bookmarks)
     .set({ ...input, updatedAt: new Date() })
     .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId), eq(bookmarks.kind, kind)))
-    .returning({ id: bookmarks.id });
-  return rows.length > 0;
+    .returning(listFields);
+  return rows[0] ? toBookmark(rows[0]) : null;
 }
 
 export async function deleteBookmarks(

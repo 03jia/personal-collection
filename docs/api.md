@@ -332,7 +332,7 @@ type SitePreview = {
 新增收藏。
 
 ```ts
-createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>>
+createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>>
 ```
 
 输入：
@@ -364,7 +364,7 @@ createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string }>>
 | `siteName` | 最多 80 字符 |
 | `faviconUrl` / `coverUrl` | 合法 URL 或 `null` |
 
-成功返回新收藏 `id`。同一用户、同一分类下 URL 已存在时返回：
+成功返回新收藏 `id` 和 `bookmark`。网站新增、编辑及 Skills 保存、编辑、单条刷新均返回与列表一致的 `bookmark`，不含 `userId` 和 `meta.skillMd`。同一用户、同一分类下 URL 已存在时返回：
 
 ```json
 { "ok": false, "message": "这个链接已经收藏过了", "id": "<已有收藏 id>" }
@@ -385,7 +385,7 @@ URL 归一化会：
 更新收藏的标题、摘要、备注、文件夹、标签与元信息。
 
 ```ts
-updateBookmarkAction(id: string, input: unknown): Promise<ActionResult>
+updateBookmarkAction(id: string, input: unknown): Promise<ActionResult<{ bookmark: Bookmark }>>
 ```
 
 输入结构与 `createBookmarkAction` 相同，但：
@@ -769,7 +769,7 @@ type SkillDetail = {
 saveSkillAction(
   input: unknown,
 ): Promise<
-  { ok: true; id: string; created: boolean } | { ok: false; message: string }
+  { ok: true; id: string; created: boolean; bookmark: Bookmark } | { ok: false; message: string }
 >
 ```
 
@@ -808,7 +808,7 @@ saveSkillAction(
 强制刷新单条 Skill 的元数据。
 
 ```ts
-refreshSkillAction(id: string): Promise<{ ok: true } | { ok: false; message: string }>
+refreshSkillAction(id: string): Promise<{ ok: true; bookmark: Bookmark } | { ok: false; message: string }>
 ```
 
 规则：
@@ -856,7 +856,7 @@ refreshSkillsAction(
 
 ### 4.8 `updateSavedSkillAction`
 
-编辑已收藏 Skill 的文件夹、标签与备注。调用 `updateSavedSkillAction(id, input)`，其中 `id` 为 UUID，`input` 为 `{ folderId: string | null, tagNames?: string[], note?: string }`。校验沿用 §4.3，省略标签或备注时默认清空。只更新当前账号的 `skill` 条目，保留标题、摘要与快照，成功返回 `{ ok: true }` 并重新校验 `/skills`。
+编辑已收藏 Skill 的文件夹、标签与备注。调用 `updateSavedSkillAction(id, input)`，其中 `id` 为 UUID，`input` 为 `{ folderId: string | null, tagNames?: string[], note?: string }`。校验沿用 §4.3，省略标签或备注时默认清空。只更新当前账号的 `skill` 条目，保留标题、摘要与快照，成功返回 `{ ok: true, bookmark }` 并重新校验 `/skills`。
 
 输入无效返回“保存内容不完整”，文件夹不可用返回“文件夹不存在”，条目缺失或范围不匹配返回“条目不存在”。登录失效遵循 §1.3。
 
@@ -1147,7 +1147,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | `createMemoAction(input)` | `{ body: string, sourceUrl?: string \| null, tags?: string[], status?: "note" \| "inbox" }`，默认 `note` | `{ ok: true, memo }` |
 | `syncMemoAction(input)` | 创建字段加必填 `{ clientId: UUID, expectedUserId: UUID, createdAt: ISO datetime }`，时间允许时区 offset | `{ ok: true, memo }`，可能返回同编号已存在的云端最新记录 |
 | `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }`；只更新内容 |
-| `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"`，目标记录必须原本为待办 | `{ ok: true }` |
+| `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"`，目标记录必须原本为待办 | `{ ok: true, memo }` |
 | `setMemoPinnedAction(id, pinned)` | UUID id 与 boolean（运行时严格校验 unknown） | `{ ok: true, memo }`，包含服务端 pinnedAt |
 | `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
 | `renameMemoTagAction(input)` | `{ type: "note" \| "todo", from: string, to: string }`，名称 trim 后 1–20 字符 | `{ ok: true, updated: number }`，同名不写库返回 0，目标已存在时合并 |
@@ -1181,9 +1181,9 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 - 列表省略 `status` 时查询三种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
 - `q` trim 后最多 120 字符，在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；`%` / `_` 保留 SQL 通配符语义。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合。列表与计数使用相同条件。服务端在查询前拒绝超长 `q`、超限或非法 `offset`。
 - 列表先按当前用户与全部筛选条件过滤，再按 pinnedAt 倒序且 null 最后、createdAt 倒序、id 倒序分页；页面将置顶笔记单独置于日期组之前，未置顶记录以设备本地创建日期分组。处理时间不参与排序。
-- 置顶接口先鉴权、校验 UUID 和 boolean，仅更新当前用户且状态为 note 的记录；true 使用数据库首次置顶时间，false 清空，返回完整 memo，原状态和内容不改。普通编辑保留 pinnedAt；待办状态接口无法命中笔记，不涉及笔记置顶。客户端禁止重复请求、失效列表缓存并重读已加载页；置顶仅 revalidate `/memos`，不影响侧栏状态计数。新接口与查询依赖 `0010`；已于 2026-12-01 经授权在当前应用连接库执行并核验列表 SQL，真实置顶写入交互仍待验收，其他环境执行前须确认目标及授权。
+- 置顶接口先鉴权、校验 UUID 和 boolean，仅更新当前用户且状态为 note 的记录；true 使用数据库首次置顶时间，false 清空，返回完整 memo，原状态和内容不改。普通编辑保留 pinnedAt；待办状态接口无法命中笔记，不涉及笔记置顶。客户端禁止重复请求，内存模式直接更新记录，分页模式重读已加载页；置顶仅 revalidate `/memos`，不影响侧栏状态计数。新接口与查询依赖 `0010`；已于 2026-12-01 经授权在当前应用连接库执行并核验列表 SQL，真实置顶写入交互仍待验收，其他环境执行前须确认目标及授权。
 - `days` 校验起止 ISO 时间、先后关系、最大 32 天及有效时区。按该时区统计会话用户每日待办和记录总数，并返回最早现存记录的 ISO 创建时间。客户端将翻月限制在首条记录日至今天，重新打开或切月时更新边界和统计。日期筛选使用列表的半开区间，可与状态、`q`、`tag` 组合。
-- 写入成功后 revalidate `/memos`；创建、待办状态变更和删除还会 revalidate `/sites`、`/skills`，使侧栏未完成待办计数更新。内容编辑与置顶不改变状态计数，仅刷新 `/memos`。列表与导出为只读操作，不刷新路径。
+- 随记写入仅重新校验 `/memos`。Dock 按账号订阅内存中的待办数。随记与收藏写入成功后通过 `pc-cache-sync` 广播 `{ userId, domain }`，其他标签页按账号与类型刷新。列表与导出为只读操作，不刷新路径。
 
 | 场景 | `message` |
 | --- | --- |

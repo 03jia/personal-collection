@@ -10,7 +10,7 @@ import { copyText } from "@/lib/clipboard";
 import { formatCount } from "@/lib/format";
 import { isSafeGithubRepository, isSafeSkillUrl } from "@/lib/skill-url";
 import { cn } from "@/lib/utils";
-import type { Folder } from "@/server/db/bookmarks";
+import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { generateSkillIntroAction } from "@/features/settings/actions";
 import { NoteField } from "@/features/settings/components/note-field";
 import { saveSkillAction, updateSavedSkillAction } from "../actions";
@@ -48,10 +48,11 @@ type Props = {
   existing: { id: string; folderId: string | null; tags: string[]; note: string | null } | null;
   library?: SavedSkillDetail;
   onClose: () => void;
-  onSaved?: () => void;
+  onSaved?: (bookmark: Bookmark) => void;
+  onFolderChanged?: () => void;
 };
 
-export function SkillDrawer({ detail, folders, suggestions, existing, library, onClose, onSaved }: Props) {
+export function SkillDrawer({ detail, folders, suggestions, existing, library, onClose, onSaved, onFolderChanged }: Props) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const detailHref = isSafeSkillUrl(detail.detailUrl) ? detail.detailUrl : undefined;
@@ -99,6 +100,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
     setCreatingFolder(false);
     toast.success("文件夹已创建并选中");
     clearCollectionCache();
+    onFolderChanged?.();
     return result;
   }
 
@@ -130,16 +132,17 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
       tagNames: tags,
       note,
     };
-    const result = library
-      ? await updateSavedSkillAction(library.id, input)
-      : await saveSkillAction({ ...input, detail });
+    const result = await (library
+      ? updateSavedSkillAction(library.id, input)
+      : saveSkillAction({ ...input, detail })
+    ).catch(() => ({ ok: false as const, message: "保存失败，请重试" }));
     setSaving(false);
     if (!result.ok) return notifyFailure(result);
 
     toast.success(existing ? "快照已更新" : "已保存到我的 Skills");
-    clearCollectionCache();
+    if (!onSaved) clearCollectionCache();
+    onSaved?.(result.bookmark);
     onClose();
-    onSaved?.();
   }
 
   return (

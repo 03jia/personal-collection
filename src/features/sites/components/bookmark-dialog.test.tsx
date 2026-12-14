@@ -34,6 +34,9 @@ vi.mock("@/features/settings/actions", () => ({
   generateSiteIntroAction: mocks.generateSiteIntroAction,
 }));
 
+import { QuickSave } from "./quick-save";
+import { broadcastChange } from "@/lib/cache-sync";
+vi.mock("@/lib/cache-sync", () => ({ broadcastChange: vi.fn() }));
 import { BookmarkDialog } from "./bookmark-dialog";
 
 const folders: Folder[] = [
@@ -90,8 +93,16 @@ describe("BookmarkDialog folder creation", () => {
     });
   });
 
+  it("broadcasts a successful quick save before redirecting", async () => {
+    mocks.createBookmarkAction.mockResolvedValue({ ok: true, id: "b1", bookmark: { id: "b1" } });
+    render(<QuickSave userId="owner" url="https://example.com" title="示例" folders={folders} tagSuggestions={[]} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "收藏" }));
+    expect(broadcastChange).toHaveBeenCalledExactlyOnceWith("owner", "site");
+    expect(mocks.push).toHaveBeenCalledWith("/sites");
+  });
+
   it("clears the collection cache after saving a bookmark", async () => {
-    mocks.createBookmarkAction.mockResolvedValue({ ok: true, id: "b1" });
+    mocks.createBookmarkAction.mockResolvedValue({ ok: true, id: "b1", bookmark: { id: "b1" } });
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
     const user = userEvent.setup();
 
@@ -112,8 +123,8 @@ describe("BookmarkDialog folder creation", () => {
     expect(getCollectionCache("cache-key")).toBeUndefined();
   });
 
-  it("reloads the list through onSaved without a separate router refresh", async () => {
-    mocks.createBookmarkAction.mockResolvedValue({ ok: true, id: "b1" });
+  it("passes the list row through onSaved without a separate router refresh", async () => {
+    mocks.createBookmarkAction.mockResolvedValue({ ok: true, id: "b1", bookmark: { id: "b1" } });
     const onSaved = vi.fn();
     const user = userEvent.setup();
 
@@ -131,7 +142,7 @@ describe("BookmarkDialog folder creation", () => {
 
     await user.click(screen.getByRole("button", { name: "收藏" }));
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith({ id: "b1" }));
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 

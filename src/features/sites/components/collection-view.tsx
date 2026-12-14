@@ -77,7 +77,7 @@ const SITE_URL_FALLBACK: CollectionUrlState = {
 };
 
 export function CollectionView(props: Props) {
-  const { dataset, fresh, expired, refresh } = useCollectionDataset(props, "site");
+  const { dataset, fresh, expired, refresh, patch } = useCollectionDataset(props, "site");
   const {
     userId,
     kind,
@@ -170,6 +170,7 @@ export function CollectionView(props: Props) {
   });
 
   const {
+    saved,
     selecting,
     setSelecting,
     selected,
@@ -182,7 +183,7 @@ export function CollectionView(props: Props) {
     toggleSelecting,
     handleDelete,
     handleMove,
-  } = useBookmarkSelection({ kind, folders: visibleFolders, onChanged: reload });
+  } = useBookmarkSelection({ kind, userId, patch: dataset ? patch : undefined, folders: visibleFolders, onChanged: reload });
 
   useEffect(() => {
     setSelected(new Set());
@@ -292,6 +293,7 @@ export function CollectionView(props: Props) {
         memosInbox: props.memosInbox,
         onManageTags: () => setTagManagerOpen(true),
         onFolder: (id) => update({ folder: id }, "push"),
+        onFoldersChanged: () => void saved(),
         onFolderCreated: addVisibleFolder,
         onFolderDeleted: removeVisibleFolder,
         onTag: (name) => update({ tag: name }, "push"),
@@ -338,14 +340,15 @@ export function CollectionView(props: Props) {
               tagSuggestions={tags.map((item) => item.name)}
               editing={dialog.mode === "edit" ? dialog.item : null}
               onClose={() => setDialog(null)}
-              onSaved={() => void reload()}
+              onSaved={saved}
+              onFolderChanged={() => void saved()}
             />
           )}
 
           {importOpen && (
             <BookmarkImportDialog
               onClose={() => setImportOpen(false)}
-              onImported={() => void reload()}
+              onImported={() => void saved()}
             />
           )}
 
@@ -358,7 +361,7 @@ export function CollectionView(props: Props) {
               onClose={() => setTagManagerOpen(false)}
               onChanged={() => {
                 update({ tag: null }, "replace");
-                void reload();
+                void saved();
               }}
             />
           )}

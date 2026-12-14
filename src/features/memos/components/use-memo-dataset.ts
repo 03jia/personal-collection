@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createWriteTracker, subscribeChanges } from "@/lib/cache-sync";
 import { notifyFailure } from "@/lib/action-feedback";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 import type { Memo } from "@/server/db/memos";
+import { MEMO_MEMORY_LIMIT } from "../schema";
 import { readMemoDataset } from "../reads";
 import {
   clearMemoCache, isMemoCacheEpochCurrent, isMemoCacheFresh,
@@ -17,12 +19,14 @@ type Seed = {
   initialDataset?: Memo[];
 };
 
-// SSR 首屏由 Next 路由复用。这里只保留后台 GET 取得的更新版本，回访不能让旧 RSC 覆盖新数据。
+// 回访复用后台读取或本地写入后的最新版本。
+const trackers = new Map<string, ReturnType<typeof createWriteTracker>>();
 const snapshots = new Map<string, Snapshot>();
-if (typeof window !== "undefined") subscribeMemoCache(() => snapshots.clear());
+if (typeof window !== "undefined") subscribeMemoCache(() => { snapshots.clear(); trackers.clear(); });
 
 export function useMemoDataset(props: Seed) {
   const { userId, initialDataset, initialFetchedAt = 0 } = props;
+  const key = userId;
   const [updated, setUpdated] = useState(() => ({ userId, value: snapshots.get(userId) }));
   const [lastSync, setLastSync] = useState<{ userId: string; at: number }>();
   const [expiredUser, setExpiredUser] = useState<string>();
@@ -32,10 +36,32 @@ export function useMemoDataset(props: Seed) {
   const dataset = expired ? undefined : fresh ? fresh.items ?? undefined : initialDataset;
   const fetchedAt = Math.max(fresh?.fetchedAt ?? initialFetchedAt, lastSync?.userId === userId ? lastSync.at : 0);
 
-  const refresh = useCallback(async () => {
+  function patch(update: (items: Memo[]) => Memo[], optimistic = false) {
+    const latest = () => {
+      const value = snapshots.get(key);
+      return value && value.fetchedAt > initialFetchedAt ? value : undefined;
+    };
+    const snapshot = latest();
+    const before = snapshot ? snapshot.items : dataset;
+    if (!before || expired) return;
+    const tracker = trackers.get(key) ?? createWriteTracker();
+    trackers.set(key, tracker);
+    return tracker.patch(before, update, items => {
+      const fetchedAt = Math.max(Date.now(), initialFetchedAt + 1);
+      const value: Snapshot = { ok: true, items: items.length > MEMO_MEMORY_LIMIT ? null : items, fetchedAt };
+      snapshots.set(key, value);
+      setUpdated({ userId, value });
+    }, () => latest()?.items ?? undefined, optimistic);
+  }
+
+  const refresh = useCallback(async function refreshDataset() {
     if (expired) return;
-    const { result, epoch } = await requestMemoPage("dataset:" + userId, 0, () => readMemoDataset(userId));
+    const tracker = trackers.get(key);
+    if (tracker?.defer(refreshDataset)) return;
+    const version = tracker?.version ?? 0;
+    const { result, epoch } = await requestMemoPage("dataset:" + userId + ":" + version, 0, () => readMemoDataset(userId));
     if (!isMemoCacheEpochCurrent(epoch)) return;
+    if ((trackers.get(key)?.version ?? 0) !== version) return;
     if (!result.ok) {
       if (result.code === "UNAUTHENTICATED") {
         clearMemoCache();
@@ -44,12 +70,15 @@ export function useMemoDataset(props: Seed) {
       notifyFailure(result);
       return;
     }
+
     const previous = snapshots.get(userId);
     if (previous && previous.fetchedAt > result.fetchedAt) return;
     snapshots.set(userId, result);
     setLastSync({ userId, at: Date.now() });
     setUpdated({ userId, value: result });
-  }, [expired, userId]);
+  }, [expired, key, userId]);
+
+  useEffect(() => subscribeChanges(userId, "memos", refresh), [userId, refresh]);
 
   useEffect(() => {
     const expire = (event: Event) => {
@@ -71,5 +100,5 @@ export function useMemoDataset(props: Seed) {
     return () => window.removeEventListener("focus", check);
   }, [dataset, expired, fetchedAt, refresh]);
 
-  return { dataset, fresh, expired, refresh };
+  return { dataset, fresh, expired, refresh, patch };
 }

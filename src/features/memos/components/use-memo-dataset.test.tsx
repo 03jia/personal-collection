@@ -45,3 +45,32 @@ it("keeps the stale first screen until a background read crosses the limit", asy
   await waitFor(() => expect(result.current.dataset).toBeUndefined());
   expect(readMemoDataset).toHaveBeenCalledExactlyOnceWith("a");
 });
+
+it("rejects a late refresh and rolls back only the unchanged optimistic record", async () => {
+  const items = [{ id: "a" }, { id: "b" }] as import("@/server/db/memos").Memo[];
+  const seed = { userId: "a", initialDataset: items, initialFetchedAt: Date.now() };
+  const { result } = renderHook(() => useMemoDataset(seed));
+  vi.mocked(readMemoDataset).mockResolvedValue({ ok: true, items: [], fetchedAt: Date.now() + 500 });
+  await act(async () => {
+    const pending = result.current.refresh();
+    const first = result.current.patch(rows => rows.filter(item => item.id !== "a"));
+    result.current.patch(rows => rows.map(item => ({ ...item, body: "new" })));
+    first?.rollback();
+    await pending;
+  });
+  expect(result.current.dataset).toEqual([items[0], { id: "b", body: "new" }]);
+  expect(renderHook(() => useMemoDataset(seed)).result.current.dataset).toEqual(result.current.dataset);
+});
+
+it("coalesces invalidations until an optimistic write settles", async () => {
+  const { result } = renderHook(() => useMemoDataset({ userId: "a", initialDataset: [], initialFetchedAt: Date.now() }));
+  vi.mocked(readMemoDataset).mockResolvedValue({ ok: true, items: [], fetchedAt: Date.now() + 100 });
+  await act(async () => {
+    const change = result.current.patch(items => items, true);
+    await result.current.refresh();
+    await result.current.refresh();
+    expect(readMemoDataset).not.toHaveBeenCalled();
+    change?.commit();
+  });
+  expect(readMemoDataset).toHaveBeenCalledExactlyOnceWith("a");
+});

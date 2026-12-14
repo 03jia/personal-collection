@@ -12,8 +12,9 @@ const {
 
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/server/auth/session", () => ({ requireUser: requireUserMock }));
-vi.mock("@/server/db/bookmarks", () => ({
-  createBookmark: vi.fn(),
+vi.mock("@/server/db/bookmarks", async (importOriginal) => ({
+  listBookmarkProjection: (await importOriginal<typeof import("@/server/db/bookmarks")>()).listBookmarkProjection,
+  createBookmark: vi.fn(async () => ({ id: "b", userId: "owner", meta: { skillMd: "private", partial: true } })),
   createFolder: vi.fn(),
   deleteBookmarks: vi.fn(),
   deleteFolder: vi.fn(),
@@ -22,9 +23,16 @@ vi.mock("@/server/db/bookmarks", () => ({
   importBookmarks: importBookmarksMock,
   moveBookmarks: vi.fn(),
   renameFolder: vi.fn(),
-  updateBookmark: vi.fn(),
+  updateBookmark: vi.fn(async () => ({ id: "b", userId: "owner", meta: { skillMd: "private", partial: true } })),
 }));
-import { importBookmarksAction } from "./actions";
+import { createBookmarkAction, updateBookmarkAction, importBookmarksAction } from "./actions";
+
+it("returns only list fields on create and update", async () => {
+  const input = { url: "https://example.com", title: "Example" };
+  const bookmark = { id: "b", meta: { partial: true } };
+  expect(await createBookmarkAction(input)).toEqual({ ok: true, id: "b", bookmark });
+  expect(await updateBookmarkAction("22222222-2222-4222-8222-222222222222", input)).toEqual({ ok: true, bookmark });
+});
 
 describe("importBookmarksAction", () => {
   beforeEach(() => {

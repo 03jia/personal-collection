@@ -30,6 +30,7 @@ export default async function SavePage({
 
   return (
     <QuickSave
+      userId={user.id}
       url={url}
       title={title}
       folders={folders}

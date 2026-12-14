@@ -113,6 +113,15 @@ describe("SkillsLibraryTab cache invalidation", () => {
     mocks.loadAllIds.mockResolvedValue({ ids: ["skill-1"], truncated: false });
   });
 
+  it("forwards a single refreshed row without reloading the library", async () => {
+    const onSaved = vi.fn();
+    mocks.refreshSkillAction.mockResolvedValue({ ok: true, bookmark: item });
+    renderTab({ onSaved });
+    await userEvent.setup().click(screen.getByRole("button", { name: "刷新元数据" }));
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(item);
+    expect(mocks.reload).not.toHaveBeenCalled();
+  });
+
   it("clears the collection cache after refreshing one skill", async () => {
     mocks.refreshSkillAction.mockResolvedValue({ ok: true });
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });

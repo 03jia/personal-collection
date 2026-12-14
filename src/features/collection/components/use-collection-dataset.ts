@@ -1,10 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useEffect, useState } from "react";
-import type { CollectionKind } from "@/lib/kinds";
+import { COLLECTION_MEMORY_LIMIT, type CollectionKind } from "@/lib/kinds";
+import { createWriteTracker, subscribeChanges } from "@/lib/cache-sync";
 import { notifyFailure } from "@/lib/action-feedback";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
-import type { Bookmark } from "@/server/db/bookmarks";
+import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { readCollectionDataset } from "../reads";
 import {
   clearCollectionCache, isCollectionCacheEpochCurrent, isCollectionCacheFresh,
@@ -18,29 +19,78 @@ type Seed = {
   userId: string;
   initialFetchedAt?: number;
   initialDataset?: Bookmark[];
+  folders?: Folder[];
 };
 
-// SSR 首屏由 Next 路由复用。这里只保留后台 GET 取得的更新版本，回访不能让旧 RSC 覆盖新数据。
+// 回访复用后台读取或本地写入后的最新版本。
+const trackers = new Map<string, ReturnType<typeof createWriteTracker>>();
 const snapshots = new Map<string, Snapshot>();
-if (typeof window !== "undefined") subscribeCollectionCache(() => snapshots.clear());
+if (typeof window !== "undefined") subscribeCollectionCache(() => { snapshots.clear(); trackers.clear(); });
+
+function summarize(items: Bookmark[], folders: Folder[], kind: CollectionKind, fetchedAt: number): Snapshot {
+  const counts = new Map<string | null, number>();
+  const tags = new Map<string, number>();
+  const weekStart = Date.now() - 7 * 86400000;
+  let thisWeek = 0;
+  for (const item of items) {
+    counts.set(item.folderId, (counts.get(item.folderId) ?? 0) + 1);
+    for (const tag of item.tags) tags.set(tag, (tags.get(tag) ?? 0) + 1);
+    if (Date.parse(item.createdAt) >= weekStart) thisWeek++;
+  }
+  return {
+    ok: true, fetchedAt,
+    items: items.length > COLLECTION_MEMORY_LIMIT ? null : items,
+    folders: folders.map(folder => ({ ...folder, count: counts.get(folder.id) ?? 0 })),
+    unfiledCount: counts.get(null) ?? 0,
+    tags: Array.from(tags, ([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    stats: { total: items.length, thisWeek },
+    savedExternalIds: kind === "skill" ? items.flatMap(item => item.externalId ? [item.externalId] : []) : [],
+    partialCount: kind === "skill" ? items.filter(item => item.meta.partial === true).length : 0,
+  };
+}
 
 export function useCollectionDataset(props: Seed, kind: CollectionKind) {
   const { userId, initialDataset, initialFetchedAt = 0 } = props;
   const key = JSON.stringify([userId, kind]);
   const [updated, setUpdated] = useState(() => ({ key, value: snapshots.get(key) }));
   const [lastSync, setLastSync] = useState(0);
-  const [expired, setExpired] = useState(false);
+  const [expiredUser, setExpiredUser] = useState<string>();
+  const expired = expiredUser === userId;
   const fresh = updated.key === key && updated.value && updated.value.fetchedAt > initialFetchedAt ? updated.value : undefined;
-  const dataset = fresh ? fresh.items ?? undefined : initialDataset;
+  const dataset = expired ? undefined : fresh ? fresh.items ?? undefined : initialDataset;
   const fetchedAt = fresh?.fetchedAt ?? initialFetchedAt;
 
-  const refresh = useCallback(async () => {
-    const { result, epoch } = await requestCollectionPage(key, 0, () => readCollectionDataset(userId, kind));
+  function patch(update: (items: Bookmark[]) => Bookmark[], optimistic = false) {
+    const latest = () => {
+      const value = snapshots.get(key);
+      return value && value.fetchedAt > initialFetchedAt ? value : undefined;
+    };
+    const snapshot = latest();
+    const before = snapshot ? snapshot.items : dataset;
+    if (!before || expired) return;
+    const tracker = trackers.get(key) ?? createWriteTracker();
+    trackers.set(key, tracker);
+    return tracker.patch(before, update, items => {
+      const fetchedAt = Math.max(Date.now(), initialFetchedAt + 1);
+      const value = summarize(items, latest()?.folders ?? props.folders ?? [], kind, fetchedAt);
+      snapshots.set(key, value);
+      setUpdated({ key, value });
+    }, () => latest()?.items ?? undefined, optimistic);
+  }
+
+  const refresh = useCallback(async function refreshDataset() {
+    if (expired) return;
+    const tracker = trackers.get(key);
+    if (tracker?.defer(refreshDataset)) return;
+    const version = tracker?.version ?? 0;
+    const { result, epoch } = await requestCollectionPage(key + ":" + version, 0, () => readCollectionDataset(userId, kind));
     if (!isCollectionCacheEpochCurrent(epoch)) return;
+    if ((trackers.get(key)?.version ?? 0) !== version) return;
     if (!result.ok) {
       if (result.code === "UNAUTHENTICATED") {
         clearCollectionCache();
-        setExpired(true);
+        setExpiredUser(userId);
       }
       notifyFailure(result);
       return;
@@ -48,13 +98,15 @@ export function useCollectionDataset(props: Seed, kind: CollectionKind) {
     snapshots.set(key, result);
     setLastSync(Date.now());
     setUpdated({ key, value: result });
-  }, [key, userId, kind]);
+  }, [expired, key, userId, kind]);
+
+  useEffect(() => subscribeChanges(userId, kind, refresh), [userId, kind, refresh]);
 
   useEffect(() => {
     const expire = (event: Event) => {
       if ((event as CustomEvent).detail !== userId) return;
       clearCollectionCache();
-      setExpired(true);
+      setExpiredUser(userId);
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, expire);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expire);
@@ -70,5 +122,5 @@ export function useCollectionDataset(props: Seed, kind: CollectionKind) {
     return () => window.removeEventListener("focus", check);
   }, [dataset, expired, fetchedAt, lastSync, refresh]);
 
-  return { dataset, fresh, expired, refresh };
+  return { dataset, fresh, expired, refresh, patch };
 }

@@ -5,6 +5,8 @@ import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
 import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
 import {
+  type Bookmark,
+  listBookmarkProjection,
   createBookmark,
   findBookmarkByExternalId,
   getBookmark,
@@ -73,7 +75,7 @@ const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "skills" });
 
 export async function saveSkillAction(
   input: unknown,
-): Promise<{ ok: true; id: string; created: boolean } | Failure> {
+): Promise<{ ok: true; id: string; created: boolean; bookmark: Bookmark } | Failure> {
   return run(async () => {
     const user = await requireUser();
     const parsed = saveSchema.safeParse(input);
@@ -96,7 +98,7 @@ export async function saveSkillAction(
     const existing = await findBookmarkByExternalId(user.id, "skill", externalId);
 
     if (existing) {
-      await updateBookmark(user.id, "skill", existing.id, {
+      const updated = await updateBookmark(user.id, "skill", existing.id, {
         folderId: parsed.data.folderId,
         title: detail.name,
         summary: detail.summary ?? existing.summary,
@@ -104,8 +106,9 @@ export async function saveSkillAction(
         tags: parsed.data.tagNames,
         meta,
       });
+      if (!updated) return { ok: false as const, message: "条目不存在" };
       revalidateSkills();
-      return { ok: true as const, id: existing.id, created: false };
+      return { ok: true as const, id: existing.id, created: false, bookmark: listBookmarkProjection(updated) };
     }
 
     const bookmark = await createBookmark({
@@ -125,11 +128,11 @@ export async function saveSkillAction(
     });
 
     revalidateSkills();
-    return { ok: true as const, id: bookmark.id, created: true };
+    return { ok: true as const, id: bookmark.id, created: true, bookmark: listBookmarkProjection(bookmark) };
   });
 }
 
-export async function updateSavedSkillAction(id: string, input: unknown): Promise<{ ok: true } | Failure> {
+export async function updateSavedSkillAction(id: string, input: unknown): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
   return run(async () => {
     const user = await requireUser();
     if (!z.string().uuid().safeParse(id).success) {
@@ -151,11 +154,11 @@ export async function updateSavedSkillAction(id: string, input: unknown): Promis
     if (!updated) return { ok: false as const, message: "条目不存在" };
 
     revalidateSkills();
-    return { ok: true as const };
+    return { ok: true as const, bookmark: listBookmarkProjection(updated) };
   });
 }
 
-export async function refreshSkillAction(id: string): Promise<{ ok: true } | Failure> {
+export async function refreshSkillAction(id: string): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
   return run(async () => {
     const user = await requireUser();
     if (!z.string().uuid().safeParse(id).success) {
@@ -190,7 +193,7 @@ export async function refreshSkillAction(id: string): Promise<{ ok: true } | Fai
       };
     }
 
-    await updateBookmark(user.id, "skill", id, {
+    const updated = await updateBookmark(user.id, "skill", id, {
       folderId: item.folderId,
       title: detail.name || item.title,
       summary: detail.summary ?? item.summary,
@@ -202,9 +205,10 @@ export async function refreshSkillAction(id: string): Promise<{ ok: true } | Fai
         skillMd: detail.skillMd ?? meta.data.skillMd ?? null,
       }),
     });
+    if (!updated) return { ok: false as const, message: "条目不存在" };
 
     revalidateSkills();
-    return { ok: true as const };
+    return { ok: true as const, bookmark: listBookmarkProjection(updated) };
   });
 }
 

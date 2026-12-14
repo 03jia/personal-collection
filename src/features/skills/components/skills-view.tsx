@@ -53,7 +53,7 @@ type Props = {
 type TabKey = "discover" | "library";
 
 export function SkillsView(props: Props) {
-  const { dataset, fresh, expired, refresh } = useCollectionDataset(props, "skill");
+  const { dataset, fresh, expired, refresh, patch } = useCollectionDataset(props, "skill");
   const {
     userId,
     email,
@@ -153,6 +153,7 @@ export function SkillsView(props: Props) {
   });
 
   const {
+    saved,
     selecting,
     setSelecting,
     selected,
@@ -169,6 +170,7 @@ export function SkillsView(props: Props) {
     kind: "skill",
     folders: visibleFolders,
     clearSelectingOnDelete: true,
+    userId, patch: dataset ? patch : undefined,
     onChanged: reload,
   });
 
@@ -261,6 +263,7 @@ export function SkillsView(props: Props) {
         memosInbox: props.memosInbox,
         onManageTags: () => setTagManagerOpen(true),
         onFolder: (id) => update({ folder: id, tab: "library" }, "push"),
+        onFoldersChanged: () => void saved(),
         onFolderCreated: addVisibleFolder,
         onFolderDeleted: removeVisibleFolder,
         onTag: (name) => update({ tag: name }, "push"),
@@ -297,7 +300,8 @@ export function SkillsView(props: Props) {
               suggestions={tags.map((item) => item.name)}
               existing={drawer.existing}
               onClose={() => setDrawer(null)}
-              onSaved={() => void reload()}
+              onSaved={saved}
+              onFolderChanged={() => void saved()}
             />
           )}
 
@@ -308,7 +312,7 @@ export function SkillsView(props: Props) {
               onClose={() => setTagManagerOpen(false)}
               onChanged={() => {
                 update({ tag: null }, "replace");
-                void reload();
+                void saved();
               }}
             />
           )}
@@ -348,7 +352,8 @@ export function SkillsView(props: Props) {
           hasMore={hasMore}
           loadMore={loadMore}
           loadAllIds={loadAllIds}
-          reload={reload}
+          onSaved={saved}
+          reload={async () => { await saved(); }}
           selecting={selecting}
           selected={selected}
           moving={moving}

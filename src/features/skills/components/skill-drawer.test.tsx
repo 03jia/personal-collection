@@ -82,7 +82,7 @@ describe("SkillDrawer SKILL.md copy", () => {
     clearCollectionCache();
     vi.clearAllMocks();
     mocks.copyText.mockResolvedValue(true);
-    mocks.saveSkillAction.mockResolvedValue({ ok: true, id: "b1" });
+    mocks.saveSkillAction.mockResolvedValue({ ok: true, id: "b1", bookmark: { id: "b1" } });
   });
 
   it("copies the SKILL.md snapshot", async () => {
@@ -122,7 +122,7 @@ describe("SkillDrawer SKILL.md copy", () => {
     expect(getCollectionCache("cache-key")).toBeUndefined();
   });
 
-  it("reloads through onSaved without a separate router refresh", async () => {
+  it("passes the list row through onSaved without a separate router refresh", async () => {
     mocks.refresh.mockClear();
     const onSaved = vi.fn();
     const user = userEvent.setup();
@@ -139,7 +139,7 @@ describe("SkillDrawer SKILL.md copy", () => {
 
     await user.click(screen.getByRole("button", { name: "保存到我的 Skills" }));
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith({ id: "b1" }));
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });

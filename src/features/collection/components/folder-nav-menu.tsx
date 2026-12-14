@@ -31,6 +31,7 @@ export function FolderNavMenu({
   unfiledCount,
   sort,
   onFolder,
+  onChanged,
   onFolderCreated,
   onFolderDeleted,
 }: {
@@ -41,6 +42,7 @@ export function FolderNavMenu({
   unfiledCount: number;
   sort: SortKey;
   onFolder: (id: string | null) => void;
+  onChanged?: () => void;
   onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
   onFolderDeleted?: (id: string) => void;
 }) {
@@ -68,6 +70,7 @@ export function FolderNavMenu({
     setCreating(null);
     onFolderCreated?.({ id: result.id, name, parentId });
     clearCollectionCache();
+    onChanged?.();
     onFolder(result.id);
     return result;
   }
@@ -77,6 +80,7 @@ export function FolderNavMenu({
     if (!result.ok) return result;
     setRenaming(null);
     clearCollectionCache();
+    onChanged?.();
     return result;
   }
 
@@ -88,6 +92,7 @@ export function FolderNavMenu({
     if (current === folder.id) onFolder(null);
     toast.success(`已删除「${folder.name}」，其中收藏移到未分类`);
     clearCollectionCache();
+    onChanged?.();
   }
 
   function bookmarkItems(id: string): CascadeItem[] {

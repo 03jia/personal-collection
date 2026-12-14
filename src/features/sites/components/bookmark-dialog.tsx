@@ -34,6 +34,7 @@ export function BookmarkDialog({
   redirectOnSave,
   onClose,
   onSaved,
+  onFolderChanged,
 }: {
   kind: CollectionKind;
   folders: Folder[];
@@ -42,7 +43,8 @@ export function BookmarkDialog({
   initial?: { url: string; title: string };
   redirectOnSave?: string;
   onClose: () => void;
-  onSaved?: () => void;
+  onSaved?: (bookmark: Bookmark) => void;
+  onFolderChanged?: () => void;
 }) {
   const router = useRouter();
   const [url, setUrl] = useState(editing?.url ?? initial?.url ?? "");
@@ -108,6 +110,7 @@ export function BookmarkDialog({
       setFolderDraft("");
       setCreatingFolder(false);
       clearCollectionCache();
+      onFolderChanged?.();
     } finally {
       creatingFolderRef.current = false;
     }
@@ -157,20 +160,21 @@ export function BookmarkDialog({
       coverUrl,
     };
 
-    const result = editing
-      ? await updateBookmarkAction(editing.id, payload)
-      : await createBookmarkAction(payload);
+    const result = await (editing
+      ? updateBookmarkAction(editing.id, payload)
+      : createBookmarkAction(payload)
+    ).catch(() => ({ ok: false as const, message: "保存失败，请重试" }));
     setSaving(false);
 
     if (!result.ok) return notifyFailure(result);
     toast.success(editing ? "已保存" : "已收藏");
-    clearCollectionCache();
+    if (!onSaved || redirectOnSave) clearCollectionCache();
+    onSaved?.(result.bookmark);
     if (redirectOnSave) {
       router.push(redirectOnSave);
       return;
     }
     onClose();
-    onSaved?.();
   }
 
   return (

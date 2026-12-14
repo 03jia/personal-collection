@@ -328,7 +328,7 @@ describe("MemosView filters", () => {
     window.localStorage.clear();
     vi.mocked(readMemoSummary).mockReturnValue(new Promise(() => {}));
     vi.mocked(readMemos).mockResolvedValue({ ok: true, items: [memo], total: 1 });
-    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true });
+    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true, memo: { ...memo, status: "done" } });
   });
   afterEach(() => vi.useRealTimers());
 
@@ -634,7 +634,7 @@ describe("MemosView recovery", () => {
     window.localStorage.clear();
     vi.mocked(readMemoSummary).mockReturnValue(new Promise(() => {}));
     vi.mocked(readMemos).mockResolvedValue({ ok: true, items: [memo], total: 1 });
-    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true });
+    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true, memo: { ...memo, status: "done" } });
   });
 
   it("keeps the previous records visible while the new filter is pending", async () => {
@@ -833,7 +833,7 @@ describe("MemosView recovery", () => {
     } else {
       vi.mocked(setMemoStatusAction).mockImplementationOnce(async () => {
         records = records.filter((item) => item.id !== target.id);
-        return { ok: true };
+        return { ok: true, memo: { ...target, status: "done" as const } };
       });
       await user.click(card().getByRole("button", { name: "标记已完成" }));
       if (operation === "undo") {
@@ -843,7 +843,7 @@ describe("MemosView recovery", () => {
         }
         vi.mocked(setMemoStatusAction).mockImplementationOnce(async () => {
           records = [...records, target];
-          return { ok: true };
+          return { ok: true, memo: target };
         });
         await act(async () => { action.onClick({} as never); });
       }
@@ -1078,7 +1078,7 @@ describe("MemosView notes and actions", () => {
     let current = memo;
     vi.mocked(setMemoStatusAction).mockImplementation(async (_id, status) => {
       current = { ...current, status: status as Memo["status"], doneAt: status === "done" ? "2026-12-01T00:00:00Z" : null };
-      return { ok: true };
+      return { ok: true, memo: current };
     });
     vi.mocked(readMemos).mockImplementation(async () => ({ ok: true, items: [note, current], total: 2 }));
     render(<MemosView initialItems={[note, memo]} initialInboxTotal={1} initialDoneTotal={0} initialNoteTotal={1} initialTags={[]} />);
@@ -1293,15 +1293,86 @@ describe("in-memory memos", () => {
     expect(screen.getAllByText("队列记录")).toHaveLength(1);
   });
 
-  it("refreshes the dataset after a status write", async () => {
-    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true });
+  it("applies a status write without a read", async () => {
+    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true, memo: { ...memo, status: "done" } });
     vi.mocked(readMemoDataset).mockResolvedValue({ ok: true, items: [{ ...memo, status: "done" }], fetchedAt: Date.now() + 100 });
     render(<MemosView initialItems={[memo]} initialDataset={[memo]} initialFetchedAt={Date.now()}
       initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "标记已完成" }));
     await waitFor(() => expect(screen.queryByText(memo.body)).not.toBeInTheDocument());
-    expect(readMemoDataset).toHaveBeenCalledExactlyOnceWith(memo.userId);
+    expect(readMemoDataset).not.toHaveBeenCalled();
     expect(readMemos).not.toHaveBeenCalled();
     expect(readMemoSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe("local memo mutations", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    for (const read of [readMemoDataset, readMemoSummary, readMemos]) expect(read).not.toHaveBeenCalled();
+  });
+
+  function local(items: Memo[]) {
+    render(<MemosView initialItems={items} initialDataset={items} initialFetchedAt={Date.now()}
+      initialInboxTotal={items.length} initialDoneTotal={0} initialTags={[]} />);
+    return userEvent.setup();
+  }
+
+  it("keeps the second completion when the first fails, then undoes the second", async () => {
+    const second = { ...memo, id: "second", body: "第二条" };
+    let fail!: (result: Awaited<ReturnType<typeof setMemoStatusAction>>) => void;
+    vi.mocked(setMemoStatusAction).mockReturnValueOnce(new Promise(resolve => { fail = resolve; }))
+      .mockResolvedValueOnce({ ok: true, memo: { ...second, status: "done" } })
+      .mockResolvedValueOnce({ ok: true, memo: second });
+    const user = local([memo, second]);
+    for (const item of [memo, second]) {
+      await user.click(within(screen.getByText(item.body).closest("article")!).getByRole("button", { name: "标记已完成" }));
+      expect(screen.queryByText(item.body)).toBeNull();
+    }
+    await act(async () => fail({ ok: false, message: "保存失败" }));
+    expect(screen.getByText(memo.body)).toBeVisible();
+    expect(screen.queryByText(second.body)).toBeNull();
+    expect(toast.error).toHaveBeenCalled();
+    const action = vi.mocked(toast).mock.calls.at(-1)?.[1]?.action;
+    if (!action || typeof action !== "object" || !("onClick" in action) || typeof action.onClick !== "function") throw Error("缺少撤销");
+    await act(async () => { action.onClick({} as never); });
+    expect(screen.getByText(second.body)).toBeVisible();
+  });
+
+  it("pins and unpins with focus recovery and restores failed pins", async () => {
+    const note = { ...memo, status: "note" as const };
+    window.history.replaceState(null, "", "/memos?view=note");
+    const user = local([note]);
+    vi.mocked(setMemoPinnedAction)
+      .mockResolvedValueOnce({ ok: true, memo: { ...note, pinnedAt: new Date().toISOString() } })
+      .mockResolvedValueOnce({ ok: true, memo: note })
+      .mockRejectedValueOnce(new Error("offline"));
+    await user.click(screen.getByRole("button", { name: "置顶笔记" }));
+    expect(screen.getByRole("button", { name: "取消置顶笔记" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "取消置顶笔记" }));
+    await user.click(screen.getByRole("button", { name: "置顶笔记" }));
+    expect(screen.getByRole("button", { name: "置顶笔记" })).toBeEnabled();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it("edits, restores failed deletion, confirms deletion and inserts a synced todo", async () => {
+    const user = local([memo]);
+    const edited = { ...memo, body: "改后" };
+    vi.mocked(updateMemoAction).mockResolvedValueOnce({ ok: true, memo: edited });
+    await user.click(screen.getByRole("button", { name: "编辑" }));
+    const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
+    fireEvent.change(dialog.getByRole("textbox", { name: "正文" }), { target: { value: edited.body } });
+    await user.click(dialog.getByRole("button", { name: "保存" }));
+    vi.mocked(deleteMemoAction).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ ok: true });
+    for (let i = 0; i < 2; i++) {
+      expect(screen.getByText(edited.body)).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "删除" }));
+      await user.click(within(screen.getByRole("dialog", { name: "删除这条随记？" })).getByRole("button", { name: "删除" }));
+    }
+    expect(screen.queryByText(edited.body)).toBeNull();
+    expect(toast.error).toHaveBeenCalled();
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new", body: "同步后" } });
+    await captureTodo(user, "新待办");
+    expect(await screen.findByText("同步后")).toBeVisible();
   });
 });

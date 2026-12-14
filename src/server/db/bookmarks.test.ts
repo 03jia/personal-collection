@@ -43,11 +43,13 @@ describe("collection list projection", () => {
   });
 
   it("leaves title and summary untouched when a partial update omits them", async () => {
-    queryMock.mockResolvedValueOnce({ rows: [[id]] });
-    await expect(updateBookmark(userId, "skill", id, { folderId: null, tags: [], note: "编辑备注" })).resolves.toBe(true);
+    queryMock.mockResolvedValueOnce({ rows: [row] });
+    await expect(updateBookmark(userId, "skill", id, { folderId: null, tags: [], note: "编辑备注" })).resolves.toMatchObject({ id, meta, updatedAt: timestamp });
     const [{ text }, params] = queryMock.mock.calls[0];
-    expect(text).not.toContain('"title"');
-    expect(text).not.toContain('"summary"');
+    expect(text.split(" returning ")[0]).not.toContain('"title"');
+    expect(text.split(" returning ")[0]).not.toContain('"summary"');
+    expect(text.split(" returning ")[1]).not.toContain('"user_id"');
+    expect(text).toContain("skillMd");
     expect(params).toEqual(expect.arrayContaining([userId, "skill", id]));
   });
 });

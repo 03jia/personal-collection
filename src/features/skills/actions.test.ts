@@ -5,19 +5,28 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   folderBelongsTo: vi.fn(),
   updateBookmark: vi.fn(),
+  getBookmark: vi.fn(),
+  fetchSkillDetail: vi.fn(),
   findBookmarkByExternalId: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/server/auth/session", () => ({ requireUser: mocks.requireUser }));
-vi.mock("@/server/auth/rate-limit", () => ({}));
+vi.mock("@/server/auth/rate-limit", () => ({ consumeFetchQuota: async () => true }));
+vi.mock("./skills", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./skills")>(),
+  fetchSkillDetail: mocks.fetchSkillDetail,
+}));
 vi.mock("@/server/db/folders", () => ({ folderBelongsTo: mocks.folderBelongsTo }));
-vi.mock("@/server/db/bookmarks", () => ({
+vi.mock("@/server/db/bookmarks", async (importOriginal) => ({
+  listBookmarkProjection: (await importOriginal<typeof import("@/server/db/bookmarks")>()).listBookmarkProjection,
   updateBookmark: mocks.updateBookmark,
+  getBookmark: mocks.getBookmark,
+  createBookmark: mocks.updateBookmark,
   findBookmarkByExternalId: mocks.findBookmarkByExternalId,
 }));
 
-import { saveSkillAction, updateSavedSkillAction } from "./actions";
+import { refreshSkillAction, saveSkillAction, updateSavedSkillAction } from "./actions";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 const id = "22222222-2222-4222-8222-222222222222";
@@ -29,7 +38,7 @@ describe("organizing saved Skills", () => {
     vi.resetAllMocks();
     mocks.requireUser.mockResolvedValue({ id: userId });
     mocks.folderBelongsTo.mockResolvedValue(true);
-    mocks.updateBookmark.mockResolvedValue(true);
+    mocks.updateBookmark.mockResolvedValue({ id, userId, meta: { skillMd: "private", partial: true } });
   });
 
   it("writes only the organizing fields even if a stale snapshot is supplied", async () => {
@@ -37,7 +46,7 @@ describe("organizing saved Skills", () => {
       ...input,
       title: "过期标题",
       meta: { skillMd: null },
-    })).resolves.toEqual({ ok: true });
+    })).resolves.toEqual({ ok: true, bookmark: { id, meta: { partial: true } } });
 
     expect(mocks.folderBelongsTo).toHaveBeenCalledExactlyOnceWith(userId, "skill", folderId);
     expect(mocks.updateBookmark).toHaveBeenCalledExactlyOnceWith(userId, "skill", id, {
@@ -46,6 +55,21 @@ describe("organizing saved Skills", () => {
       note: "新备注",
     });
     expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith("/skills");
+  });
+
+  it("projects the new and refreshed Skill without private fields", async () => {
+    const detail = {
+      source: "owner/repo", skillId: "tdd", name: "TDD", summary: null, installCommand: null,
+      installs: null, stars: null, firstSeen: null, repository: null, skillMd: "# private",
+      detailUrl: "https://www.skills.sh/owner/repo/tdd", partial: false,
+    };
+    const bookmark = { id, meta: { partial: true } };
+    expect(await saveSkillAction({ ...input, detail })).toEqual({ ok: true, id, created: true, bookmark });
+    mocks.getBookmark.mockResolvedValue({ id, kind: "skill", meta: {
+      source: detail.source, skillId: detail.skillId, detailUrl: detail.detailUrl, snapshotAt: new Date().toISOString(),
+    } });
+    mocks.fetchSkillDetail.mockResolvedValue(detail);
+    expect(await refreshSkillAction(id)).toEqual({ ok: true, bookmark });
   });
 
   it("rejects an unavailable folder or bookmark", async () => {
@@ -75,7 +99,7 @@ describe("organizing saved Skills", () => {
       partial: false,
     };
 
-    await expect(saveSkillAction({ ...input, detail })).resolves.toEqual({ ok: true, created: false, id });
+    await expect(saveSkillAction({ ...input, detail })).resolves.toEqual({ ok: true, created: false, id, bookmark: { id, meta: { partial: true } } });
     expect(mocks.updateBookmark).toHaveBeenCalledExactlyOnceWith(userId, "skill", id, {
       title: "TDD",
       summary: "要点",

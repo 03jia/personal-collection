@@ -7,7 +7,7 @@
 
 - **项目路径**：`/Users/jia/Development/personal-projects/awesome-project/personal-collection`
 - **当前分支**：`feat/opt-13-collection-memory`（基于 `feature/redesign-skills-memos` `13ae6da`，领先 `master` 34 个提交；采用直接在当前分支上按切片依次推进并提交的策略）
-- **最新基线提交**：`0602e7f`（已单独提交精简后的 `AGENTS.md`、`GEMINI.md`、`.antigravityignore` 与本文件初版）
+- **最新基线提交**：`28453cb`（已完成切片① `ddb0a67`、多工具配置 `0602e7f` 与切片② `28453cb` 提交）
 - **既有历史未提交文件（全程严禁改动、暂存或还原）**：
   - `M docs/plans/plan-2026-11-14-0016.md`
   - `M docs/security-audit.md`
@@ -26,14 +26,12 @@
 - 详见 [`docs/plans/plan-2026-12-13-2342.md`](./plan-2026-12-13-2342.md)（提交 `ddb0a67`）。
 - 已确立标准范式：`GET /api/{collection,sites,skills,memos,settings}`（`src/lib/read-api.ts`、`expectedUserId`、`Cache-Control: private, no-store`）、2,000 条内存上限 + 超限回退分页、`use-collection-dataset.ts`（`snapshots` + `fetchedAt > initialFetchedAt` + 30 秒新鲜期 + 聚焦刷新）、`skillMd` 按需读取、禁用当前 Dock 项自预取。
 
-### 切片②：随记（`/memos`）本地筛选、搜索与日历（计划书已就绪，待 Codex 执行）
-- 正式施工计划书：[`docs/plans/plan-2026-12-14-1429.md`](./plan-2026-12-14-1429.md)。
-- **核心决策**：
-  - 上限与回退：`MEMO_MEMORY_LIMIT = 2000`，`GET /api/memos` 新增 `mode: "dataset"`；≤ 2,000 条时 `/memos` 首屏仅 2 条并行 DB 查询，超限自动回退原 `list / summary / days` 服务端模式。
-  - 本地派生：抽离 `src/features/memos/filter.ts`（五视图、置顶优先排序 `pinnedAt DESC NULLS LAST, createdAt DESC, id DESC`、笔记/待办标签统计、设备时区月历与 `today`），同步消除 `today` / 指定日期首屏挂载后的二次请求。
-  - 交互与边界：搜索框 0ms 即时过滤内存列表，300ms 防抖仅用于 `history.replaceState` 同步 URL；加载更多改为本地切片；`local-outbox` 待同步区块、去重与标签重命名拦截保持原样；本片不混入乐观写 patch 或 `revalidatePath` 改造。
+### 切片②：随记（`/memos`）本地筛选、搜索与日历（已完成代码审查并提交，浏览器实测可与切片③一并补验）
+- 详见 [`docs/plans/plan-2026-12-14-1429.md`](./plan-2026-12-14-1429.md)（提交 `28453cb`）。
+- 已完成 2,000 条内存上限 + 超限回退分页、`GET /api/memos` `mode: "dataset"`、`src/features/memos/filter.ts`、`use-memo-dataset.ts`、即时搜索、本地切片与本地月历。
 
-### 切片③：写入交互体感优化与精准局部同步（待切片②验收后起草正式计划书）
+### 切片③：写入交互体感优化与精准局部同步（计划书已就绪，待 Codex 执行）
+- 正式施工计划书：[`docs/plans/plan-2026-12-14-1527.md`](./plan-2026-12-14-1527.md)。
 - **核心决策（已对齐，起草计划书时直接落实）**：
   1. **补齐高频写 Action 的权威返回值**：
      - `setMemoStatusAction` 返回 `{ ok: true, memo }`（`src/server/db/memos.ts` 的 `setMemoStatus()` 原本已返回完整 `Memo`）。

@@ -104,7 +104,7 @@ export function AccountView({ userId, email, settings, memosInbox }: {
           />
         )}
       </main>
-      <AppDock active="me" memosInbox={memosInbox} />
+      <AppDock userId={userId} active="me" memosInbox={memosInbox} />
     </div>
   );
 }

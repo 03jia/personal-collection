@@ -20,6 +20,7 @@ import type { ShellNavConfig } from "./shell-config";
 
 const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", memos: "随记" } as const;
 
+type ShellNavigation = ShellNavConfig & { userId?: string; onFoldersChanged?: () => void };
 type Crumb = { id: string; name: string };
 
 /**
@@ -32,7 +33,7 @@ export function CollectionShell({
 }: {
   groups?: ReadonlyMap<string, Bookmark[]>;
   pending?: boolean;
-  sidebar: ShellNavConfig;
+  sidebar: ShellNavigation;
   path: Crumb[];
   onRoot: () => void;
   onPathFolder?: (id: string) => void;
@@ -101,7 +102,7 @@ export function CollectionShell({
           {pending ? previous.current : children}
         </div>
       </main>
-      <AppDock active={sidebar.kind} memosInbox={sidebar.memosInbox} search={search} primary={<PrimaryAction {...primary} placement="top" />} />
+      <AppDock userId={sidebar.userId} active={sidebar.kind} memosInbox={sidebar.memosInbox} search={search} primary={<PrimaryAction {...primary} placement="top" />} />
       {overlay}
     </div>
   );
@@ -109,7 +110,7 @@ export function CollectionShell({
 }
 
 /** 顶部类型导航：网站 / Skills 为「全部 ｜ (发现) ｜ 文件夹 ▾ ｜ 标签 ▾」；随记为视图胶囊 + 「标签 ▾」。 */
-function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavConfig; onRoot: () => void }) {
+function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavigation; onRoot: () => void }) {
   if (sidebar.kind === "memos") {
     const totals = sidebar.memoTotals;
     const chip = (view: MemoViewFilter, label: string, count: number | undefined) => (
@@ -156,6 +157,7 @@ function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavConfig; onRoot: () => 
         current={sidebar.folder}
         unfiledCount={sidebar.unfiledCount}
         sort={sidebar.sort ?? (sidebar.kind === "site" ? "recent" : "updated")}
+        onChanged={sidebar.onFoldersChanged}
         onFolder={sidebar.onFolder}
         onFolderCreated={sidebar.onFolderCreated}
         onFolderDeleted={sidebar.onFolderDeleted}

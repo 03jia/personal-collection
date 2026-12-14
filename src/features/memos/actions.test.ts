@@ -214,7 +214,7 @@ describe("memos actions", () => {
 
   it("passes the authenticated user id to update, status and delete", async () => {
     await updateMemoAction(memoId, { body: "改过", sourceUrl: null, tags: [] });
-    await setMemoStatusAction(memoId, "done");
+    await expect(setMemoStatusAction(memoId, "done")).resolves.toEqual({ ok: true, memo });
     await deleteMemoAction(memoId);
 
     expect(updateMemoMock).toHaveBeenCalledWith(userId, memoId, {
@@ -252,11 +252,11 @@ describe("memos actions", () => {
     });
   });
 
-  it.each(["create", "status", "delete"])("refreshes both sidebar pages after %s changes the inbox count", async (operation) => {
+  it.each(["create", "status", "delete"])("refreshes only memos after %s changes the inbox count", async (operation) => {
     if (operation === "create") await createMemoAction({ body: "测试" });
     if (operation === "status") await setMemoStatusAction(memoId, "done");
     if (operation === "delete") await deleteMemoAction(memoId);
-    expect(revalidatePathMock.mock.calls.map(([path]) => path)).toEqual(["/memos", "/sites", "/skills"]);
+    expect(revalidatePathMock.mock.calls.map(([path]) => path)).toEqual(["/memos"]);
   });
 
   it("does not revalidate on a rejected write and keeps edits scoped to the memo page", async () => {

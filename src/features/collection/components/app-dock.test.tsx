@@ -1,6 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AppDock } from "./app-dock";
+
+import { setMemosInbox } from "@/features/memos/components/memos-inbox-store";
+import { clearMemoCache } from "@/features/memos/components/memo-cache";
+import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 
 vi.mock("next/link", () => ({
   default: ({ prefetch, ...props }: React.ComponentProps<"a"> & { prefetch?: boolean }) => (
@@ -45,4 +49,20 @@ it("renders the page's search and primary action slots only when given", () => {
   rerender(<AppDock active="site" search={<input aria-label="搜索收藏" />} primary={<button type="button">新增收藏</button>} />);
   expect(screen.getByLabelText("搜索收藏")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "新增收藏" })).toBeInTheDocument();
+});
+
+it("shares counts by account and clears overrides on expiry and cache reset", () => {
+  const dock = (userId: string) => <AppDock active="me" userId={userId} memosInbox={1} />;
+  const { rerender } = render(<>{dock("a")}{dock("a")}</>);
+  act(() => setMemosInbox("a", 7));
+  expect(screen.getAllByText("7")).toHaveLength(2);
+  rerender(dock("b"));
+  expect(screen.getByText("1")).toBeVisible();
+  act(() => setMemosInbox("b", 3));
+  act(() => { window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: "b" })); });
+  expect(screen.getByText("1")).toBeVisible();
+  rerender(dock("a"));
+  expect(screen.getByText("7")).toBeVisible();
+  act(() => clearMemoCache());
+  expect(screen.getByText("1")).toBeVisible();
 });
