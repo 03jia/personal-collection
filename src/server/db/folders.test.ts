@@ -26,7 +26,7 @@ describe("collection overview", () => {
   beforeEach(() => {
     queryMock.mockReset();
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 11, 10, 15, 30));
+    vi.setSystemTime(new Date("2026-12-10T15:30:00+08:00"));
   });
   afterEach(() => vi.useRealTimers());
 
@@ -72,11 +72,11 @@ describe("collection overview", () => {
     });
   });
 
-  it("starts this week at local midnight six days ago, as the stats card always has", async () => {
+  it("starts this week at Shanghai midnight six days ago", async () => {
     respond([], []);
     await getCollectionOverview(userA, "site");
     const [, params] = queries().find(([query]) => query.text.includes('from "bookmarks"'))!;
-    expect(params).toContain(new Date(2026, 11, 4, 0, 0, 0, 0).toISOString());
+    expect(params).toContain(new Date("2026-12-04T00:00:00+08:00").toISOString());
   });
 
   it("scopes both queries to the user and kind", async () => {
