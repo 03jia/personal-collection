@@ -49,17 +49,18 @@ describe("local capture and cloud feedback", () => {
     const field = await openComposer();
     fireEvent.change(field, { target: { value: "第一条先显示" } });
     await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
-    await waitFor(() => expect(field).toHaveValue(""));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "写随记" })).toBeNull());
     expect(screen.getByText("第一条先显示")).toBeInTheDocument();
-    expect(field).toBeEnabled();
     expect(await screen.findByRole("status", { name: "本机已保存 · 正在同步" })).toBeInTheDocument();
-    fireEvent.change(field, { target: { value: "第二条还在写" } });
-    field.focus();
+    const nextField = await openComposer();
+    expect(nextField).toHaveValue("");
+    fireEvent.change(nextField, { target: { value: "第二条还在写" } });
+    nextField.focus();
     const local = (await listLocalMemos(userId))[0].memo;
     await act(async () => finish({ ok: true, memo: local }));
     await waitFor(() => expect(screen.getByText("已同步云端", { exact: true })).toBeInTheDocument());
-    expect(field).toHaveValue("第二条还在写");
-    expect(field).toHaveFocus();
+    expect(nextField).toHaveValue("第二条还在写");
+    expect(nextField).toHaveFocus();
     expect(screen.getAllByText("第一条先显示")).toHaveLength(1);
   });
 
@@ -71,12 +72,14 @@ describe("local capture and cloud feedback", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     expect(await screen.findByRole("status", { name: "本机已保存 · 云端同步失败" })).toBeInTheDocument();
     const local = (await listLocalMemos(userId))[0].memo;
-    fireEvent.change(field, { target: { value: "保留下一条" } });
+    const nextField = await openComposer();
+    expect(nextField).toHaveValue("");
+    fireEvent.change(nextField, { target: { value: "保留下一条" } });
     vi.mocked(syncMemoAction).mockResolvedValue({ ok: true, memo: local });
     await userEvent.setup().click(screen.getByRole("button", { name: "重新同步：需要重新同步" }));
     await waitFor(() => expect(screen.getByText("已同步云端", { exact: true })).toBeInTheDocument());
     expect(syncMemoAction).toHaveBeenLastCalledWith(expect.objectContaining({ clientId: local.id }));
-    expect(field).toHaveValue("保留下一条");
+    expect(nextField).toHaveValue("保留下一条");
   });
 
   it("restores unsynced memos while offline without mislabelling them as cloud saved", async () => {
@@ -105,6 +108,7 @@ describe("local capture and cloud feedback", () => {
     fireEvent.change(field, { target: { value: "本机也失败时保留" } });
     await userEvent.setup().click(screen.getByRole("button", { name: "保存笔记" }));
     await waitFor(() => expect(field).toBeEnabled());
+    expect(screen.getByRole("dialog", { name: "写随记" })).toBeVisible();
     expect(field).toHaveValue("本机也失败时保留");
     expect(await listLocalMemos(userId)).toEqual([]);
     expect(syncMemoAction).not.toHaveBeenCalled();

@@ -551,9 +551,27 @@ export function MemosView({
   }
 
   async function saveEdit(input: { body: string; sourceUrl: string | null; tags: string[] }) {
-    if (!editing) return { ok: false as const, message: "没有选中随记" };
+    if (!editing) return;
+    const change = local ? patch(items => items.map(item => item.id === editing.id
+      ? { ...item, ...input } : item), true) : undefined;
+    if (local) setEditing(null);
+
     const result = await updateMemoAction(editing.id, input).catch(() => ({ ok: false as const, message: "随记暂时无法保存，请重试" }));
-    if (!result.ok) return result;
+    if (!result.ok) {
+      change?.rollback();
+      if (!local || ("code" in result && result.code === "UNAUTHENTICATED")) {
+        notifyFailure(result);
+      } else {
+        toast.error(result.message, {
+          duration: Infinity,
+          action: {
+            label: "重新编辑",
+            onClick: () => setEditing({ ...editing, ...input }),
+          },
+        });
+      }
+      return;
+    }
     if (!local) {
       clearMemoCache();
       updateTagCounts(editing.tags, result.memo.tags, editing.status === "note" ? "note" : "todo");
@@ -562,10 +580,10 @@ export function MemosView({
         ? current.map((item) => (item.id === result.memo.id ? result.memo : item))
         : current.filter((item) => item.id !== result.memo.id));
       if (!matchesView) setTotal((value) => Math.max(0, value - 1));
+      setEditing(null);
     }
-    setEditing(null);
     finishWrite(result.memo);
-    return result;
+    change?.commit();
   }
 
   async function confirmDelete() {
@@ -666,8 +684,10 @@ export function MemosView({
         onClick: () => { if (!expired) setComposing(true); },
       }}
       tools={<>
-        <button type="button" className={`btn btn-secondary btn-sm ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen && !expired} disabled={expired} onClick={() => setCalendarOpen(true)}>
-          <CalendarIcon size={15} />{selectedDate ?? "选择日期"}
+        <button type="button" aria-label={selectedDate ?? "选择日期"} className={`btn btn-secondary btn-sm memo-date-trigger ${selectedDate ? "memo-date-active" : ""}`} aria-haspopup="dialog" aria-expanded={calendarOpen && !expired} disabled={expired} onClick={() => setCalendarOpen(true)}>
+          <CalendarIcon size={15} />
+          <span className="memo-date-full">{selectedDate ?? "选择日期"}</span>
+          {selectedDate && <span className="memo-date-short">{selectedDate.slice(5)}</span>}
         </button>
         {!expired && <MemoSyncStatus userId={userId} {...outbox} onRetry={outbox.retry} />}
       </>}
@@ -810,9 +830,7 @@ function MemoEditDialog({
   tagSuggestions: MemoTagSuggestion[];
   onTagCreated: (tag: string) => void;
   onCancel: () => void;
-  onSave: (input: { body: string; sourceUrl: string | null; tags: string[] }) => Promise<
-    { ok: true } | { ok: false; message: string; code?: string }
-  >;
+  onSave: (input: { body: string; sourceUrl: string | null; tags: string[] }) => Promise<void>;
 }) {
   const [body, setBody] = useState(memo.body);
   const [sourceUrl, setSourceUrl] = useState(memo.sourceUrl ?? "");
@@ -832,8 +850,7 @@ function MemoEditDialog({
     setSaving(true);
     setError(null);
     try {
-      const result = await onSave({ body, sourceUrl: sourceUrl.trim() || null, tags });
-      if (!result.ok) notifyFailure(result);
+      await onSave({ body, sourceUrl: sourceUrl.trim() || null, tags });
     } finally {
       submittingRef.current = false;
       setSaving(false);

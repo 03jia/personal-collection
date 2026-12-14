@@ -20,6 +20,7 @@ export type MemoCaptureProps = {
   /** 弹窗用它把初始焦点放进正文。 */
   fieldRef?: React.RefObject<HTMLTextAreaElement | null>;
   /** 本机保存期间为 true，弹窗据此暂不允许关闭。 */
+  onSaved?: () => void;
   onSavingChange?: (saving: boolean) => void;
 };
 
@@ -32,6 +33,7 @@ export function MemoCapture({
   onTagCreated,
   active = true,
   fieldRef,
+  onSaved,
   onSavingChange,
   title,
   inputLabel,
@@ -82,6 +84,7 @@ export function MemoCapture({
       }
       clearDraft();
       setTagPickerOpen(false);
+      onSaved?.();
     } catch {
       notifyFailure({ message: "本机暂时无法保存，请保留当前输入后重试" });
     } finally {

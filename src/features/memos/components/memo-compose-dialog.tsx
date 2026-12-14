@@ -14,7 +14,7 @@ export type MemoComposeEntry = "note" | "inbox";
 /**
  * Dock「写随记」弹出的便签纸编辑器（随记步骤 2，需求 1A）。
  * 笔记与待办两个编辑器同时挂载、按入口切换显示，草稿与标签各自保存在本机；
- * 保存后便签清空并留在原处，方便连续记录；Esc 或关闭按钮收起，本机保存期间不允许关闭。
+ * 本机保存成功后清空对应草稿并关闭；Esc 或关闭按钮收起，本机保存期间不允许关闭。
  */
 export function MemoComposeDialog({
   userId, entry, switchable, onEntryChange, saveLocal, noteSuggestions, todoSuggestions, onTagCreated, onClose,
@@ -65,11 +65,11 @@ export function MemoComposeDialog({
           </button>
         </div>
         <div hidden={entry !== "note"}>
-          <NoteCapture userId={userId} active={entry === "note"} saveLocal={saveLocal} fieldRef={noteField} onSavingChange={track}
+          <NoteCapture userId={userId} active={entry === "note"} saveLocal={saveLocal} fieldRef={noteField} onSavingChange={track} onSaved={onClose}
             tagSuggestions={noteSuggestions} onTagCreated={(name) => onTagCreated(name, "note")} />
         </div>
         <div hidden={entry !== "inbox"}>
-          <TodoCapture userId={userId} active={entry === "inbox"} saveLocal={saveLocal} fieldRef={todoField} onSavingChange={track}
+          <TodoCapture userId={userId} active={entry === "inbox"} saveLocal={saveLocal} fieldRef={todoField} onSavingChange={track} onSaved={onClose}
             tagSuggestions={todoSuggestions} onTagCreated={(name) => onTagCreated(name, "todo")} />
         </div>
       </div>

@@ -810,6 +810,49 @@
     }
   }
 
+  .memo-date-short {
+    display: none;
+  }
+
+  /* 工具区收缩时，日期按钮会向左溢出并被导航挡住。 */
+  .app-topbar-tools:has(.memo-date-trigger) {
+    flex-shrink: 0;
+  }
+
+  @media (min-width: 768px) {
+    .app-topbar:has(.memo-date-trigger) {
+      grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+    }
+  }
+
+  @media (768px <= width < 1024px) {
+    .app-topbar:has(.memo-date-trigger) {
+      gap: 8px;
+    }
+
+    .app-topbar:has(.memo-date-trigger) .top-nav-item {
+      padding-inline: 4px;
+      gap: 2px;
+    }
+  }
+
+  @media (width < 768px) {
+    .memo-date-trigger {
+      min-width: 44px;
+      height: 44px;
+      padding-inline: 8px;
+      gap: 4px;
+    }
+
+    .memo-date-full {
+      display: none;
+    }
+
+    .memo-date-short {
+      display: inline;
+    }
+  }
+
   .memo-date-active {
     border-color: var(--accent);
     color: var(--accent);
