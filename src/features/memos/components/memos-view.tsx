@@ -720,7 +720,7 @@ export function MemosView({
             <div className="memo-day-heading">
               <h2 id="memo-local-heading">仅保存在此设备 · 等待同步</h2>
             </div>
-            <div className={listClass}>
+            <div key={density} className={`${listClass} memo-density-fade`}>
               {[...outbox.records].reverse().map((row) => (
                 <MemoItem density={density} key={row.memo.id} memo={row.memo}
                   syncState={outbox.syncingId === row.memo.id ? "syncing" : row.error ? "failed" : "pending"}
@@ -759,7 +759,7 @@ export function MemosView({
             {hasFilters && <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={clearFilters}>清除筛选</button>}
           </div>
         ) : (
-          <div className="memo-days" aria-live="polite" aria-busy={busy} inert={busy || undefined}>
+          <div key={density} className="memo-days memo-density-fade" aria-live="polite" aria-busy={busy} inert={busy || undefined}>
             {pinnedItems.length > 0 && (
               <section className="memo-day-group memo-pinned" aria-labelledby="memo-pinned-heading">
                 <div className="memo-day-heading memo-pinned-heading">

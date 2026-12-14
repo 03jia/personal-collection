@@ -22,15 +22,15 @@ export function Brand({
         alt=""
         width={38}
         height={38}
-        className="size-[34px] rounded-[10px] shadow-[0_2px_10px_-4px_rgb(28_25_23/0.45)] transition-transform duration-300 group-hover:-rotate-3 group-hover:scale-105"
+        className="size-[34px] shrink-0 rounded-[10px] shadow-[0_2px_10px_-4px_rgb(28_25_23/0.45)] transition-transform duration-300 group-hover:-rotate-3 group-hover:scale-105"
       />
       {!compact && (
-        <span className="min-w-0">
+        <span className="brand-text min-w-0">
           <span className="block truncate text-[15px] font-semibold tracking-[-0.015em]">
             收藏夹
           </span>
           {subtitle && (
-            <span className="block truncate font-mono text-[10px] tracking-[0.12em] text-muted">
+            <span className="brand-subtitle truncate font-mono text-[10px] tracking-[0.12em] text-muted">
               {subtitle}
             </span>
           )}

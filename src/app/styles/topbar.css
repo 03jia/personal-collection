@@ -224,7 +224,7 @@
   }
 }
 
-@media (width < 768px) {
+@media (width < 1024px) {
   .btn.global-search-trigger {
     height: 44px;
     width: 44px;
@@ -232,7 +232,10 @@
   }
 
   .global-search-trigger span,
-  .global-search-trigger kbd,
+  .global-search-trigger kbd { display: none; }
+}
+
+@media (width < 768px) {
   .global-search-footer span {
     display: none;
   }

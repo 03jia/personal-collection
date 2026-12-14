@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { CollectionShell } from "./collection-shell";
 import type { ShellNavConfig } from "./shell-config";
 
@@ -8,7 +8,7 @@ vi.mock("next/link", () => ({ default: ({ prefetch, ...props }: React.ComponentP
 vi.mock("next/navigation", () => ({ usePathname: () => "/sites", useSearchParams: () => new URLSearchParams("folder=design") }));
 vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialog: () => null }));
 vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn(), renameFolderAction: vi.fn(), deleteFolderAction: vi.fn() }));
-vi.mock("@/features/collection/reads", () => ({ readBookmarks: vi.fn() }));
+vi.mock("@/features/collection/reads", () => ({ readBookmarks: vi.fn(async () => ({ ok: true, items: [], total: 0 })) }));
 
 const site: ShellNavConfig & { userId: string } = {
   userId: "owner",
@@ -108,4 +108,68 @@ it("offers four memo controls and keeps the todo chip active for done items", as
     expect(memos.onMemoView).toHaveBeenLastCalledWith(view);
   }
   expect(nav.getByRole("button", { name: "待办" })).toHaveAttribute("aria-current", "page");
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function mobileShell(sidebar: React.ComponentProps<typeof CollectionShell>["sidebar"]) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 767px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  renderShell({ sidebar });
+  return screen.getByRole("button", { name: "切换视图" });
+}
+
+it("keeps the brand and opens a single mobile sheet for memo views and tags", async () => {
+  const user = userEvent.setup();
+  const trigger = mobileShell({ ...memos, memoView: "done" });
+  const home = screen.getByRole("link", { name: "收藏夹首页" });
+  expect(home.querySelector("img")).toHaveClass("shrink-0");
+  expect(home.querySelector(".brand-subtitle")).toHaveTextContent(/^1 条随记$/);
+  expect(trigger).toHaveTextContent("待办");
+  expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+  expect(screen.queryByRole("navigation", { name: "随记导航" })).toBeNull();
+  await user.click(trigger);
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const sheet = within(screen.getByRole("dialog", { name: "切换视图" }));
+  expect(sheet.getByRole("button", { name: "待办" })).toHaveAttribute("aria-current", "page");
+  await user.click(sheet.getByRole("button", { name: "笔记" }));
+  expect(memos.onMemoView).toHaveBeenLastCalledWith("note");
+  expect(trigger).toHaveFocus();
+  await user.click(trigger);
+  await user.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+});
+
+it("selects a memo tag directly in the mobile sheet", async () => {
+  const user = userEvent.setup();
+  const trigger = mobileShell(memos);
+  await user.click(trigger);
+  await user.click(screen.getByRole("button", { name: "筛选随记标签 灵感" }));
+  expect(memos.onMemoTag).toHaveBeenCalledWith("灵感", "note");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).toHaveFocus();
+});
+
+it.each(["site", "skill"] as const)("navigates mobile %s folders and tags without a second sheet", async kind => {
+  const user = userEvent.setup();
+  const trigger = mobileShell({ ...site, kind, folder: "design" });
+  expect(trigger).toHaveTextContent("设计");
+  await user.click(trigger);
+  await user.click(screen.getByRole("menuitem", { name: /^设计/ }));
+  await user.click(screen.getByRole("menuitem", { name: "打开「设计」" }));
+  expect(site.onFolder).toHaveBeenCalledWith("design");
+  expect(trigger).toHaveFocus();
+  await user.click(trigger);
+  await user.click(screen.getByRole("button", { name: "标签" }));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  await user.click(screen.getByRole("menuitem", { name: "筛选标签 阅读" }));
+  expect(site.onTag).toHaveBeenCalledWith("阅读");
+  expect(trigger).toHaveFocus();
+  await user.click(trigger);
+  await user.click(screen.getByRole("button", { name: "关闭切换视图" }));
+  expect(trigger).toHaveFocus();
 });

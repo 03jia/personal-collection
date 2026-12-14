@@ -4,6 +4,9 @@ import { Fragment, useState, useLayoutEffect, useRef } from "react";
 import type { Bookmark } from "@/server/db/bookmarks";
 import { FolderGroups } from "./use-collection-dataset";
 import * as m from "motion/react-m";
+import { EmbeddedMenuContext, HoverMenu, type HoverMenuContext } from "@/components/hover-menu";
+import { useMediaQuery } from "@/components/use-media-query";
+import { UNFILED } from "@/features/collection/folders";
 import { Brand } from "@/components/brand";
 import { lazyDialog } from "@/components/lazy-dialog";
 import { useHotkey } from "@/components/use-hotkey";
@@ -63,6 +66,7 @@ export function CollectionShell({
   rootLabel?: string;
   contentClassName?: string;
 }) {
+  const mobile = useMediaQuery("(max-width: 767px)");
   const [searchOpen, setSearchOpen] = useState(false);
   // 分页回退时保留上次提交的正文，禁止对旧筛选结果执行操作。
   const previous = useRef(children);
@@ -75,7 +79,7 @@ export function CollectionShell({
   const total = sidebar.kind === "memos"
     ? sidebar.memoTotals.note + sidebar.memoTotals.inbox + sidebar.memoTotals.done
     : sidebar.stats.total;
-  const meta = `PRIVATE LIBRARY · ${total} ${sidebar.kind === "memos" ? "条随记" : "项收录"}`;
+  const meta = `${total} ${sidebar.kind === "memos" ? "条随记" : "项收录"}`;
 
   const shell = (
     <div className="app-bg app-shell min-h-screen">
@@ -83,7 +87,9 @@ export function CollectionShell({
       <Topbar>
         <div className="topbar-inner app-topbar">
           <Brand href="/" subtitle={meta} className="app-brand min-w-0" />
-          <ShellNav sidebar={sidebar} onRoot={onRoot} />
+          {mobile
+            ? <MobileNavTrigger sidebar={sidebar} onRoot={onRoot} />
+            : <ShellNav sidebar={sidebar} onRoot={onRoot} />}
           <div className="app-topbar-tools">
             {tools}
             <GlobalSearchTrigger onOpen={() => setSearchOpen(true)} />
@@ -128,24 +134,55 @@ export function CollectionShell({
   return <FolderGroups value={groups}>{shell}</FolderGroups>;
 }
 
-/** 顶部类型导航：网站 / Skills 为「全部 ｜ 文件夹 ▾ ｜ 标签 ▾」；随记为视图胶囊 + 「标签 ▾」。 */
-function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavigation; onRoot: () => void }) {
+type NavProps = { sidebar: ShellNavigation; onRoot: () => void };
+
+function memoViews(totals: Extract<ShellNavConfig, { kind: "memos" }>["memoTotals"]) {
+  return [
+    { view: "all", label: "全部", count: totals.note + totals.inbox + totals.done },
+    { view: "note", label: "笔记", count: totals.note },
+    { view: "inbox", label: "待办", count: totals.inbox },
+  ] as const;
+}
+
+function activeView(view: MemoViewFilter) {
+  return view === "done" ? "inbox" : view;
+}
+
+function MobileNavTrigger({ sidebar, onRoot }: NavProps) {
+  const current = sidebar.kind === "memos"
+    ? memoViews(sidebar.memoTotals).find(item => item.view === activeView(sidebar.memoView))
+    : undefined;
+  const folder = sidebar.kind !== "memos" && sidebar.folder
+    ? sidebar.folder === UNFILED ? "未分类" : sidebar.folders.find(item => item.id === sidebar.folder)?.name
+    : undefined;
+  const label = sidebar.tag || folder || current?.label || (sidebar.kind === "memos" ? "今日记录" : "全部");
+  const count = sidebar.kind === "memos" ? current?.count : sidebar.stats.total;
+  return (
+    <HoverMenu ariaLabel="切换视图" title={label} triggerClassName="mobile-nav-trigger"
+      label={<>
+        <span className="truncate">{label}</span>
+        {!sidebar.tag && !folder && count !== undefined && <span className="top-nav-count">{count}</span>}
+      </>}>
+      {sheet => (
+        <EmbeddedMenuContext value={sheet}>
+          <ShellNav sidebar={sidebar} onRoot={onRoot} sheet={sheet} />
+        </EmbeddedMenuContext>
+      )}
+    </HoverMenu>
+  );
+}
+
+function ShellNav({ sidebar, onRoot, sheet }: NavProps & { sheet?: HoverMenuContext }) {
+  const [section, setSection] = useState(sidebar.tag ? "标签" : "文件夹");
+  const className = sheet ? "mobile-nav-sheet" : "top-nav";
   if (sidebar.kind === "memos") {
-    const totals = sidebar.memoTotals;
-    const chip = (view: MemoViewFilter, label: string, count: number | undefined) => (
-      <NavChip
-        key={view}
-        label={label}
-        count={count}
-        active={sidebar.memoView === view || (view === "inbox" && sidebar.memoView === "done")}
-        onClick={() => sidebar.onMemoView(view)}
-      />
-    );
     return (
-      <nav aria-label="随记导航" className="top-nav">
-        {chip("all", "全部", totals.note + totals.inbox + totals.done)}
-        {chip("note", "笔记", totals.note)}
-        {chip("inbox", "待办", totals.inbox)}
+      <nav aria-label="随记导航" className={className}>
+        {sheet && <h3>视图</h3>}
+        {memoViews(sidebar.memoTotals).map(({ view, label, count }) => (
+          <NavChip key={view} label={label} count={count} active={activeView(sidebar.memoView) === view}
+            onClick={() => { sidebar.onMemoView(view); sheet?.close(); }} />
+        ))}
         <MemoTagNavMenu
           tags={sidebar.memoTags}
           view={sidebar.memoView}
@@ -159,9 +196,17 @@ function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavigation; onRoot: () =>
   }
 
   return (
-    <nav aria-label="收藏导航" className="top-nav">
-      <NavChip label="全部" count={sidebar.stats.total} active={sidebar.allActive ?? (!sidebar.folder && !sidebar.tag)} onClick={sidebar.onAll ?? onRoot} />
-      <FolderNavMenu
+    <nav aria-label="收藏导航" className={className}>
+      <NavChip label="全部" count={sidebar.stats.total} active={sidebar.allActive ?? (!sidebar.folder && !sidebar.tag)} onClick={() => { (sidebar.onAll ?? onRoot)(); sheet?.close(); }} />
+      {sheet && (
+        <div className="segmented" role="group" aria-label="浏览方式">
+          {["文件夹", "标签"].map(name => (
+            <button key={name} type="button" aria-pressed={section === name} data-active={section === name}
+              onClick={() => setSection(name)}>{name}</button>
+          ))}
+        </div>
+      )}
+      {(!sheet || section === "文件夹") && <FolderNavMenu
         kind={sidebar.kind}
         userId={sidebar.userId}
         folders={sidebar.folders}
@@ -169,17 +214,17 @@ function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavigation; onRoot: () =>
         unfiledCount={sidebar.unfiledCount}
         sort={sidebar.sort ?? (sidebar.kind === "site" ? "recent" : "updated")}
         onChanged={sidebar.onFoldersChanged}
-        onFolder={sidebar.onFolder}
+        onFolder={sheet ? id => { sidebar.onFolder(id); sheet.close(); } : sidebar.onFolder}
         onFolderCreated={sidebar.onFolderCreated}
         onFolderDeleted={sidebar.onFolderDeleted}
-      />
-      <TagNavMenu
+      />}
+      {(!sheet || section === "标签") && <TagNavMenu
         tags={sidebar.tags}
         current={sidebar.tag}
         active={Boolean(sidebar.tag) && !sidebar.folder}
         onTag={sidebar.onTag}
         onManage={sidebar.onManageTags}
-      />
+      />}
     </nav>
   );
 }

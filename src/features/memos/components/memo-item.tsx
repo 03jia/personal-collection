@@ -80,11 +80,19 @@ export function MemoItem({
     return () => observer?.disconnect();
   }, [memo.body, compact]);
 
+  const pinButton = isNote && (
+    <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
+      title={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"} aria-pressed={Boolean(memo.pinnedAt)} aria-busy={pinPending}
+      disabled={Boolean(syncState) || statusPending || pinPending} onClick={() => onPin(memo)}>
+      <PinIcon size={14} />
+    </button>
+  );
+
   return (
     // layoutId：置顶 / 取消置顶或同步完成在分区间移动时，卡片以弹簧滑到新位置；只动位置，不缩放正文。
     <m.article
       layout="position"
-      layoutId={`memo-${memo.id}`}
+      layoutId={`memo-${density}-${memo.id}`}
       className={`memo-item ${variant}`}
       data-kind={memo.status === "note" ? "note" : "todo"}
       data-pinned={memo.status === "note" && memo.pinnedAt ? "true" : undefined}
@@ -99,12 +107,8 @@ export function MemoItem({
         {memo.status === "done" && <span className="sr-only">已完成</span>}
         {isNote ? (
           <div className="memo-item-heading">
-            <span className="memo-kind"><NotebookPenIcon size={14} /><span className={compact ? "sr-only" : undefined}>笔记</span></span>
-            <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
-              title={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"} aria-pressed={Boolean(memo.pinnedAt)} aria-busy={pinPending}
-              disabled={Boolean(syncState) || statusPending || pinPending} onClick={() => onPin(memo)}>
-              <PinIcon size={14} />
-            </button>
+            <span className="memo-kind"><NotebookPenIcon size={compact ? 16 : 14} /><span className={compact ? "sr-only" : undefined}>笔记</span></span>
+            {!compact && pinButton}
           </div>
         ) : (
           <button type="button" className="icon-button memo-status-button" aria-label={statusLabel} title={statusLabel}
@@ -115,8 +119,8 @@ export function MemoItem({
         )}
         <div className="memo-item-meta">
           <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
-          <div className="memo-sync-state" role="status" aria-label={sync.label} title={sync.label} data-state={syncState ?? "synced"}>
-            <sync.Icon size={14} /><span>{sync.text}</span>
+          <div className={compact && !syncState ? "sr-only" : "memo-sync-state"} role="status" aria-label={sync.label} title={sync.label} data-state={syncState ?? "synced"}>
+            {(!compact || syncState) && <sync.Icon size={14} />}<span>{sync.text}</span>
           </div>
         </div>
       </header>
@@ -157,7 +161,7 @@ export function MemoItem({
               disabled={Boolean(syncState)}
               onClick={() => onTag(tag)}
               title={tag}
-              className={`chip px-2.5 text-[11px] ${activeTag === tag ? "chip-active" : ""}`}
+              className={`chip text-[11px] ${activeTag === tag ? "chip-active" : ""}`}
             >
               <span className="truncate">{tag}</span>
             </button>
@@ -174,7 +178,8 @@ export function MemoItem({
       </div>}
 
       <div className="memo-item-actions">
-        <button type="button" className="icon-button ml-auto" aria-label="编辑" title={syncState ? "云端同步后可编辑" : "编辑"} disabled={Boolean(syncState)} onClick={() => onEdit(memo)}>
+        {compact && pinButton}
+        <button type="button" className="icon-button" aria-label="编辑" title={syncState ? "云端同步后可编辑" : "编辑"} disabled={Boolean(syncState)} onClick={() => onEdit(memo)}>
           <PenIcon size={15} />
         </button>
         {source && (

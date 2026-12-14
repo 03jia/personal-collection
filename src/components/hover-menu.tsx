@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import * as m from "motion/react-m";
 import { ChevronDownIcon, CloseIcon } from "@/components/icons";
 import { hasOpenDialog } from "@/components/dialog-layer";
@@ -58,7 +58,15 @@ function isMouse(event: React.PointerEvent): boolean {
  * 顶部导航里带 ▾ 的浮层入口。桌面：悬停意图打开、点击固定打开、键盘可达、点外部关闭；
  * 手机：点击打开底部面板。浮层只在打开时挂载。
  */
-export function HoverMenu({
+export function HoverMenu(props: React.ComponentProps<typeof HoverMenuTrigger>) {
+  const sheet = useContext(EmbeddedMenuContext);
+  return sheet ? props.children(sheet) : <HoverMenuTrigger {...props} />;
+}
+
+/** 已在统一视图抽屉内的菜单只渲染内容，共用外层 Modal 和关闭行为。 */
+export const EmbeddedMenuContext = createContext<HoverMenuContext | null>(null);
+
+function HoverMenuTrigger({
   label,
   ariaLabel,
   title,

@@ -65,6 +65,15 @@ vi.mock("../reads", () => ({
   readMemoDays: vi.fn(async () => ({ ok: true, days: [], firstCreatedAt: "2026-01-01T00:00:00.000Z" })),
 }));
 
+vi.mock("motion/react-m", async importOriginal => {
+  const motion = await importOriginal<typeof import("motion/react-m")>();
+  return {
+    ...motion,
+    article: (props: ComponentProps<typeof motion.article>) =>
+      <motion.article {...props} data-layout-id={props.layoutId} />,
+  };
+});
+
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 beforeEach(() => {
@@ -1010,12 +1019,19 @@ describe("MemosView notes and actions", () => {
     const page = <MemosView initialItems={items} initialInboxTotal={1} initialDoneTotal={1} initialNoteTotal={1} initialTags={[]} />;
     const { unmount } = render(page);
     expect(screen.getByRole("button", { name: "阅读流" })).toHaveAttribute("aria-pressed", "true");
+    const original = screen.getByText(todo.body).closest("article")!;
+    expect(original).toHaveAttribute("data-layout-id", `memo-stream-${todo.id}`);
     const group = screen.getByText(todo.body).closest(".memo-todo-group")!;
     expect(group).toHaveTextContent(done.body);
     expect(group.nextElementSibling).toBe(screen.getByText(note.body).closest(".memo-stream"));
     expect(screen.getByRole("link", { name: "转成网站收藏" })).toHaveAttribute("href", expect.stringContaining("/save?url="));
     await user.click(screen.getByRole("button", { name: "紧凑列表" }));
     expect(localStorage.getItem("pc.view.memos")).toBe("list");
+    expect(original.isConnected).toBe(false);
+    const compact = screen.getByText(todo.body).closest("article")!;
+    expect(compact).toHaveAttribute("data-layout-id", `memo-list-${todo.id}`);
+    expect(within(compact).getByRole("status", { name: "已同步云端" })).toHaveClass("sr-only");
+    expect(screen.getByRole("button", { name: "置顶笔记" }).closest(".memo-item-actions")).not.toBeNull();
     unmount();
     render(page);
     const rows = document.querySelectorAll(".memo-compact-list article");
