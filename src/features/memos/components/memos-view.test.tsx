@@ -7,7 +7,7 @@ import type { ComponentProps } from "react";
 import type { Memo } from "@/server/db/memos";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 import { syncMemoAction, deleteMemoAction, renameMemoTagAction, setMemoPinnedAction, setMemoStatusAction, updateMemoAction } from "../actions";
-import { readMemos, readMemoSummary, readMemoDays } from "../reads";
+import { readMemoDataset, readMemos, readMemoSummary, readMemoDays } from "../reads";
 import { addLocalMemo } from "../local-outbox";
 import { MemosView as ActualMemosView } from "./memos-view";
 import { clearMemoCache, getMemoCache, memoCacheKey, setMemoCache } from "./memo-cache";
@@ -59,6 +59,7 @@ vi.mock("../actions", () => ({
 }));
 
 vi.mock("../reads", () => ({
+  readMemoDataset: vi.fn(),
   readMemos: vi.fn(),
   readMemoSummary: vi.fn(),
   readMemoDays: vi.fn(async () => ({ ok: true, days: [], firstCreatedAt: "2026-01-01T00:00:00.000Z" })),
@@ -1240,5 +1241,67 @@ describe("MemosView notes and actions", () => {
     expect(await screen.findByText(note.body)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: status === "inbox" ? "待处理" : "已完成" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "笔记" })).toHaveTextContent("0");
+  });
+});
+
+describe("in-memory memos", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("browses five views, pages, searches, filters and picks a day without reads", async () => {
+    const user = userEvent.setup();
+    const items = Array.from({ length: 21 }, (_, i) => ({ ...memo, id: String(i), body: "record-" + i, createdAt: new Date().toISOString() }));
+    render(<MemosView initialItems={[]} initialDataset={items} initialFetchedAt={Date.now()}
+      initialInboxTotal={21} initialDoneTotal={0} initialTags={[]} />);
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    expect(screen.getAllByText(/^record-/)).toHaveLength(21);
+    for (const name of ["笔记", "已完成", "全部随记", "今日记录", "待处理"]) {
+      await user.click(screen.getByRole("button", { name }));
+    }
+    expect(screen.getAllByText(/^record-/)).toHaveLength(20);
+    const search = screen.getByRole("searchbox", { name: "搜索随记" });
+    fireEvent.change(search, { target: { value: "record-20" } });
+    expect(screen.getAllByText(/^record-/)).toHaveLength(1);
+    fireEvent.change(search, { target: { value: "" } });
+    await user.click((await directory(user)).getByRole("button", { name: "筛选随记标签 待办" }));
+    await user.click(screen.getByRole("button", { name: "选择日期" }));
+    await user.click(await screen.findByRole("button", { name: /日，待办 21/ }));
+    expect(screen.getByRole("button", { name: "清除日期筛选" })).toBeInTheDocument();
+    for (const read of [readMemos, readMemoDataset, readMemoSummary, readMemoDays]) expect(read).not.toHaveBeenCalled();
+  });
+
+  it("keeps the current filter visible until overflow pagination resolves", async () => {
+    const note = { ...memo, id: "note", status: "note" as const, body: "保留本页" };
+    let finish!: (result: Awaited<ReturnType<typeof readMemoDataset>>) => void;
+    vi.mocked(readMemoDataset).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(readMemos).mockReturnValueOnce(new Promise(() => {}));
+    vi.mocked(readMemoSummary).mockReturnValueOnce(new Promise(() => {}));
+    render(<MemosView initialItems={[memo]} initialDataset={[memo, note]} initialFetchedAt={Date.now() - 31000}
+      initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "笔记" }));
+    await act(async () => finish({ ok: true, items: null, fetchedAt: Date.now() }));
+    expect(screen.getByText(note.body)).toBeInTheDocument();
+    expect(readMemos).toHaveBeenCalledExactlyOnceWith({ status: "note", offset: 0 }, memo.userId);
+    expect(readMemoSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a queued memo only once when the dataset already contains its id", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const queued = await addLocalMemo(memo.userId, { body: "队列记录", tags: [], status: "inbox" });
+    render(<MemosView initialItems={[]} initialDataset={[queued]} initialFetchedAt={Date.now()}
+      initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
+    await screen.findByText("仅保存在此设备 · 等待同步");
+    expect(screen.getAllByText("队列记录")).toHaveLength(1);
+  });
+
+  it("refreshes the dataset after a status write", async () => {
+    vi.mocked(setMemoStatusAction).mockResolvedValue({ ok: true });
+    vi.mocked(readMemoDataset).mockResolvedValue({ ok: true, items: [{ ...memo, status: "done" }], fetchedAt: Date.now() + 100 });
+    render(<MemosView initialItems={[memo]} initialDataset={[memo]} initialFetchedAt={Date.now()}
+      initialInboxTotal={1} initialDoneTotal={0} initialTags={[]} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "标记已完成" }));
+    await waitFor(() => expect(screen.queryByText(memo.body)).not.toBeInTheDocument());
+    expect(readMemoDataset).toHaveBeenCalledExactlyOnceWith(memo.userId);
+    expect(readMemos).not.toHaveBeenCalled();
+    expect(readMemoSummary).not.toHaveBeenCalled();
   });
 });

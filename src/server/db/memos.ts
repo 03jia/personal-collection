@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { MEMO_MEMORY_LIMIT } from "@/features/memos/schema";
 import { getDb } from "./client";
 import { memos } from "./schema";
 
@@ -73,6 +74,14 @@ export async function listMemos(input: ListMemosInput): Promise<Memo[]> {
     ? await query.limit(input.limit).offset(input.offset ?? 0)
     : await query;
   return rows.map(toMemo);
+}
+
+export async function listMemoDataset(userId: string, limit = MEMO_MEMORY_LIMIT): Promise<Memo[] | null> {
+  const rows = await getDb().select().from(memos)
+    .where(eq(memos.userId, userId))
+    .orderBy(sql`${memos.pinnedAt} desc nulls last`, desc(memos.createdAt), desc(memos.id))
+    .limit(limit + 1);
+  return rows.length > limit ? null : rows.map(toMemo);
 }
 
 export async function countMemos(

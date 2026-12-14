@@ -5,6 +5,10 @@ import type { MemoQuery } from "./url-state";
 
 const route = "/api/memos";
 
+export function readMemoDataset(expectedUserId: string) {
+  return readApi<{ ok: true; items: Memo[] | null; fetchedAt: number }>(route, { mode: "dataset", expectedUserId });
+}
+
 export function readMemos(input: MemoQuery & { offset: number }, expectedUserId: string) {
   return readApi<{ ok: true; items: Memo[]; total: number }>(route, { mode: "list", input, expectedUserId });
 }

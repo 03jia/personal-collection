@@ -17,6 +17,21 @@ describe("MemoDatePicker", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("clamps to the first month and navigates local counts without GET", async () => {
+    const user = userEvent.setup();
+    const createdAt = new Date(2026, 8, 30, 12).toISOString();
+    const dataset = [{ id: "a", userId, createdAt, updatedAt: createdAt, status: "inbox" as const,
+      body: "test", tags: [], sourceUrl: null, doneAt: null, pinnedAt: null }];
+    render(<MemoDatePicker userId={userId} dataset={dataset} value="2025-01-01" onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(await screen.findByText("本月 1 / 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上一月" })).toBeDisabled();
+    for (const name of ["下一月", "下一月", "上一月", "上一月"]) {
+      await user.click(screen.getByRole("button", { name }));
+    }
+    expect(screen.getByText("2026年9月")).toBeInTheDocument();
+    expect(readMemoDays).not.toHaveBeenCalled();
+  });
+
   it("shows full daily and monthly inbox/total counts and allows choosing an empty day", async () => {
     const onSelect = vi.fn();
     const user = userEvent.setup();

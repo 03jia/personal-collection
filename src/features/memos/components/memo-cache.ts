@@ -21,6 +21,12 @@ const FRESH_MS = 30_000;
 const cache = new Map<string, StoredMemoCacheEntry>();
 const inFlight = new Map<string, { promise: Promise<PageResponse<unknown>>; epoch: number }>();
 let epoch = 0;
+const listeners = new Set<() => void>();
+
+export function subscribeMemoCache(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 function isBrowser() {
   return typeof window !== "undefined";
@@ -55,6 +61,7 @@ export function clearMemoCache(): void {
   cache.clear();
   inFlight.clear();
   epoch += 1;
+  listeners.forEach((listener) => listener());
 }
 
 export function isMemoCacheFresh(entry: { savedAt: number }): boolean {

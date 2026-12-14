@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronIcon, CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { readMemoDays } from "../reads";
 import { localDateKey, memoMonthRange } from "../dates";
-import type { MemoDayCount } from "@/server/db/memos";
+import { computeMemoDays } from "../filter";
+import type { Memo, MemoDayCount } from "@/server/db/memos";
 
-export function MemoDatePicker({ userId, value, onSelect, onClose }: {
+export function MemoDatePicker({ dataset, userId, value, onSelect, onClose }: {
+  dataset?: Memo[];
   userId: string;
   value?: string;
   onSelect: (date?: string) => void;
@@ -17,29 +19,41 @@ export function MemoDatePicker({ userId, value, onSelect, onClose }: {
     const current = value && value <= localDateKey() ? new Date(`${value}T12:00:00`) : new Date();
     return new Date(current.getFullYear(), current.getMonth(), 1);
   });
-  const [days, setDays] = useState<MemoDayCount[]>([]);
-  const [firstDate, setFirstDate] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [remoteDays, setDays] = useState<MemoDayCount[]>([]);
+  const [remoteFirst, setFirstDate] = useState<string | null>(null);
+  const [pending, setLoading] = useState(true);
+  const [remoteError, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const local = useMemo(() => dataset && computeMemoDays(dataset, memoMonthRange(month), timeZone),
+    [dataset, month, timeZone]);
+  const days = local?.days ?? remoteDays;
+  const firstDate = local ? (local.firstCreatedAt ? localDateKey(new Date(local.firstCreatedAt)) : null) : remoteFirst;
+  const loading = !local && pending;
+  const error = local ? "" : remoteError;
+  const today = localDateKey();
+  const monthKey = localDateKey(month).slice(0, 7);
+
   useEffect(() => {
+    if (!firstDate) return;
+    const lastMonth = today.slice(0, 7);
+    const firstMonth = firstDate > today ? lastMonth : firstDate.slice(0, 7);
+    const targetMonth = monthKey < firstMonth ? firstMonth : monthKey > lastMonth ? lastMonth : monthKey;
+    if (targetMonth !== monthKey) setMonth(new Date(targetMonth + "-01T12:00:00"));
+  }, [firstDate, monthKey, today]);
+
+  useEffect(() => {
+    if (dataset) return;
     let active = true;
+    const range = memoMonthRange(month);
     setLoading(true);
     setError("");
     setDays([]);
-    void readMemoDays({ ...memoMonthRange(month), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, userId)
+    void readMemoDays({ ...range, timeZone }, userId)
       .then((result) => {
         if (!active) return;
         if (result.ok) {
-          const first = result.firstCreatedAt ? localDateKey(new Date(result.firstCreatedAt)) : null;
-          setFirstDate(first);
-          const monthKey = localDateKey(month).slice(0, 7);
-          const lastMonth = localDateKey().slice(0, 7);
-          const targetMonth = first && monthKey < first.slice(0, 7) ? first.slice(0, 7) : monthKey > lastMonth ? lastMonth : monthKey;
-          if (first && targetMonth !== monthKey) {
-            setMonth(new Date(`${targetMonth}-01T12:00:00`));
-            return;
-          }
+          setFirstDate(result.firstCreatedAt ? localDateKey(new Date(result.firstCreatedAt)) : null);
           setDays(result.days);
         } else setError(result.message);
         setLoading(false);
@@ -49,10 +63,7 @@ export function MemoDatePicker({ userId, value, onSelect, onClose }: {
         setLoading(false);
       });
     return () => { active = false; };
-  }, [month, retry, userId]);
-
-  const today = localDateKey();
-  const monthKey = localDateKey(month).slice(0, 7);
+  }, [dataset, month, retry, timeZone, userId]);
   const validDays = days.filter((day) => firstDate && day.date >= firstDate && day.date <= today);
   const counts = new Map(validDays.map((day) => [day.date, day]));
   const monthly = validDays.reduce((sum, day) => ({ inbox: sum.inbox + day.inbox, total: sum.total + day.total }), { inbox: 0, total: 0 });

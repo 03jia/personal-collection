@@ -3,15 +3,15 @@ import { guard } from "@/features/collection/action-guard";
 import { listMemosSchema, memoCalendarSchema, memoDateRangeSchema, MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { readInput, readResponse } from "@/lib/read-api";
 import { requireUser } from "@/server/auth/session";
-import { countMemos, countMemoTotals, getFirstMemoCreatedAt, listMemoDays, listMemos, listMemoTags } from "@/server/db/memos";
+import { countMemos, countMemoTotals, getFirstMemoCreatedAt, listMemoDataset, listMemoDays, listMemos, listMemoTags } from "@/server/db/memos";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const requestSchema = z.object({
-  mode: z.enum(["list", "summary", "days"]),
+  mode: z.enum(["dataset", "list", "summary", "days"]),
   expectedUserId: z.string().uuid(),
-  input: z.unknown(),
+  input: z.unknown().optional(),
 });
 
 export async function GET(request: Request) {
@@ -22,6 +22,11 @@ export async function GET(request: Request) {
     const { mode, expectedUserId, input } = parsed.data;
     if (expectedUserId !== user.id) {
       return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请刷新页面后重试" };
+    }
+
+    if (mode === "dataset") {
+      const items = await listMemoDataset(user.id);
+      return { ok: true as const, items, fetchedAt: Date.now() };
     }
 
     if (mode === "summary") {

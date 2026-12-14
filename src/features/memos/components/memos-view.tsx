@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
 import { CalendarIcon, CloseIcon, NotebookPenIcon, PinIcon } from "@/components/icons";
@@ -21,7 +21,8 @@ import type { Memo, MemoTag, MemoTagType } from "@/server/db/memos";
 import type { MemoDateRange, MemoTotals, MemoViewFilter } from "@/features/memos/schema";
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { notifyFailure } from "@/lib/action-feedback";
-import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
+import { computeMemoTags, computeMemoTotals, filterMemos } from "../filter";
+import { useMemoDataset } from "./use-memo-dataset";
 import { MemoComposeDialog } from "./memo-compose-dialog";
 import { MemoItem } from "./memo-item";
 import { MemoDatePicker } from "./memo-date-picker";
@@ -64,6 +65,8 @@ export function MemosView({
   userId,
   email,
   settings,
+  initialDataset,
+  initialFetchedAt,
   initialItems,
   initialInboxTotal,
   initialDoneTotal,
@@ -77,6 +80,8 @@ export function MemosView({
   userId: string;
   email: string;
   settings: PublicSettings;
+  initialDataset?: Memo[];
+  initialFetchedAt?: number;
   initialItems: Memo[];
   initialInboxTotal: number;
   initialDoneTotal: number;
@@ -88,16 +93,20 @@ export function MemosView({
   /** 服务端按 Asia/Shanghai 算出的“今日”区间和计数；与设备当天一致时，挂载时不再请求汇总。 */
   initialToday?: { range: MemoDateRange; total: number };
 }) {
+  const { dataset, refresh, expired: sessionExpired, fresh } = useMemoDataset({ userId, initialDataset, initialFetchedAt });
+  const local = dataset !== undefined;
+  const overflow = fresh?.items === null;
   const { state, update } = useMemoUrlState(initialState);
-  const { view, q: appliedQuery, tag, tagType, date: selectedDate } = state;
+  const { view, tag, tagType, date: selectedDate } = state;
   const [captureEntry, setCaptureEntry] = useState<"note" | "inbox">("note");
   const activeCapture = view === "note" ? "note" : view === "inbox" || view === "done" ? "inbox" : captureEntry;
   const [query, setQuery] = useState(initialState.q);
+  const appliedQuery = local ? query.trim() : state.q;
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [composing, setComposing] = useState(false);
-  const [items, setItems] = useState(initialItems);
-  const [total, setTotal] = useState(initialTotal);
-  const [totals, setTotals] = useState<MemoTotals>({ note: initialNoteTotal, inbox: initialInboxTotal, done: initialDoneTotal });
+  const [pageItems, setItems] = useState(initialItems);
+  const [pageTotal, setTotal] = useState(initialTotal);
+  const [pageTotals, setTotals] = useState<MemoTotals>({ note: initialNoteTotal, inbox: initialInboxTotal, done: initialDoneTotal });
   const [pendingStatuses, setPendingStatuses] = useState<string[]>([]);
   const pendingStatusesRef = useRef(new Set<string>());
   const [pendingPins, setPendingPins] = useState<string[]>([]);
@@ -110,9 +119,39 @@ export function MemosView({
   const [loadMoreError, setLoadMoreError] = useState(false);
   const [editing, setEditing] = useState<Memo | null>(null);
   const [deleting, setDeleting] = useState<Memo | null>(null);
-  const [tagSuggestions, setTagSuggestions] = useState(initialTags);
+  const [pageTagSuggestions, setTagSuggestions] = useState(initialTags);
   const [managingTags, setManagingTags] = useState<MemoTagType | null>(null);
   const [timeZone, setTimeZone] = useState("UTC");
+  const [dayRange, setDayRange] = useState<MemoDateRange>();
+  const [visibleCount, setVisibleCount] = useState(MEMO_PAGE_SIZE);
+  const filterKey = serializeMemoUrlState({ ...state, q: query.trim() });
+  useEffect(() => { setVisibleCount(MEMO_PAGE_SIZE); }, [filterKey]);
+
+  // 日期筛选等挂载后拿到设备时区再计算，首帧沿用服务端结果。
+  const filtered = useMemo(() => {
+    if (!dataset || (!dayRange && (state.view === "today" || state.date))) return;
+    return filterMemos(dataset, toMemoQuery({ ...state, q: query.trim() }, dayRange));
+  }, [dataset, state, query, dayRange]);
+  const items = useMemo(() => filtered?.slice(0, visibleCount) ?? pageItems, [filtered, visibleCount, pageItems]);
+  const total = filtered?.length ?? pageTotal;
+  const totals = useMemo(() => {
+    const range = dayRange ?? initialToday?.range;
+    return dataset && range ? computeMemoTotals(dataset, range) : pageTotals;
+  }, [dataset, dayRange, initialToday, pageTotals]);
+  const tagSuggestions = useMemo(() => {
+    if (!dataset) return pageTagSuggestions;
+    const tags = computeMemoTags(dataset);
+    for (const tag of pageTagSuggestions) {
+      if (!tag.count && !tags.some((saved) => saved.name === tag.name && saved.type === tag.type)) tags.push(tag);
+    }
+    return tags;
+  }, [dataset, pageTagSuggestions]);
+  // 后台跨过上限时，分页请求完成前继续显示当前筛选结果。
+  const lastLocal = useRef<{ items: Memo[]; total: number; totals: MemoTotals; tags: MemoTag[] } | null>(null);
+  useEffect(() => {
+    if (local) lastLocal.current = { items, total, totals, tags: tagSuggestions };
+    else if (sessionExpired) lastLocal.current = null;
+  }, [local, items, total, totals, tagSuggestions, sessionExpired]);
   const requestRef = useRef(0);
   const viewRef = useRef<MemoViewFilter>(initialState.view);
   const dayRangeRef = useRef<MemoDateRange | null>(null);
@@ -154,12 +193,8 @@ export function MemosView({
   }, []);
 
   useEffect(() => {
-    const onExpire = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === userId) expire();
-    };
-    window.addEventListener(SESSION_EXPIRED_EVENT, onExpire);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpire);
-  }, [expire, userId]);
+    if (sessionExpired) expire();
+  }, [expire, sessionExpired]);
 
   const refreshSummary = useCallback(async () => {
     if (expiredRef.current) return;
@@ -260,6 +295,20 @@ export function MemosView({
   }, [expire, userId]);
 
   useEffect(() => {
+    if (local || sessionExpired) return;
+    if (overflow) {
+      const previous = lastLocal.current;
+      if (previous) {
+        setItems(previous.items);
+        setTotal(previous.total);
+        setTotals(previous.totals);
+        setTagSuggestions(previous.tags);
+        lastLocal.current = null;
+      }
+      loadedQueryRef.current = null;
+      void load(viewRef.current, 0, true);
+      return;
+    }
     const key = memoCacheKey(userId, toMemoQuery({ ...filtersRef.current, view: viewRef.current }));
     const first = initialPageRef.current;
     const cached = getMemoCache(key);
@@ -273,17 +322,17 @@ export function MemosView({
     } else if (!first.ready || cached) void load(viewRef.current);
     else setMemoCache(key, { items: first.items, total: first.total, pages: 1 });
     return () => { requestRef.current += 1; summaryRequestRef.current += 1; };
-  }, [userId, load]);
+  }, [userId, load, local, overflow, sessionExpired]);
 
   useEffect(() => {
     const key = serializeMemoUrlState(state);
     if (key === appliedStateRef.current) return;
     appliedStateRef.current = key;
     viewRef.current = state.view;
+    if (!local || state.q !== filtersRef.current.q) setQuery(state.q);
     filtersRef.current = state;
-    setQuery(state.q);
-    void load(state.view);
-  }, [state, load]);
+    if (!local) void load(state.view);
+  }, [state, load, local]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -293,17 +342,19 @@ export function MemosView({
       dayRangeRef.current = range;
       const first = initialTodayRef.current;
       initialTodayRef.current = undefined;
-      if (first && first.range.createdFrom === range.createdFrom && first.range.createdBefore === range.createdBefore) {
+      if (local) {
+        setDayRange(range);
+      } else if (!overflow && first && first.range.createdFrom === range.createdFrom && first.range.createdBefore === range.createdBefore) {
         setTotals((current) => ({ ...current, today: first.total }));
       } else {
         void refreshSummary();
       }
-      if (viewRef.current === "today" && loadedQueryRef.current !== null) void load("today", 0, true);
+      if (!local && viewRef.current === "today" && loadedQueryRef.current !== null) void load("today", 0, true);
       timer = setTimeout(updateDay, Date.parse(dayRangeRef.current.createdBefore) - Date.now() + 50);
     }
     updateDay();
     return () => clearTimeout(timer);
-  }, [load, refreshSummary]);
+  }, [load, refreshSummary, local, overflow]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -337,18 +388,24 @@ export function MemosView({
     update({ date, ...(date && viewRef.current === "today" ? { view: "all" } : {}) }, "push");
   }
 
+  function refreshAfterWrite() {
+    if (local) return void refresh();
+    void load(viewRef.current, 0, true);
+    void refreshSummary();
+  }
+
   function handleSaved(memo: Memo) {
     if (expiredRef.current) return;
     clearMemoCache();
     requestRef.current += 1;
     summaryRequestRef.current += 1;
     const exists = itemsRef.current.some((item) => item.id === memo.id);
-    if (!exists) {
+    if (!local && !exists) {
       updateTagCounts([], memo.tags, memo.status === "note" ? "note" : "todo");
       setTotals((current) => ({ ...current, [memo.status]: current[memo.status] + 1 }));
     }
     const matchesView = viewRef.current === "all" || viewRef.current === "today" || viewRef.current === memo.status;
-    if (matchesView && !filtersRef.current.q && !filtersRef.current.tag && !filtersRef.current.date) {
+    if (!local && matchesView && !filtersRef.current.q && !filtersRef.current.tag && !filtersRef.current.date) {
       setItems((current) => [memo, ...current.filter((item) => item.id !== memo.id)]);
       if (!exists) setTotal((value) => value + 1);
     }
@@ -356,8 +413,7 @@ export function MemosView({
       action: { label: "查看", onClick: () => update({ view: memo.status, q: "", tag: undefined, date: undefined }, "push") },
     });
 
-    void load(viewRef.current, 0, true);
-    void refreshSummary();
+    refreshAfterWrite();
   }
 
   const outbox = useMemoOutbox(userId, handleSaved);
@@ -366,7 +422,7 @@ export function MemosView({
     if (memo.status === "note" || memo.status === nextStatus || pendingStatusesRef.current.has(memo.id) || pendingPinsRef.current.has(memo.id)) return;
     pendingStatusesRef.current.add(memo.id);
     setPendingStatuses([...pendingStatusesRef.current]);
-    clearMemoCache();
+    if (!local) clearMemoCache();
     const previousStatus = memo.status;
     const previousView = viewRef.current;
     const previousFilters = filtersRef.current;
@@ -376,26 +432,29 @@ export function MemosView({
     pendingRequestRef.current = false;
     setLoadingMore(false);
     setRefreshing(false);
-    setItems((current) => statusView
-      ? current.filter((item) => item.id !== memo.id)
-      : current.map((item) => item.id === memo.id ? {
-        ...item, status: nextStatus, doneAt: nextStatus === "done" ? new Date().toISOString() : null,
-      } : item));
-    if (statusView) setTotal((value) => Math.max(0, value - 1));
-    setTotals((current) => ({
-      ...current,
-      [previousStatus]: Math.max(0, current[previousStatus] - 1),
-      [nextStatus]: current[nextStatus] + 1,
-    }));
+    if (!local) {
+      setItems((current) => statusView
+        ? current.filter((item) => item.id !== memo.id)
+        : current.map((item) => item.id === memo.id ? {
+          ...item, status: nextStatus, doneAt: nextStatus === "done" ? new Date().toISOString() : null,
+        } : item));
+      if (statusView) setTotal((value) => Math.max(0, value - 1));
+      setTotals((current) => ({
+        ...current,
+        [previousStatus]: Math.max(0, current[previousStatus] - 1),
+        [nextStatus]: current[nextStatus] + 1,
+      }));
+    }
 
     const result = await setMemoStatusAction(memo.id, nextStatus).catch(() => ({
       ok: false as const, message: "待办状态暂时无法保存，请重试",
     }));
     pendingStatusesRef.current.delete(memo.id);
     setPendingStatuses([...pendingStatusesRef.current]);
-    clearMemoCache();
+    if (!local || result.ok) clearMemoCache();
     if (!result.ok) {
       notifyFailure(result);
+      if (local) return;
       if (viewRef.current === previousView && filtersRef.current === previousFilters) {
         const missing = !itemsRef.current.some((item) => item.id === memo.id);
         setItems((current) => missing ? [...current, memo] : current.map((item) => item.id === memo.id ? memo : item));
@@ -419,8 +478,7 @@ export function MemosView({
         },
       });
     }
-    void load(viewRef.current, 0, true);
-    void refreshSummary();
+    refreshAfterWrite();
   }
 
   async function undoStatus(memo: Memo) {
@@ -430,9 +488,8 @@ export function MemosView({
       return;
     }
     clearMemoCache();
-    setTotals((current) => ({ ...current, inbox: current.inbox + 1, done: Math.max(0, current.done - 1) }));
-    void load(viewRef.current, 0, true);
-    void refreshSummary();
+    if (!local) setTotals((current) => ({ ...current, inbox: current.inbox + 1, done: Math.max(0, current.done - 1) }));
+    refreshAfterWrite();
   }
 
   async function handlePin(memo: Memo) {
@@ -441,7 +498,7 @@ export function MemosView({
     const hadFocus = document.activeElement === button;
     pendingPinsRef.current.add(memo.id);
     setPendingPins([...pendingPinsRef.current]);
-    clearMemoCache();
+    if (!local) clearMemoCache();
     requestRef.current += 1;
     pendingRequestRef.current = false;
     setLoadingMore(false);
@@ -452,7 +509,12 @@ export function MemosView({
     if (hadFocus && (document.activeElement === button || document.activeElement === document.body)) pinFocusRef.current = memo.id;
     pendingPinsRef.current.delete(memo.id);
     setPendingPins([...pendingPinsRef.current]);
-    clearMemoCache();
+    if (!local || result.ok) clearMemoCache();
+    if (local) {
+      if (result.ok) void refresh();
+      else notifyFailure(result);
+      return;
+    }
     if (!result.ok) notifyFailure(result);
     else setItems((current) => current.map((item) => item.id === memo.id
       ? { ...item, pinnedAt: result.memo.pinnedAt, updatedAt: result.memo.updatedAt } : item));
@@ -464,15 +526,16 @@ export function MemosView({
     const result = await updateMemoAction(editing.id, input).catch(() => ({ ok: false as const, message: "随记暂时无法保存，请重试" }));
     if (!result.ok) return result;
     clearMemoCache();
-    updateTagCounts(editing.tags, result.memo.tags, editing.status === "note" ? "note" : "todo");
-    const matchesView = viewRef.current === "all" || viewRef.current === "today" || viewRef.current === result.memo.status;
-    setItems((current) => matchesView
-      ? current.map((item) => (item.id === result.memo.id ? result.memo : item))
-      : current.filter((item) => item.id !== result.memo.id));
-    if (!matchesView) setTotal((value) => Math.max(0, value - 1));
+    if (!local) {
+      updateTagCounts(editing.tags, result.memo.tags, editing.status === "note" ? "note" : "todo");
+      const matchesView = viewRef.current === "all" || viewRef.current === "today" || viewRef.current === result.memo.status;
+      setItems((current) => matchesView
+        ? current.map((item) => (item.id === result.memo.id ? result.memo : item))
+        : current.filter((item) => item.id !== result.memo.id));
+      if (!matchesView) setTotal((value) => Math.max(0, value - 1));
+    }
     setEditing(null);
-    void load(viewRef.current, 0, true);
-    void refreshSummary();
+    refreshAfterWrite();
     return result;
   }
 
@@ -487,18 +550,19 @@ export function MemosView({
       return;
     }
     clearMemoCache();
-    updateTagCounts(deleting.tags, [], deleting.status === "note" ? "note" : "todo");
-    setItems((current) => current.filter((item) => item.id !== id));
-    setTotal((value) => Math.max(0, value - 1));
-    setTotals((current) => ({ ...current, [deleting.status]: Math.max(0, current[deleting.status] - 1) }));
+    if (!local) {
+      updateTagCounts(deleting.tags, [], deleting.status === "note" ? "note" : "todo");
+      setItems((current) => current.filter((item) => item.id !== id));
+      setTotal((value) => Math.max(0, value - 1));
+      setTotals((current) => ({ ...current, [deleting.status]: Math.max(0, current[deleting.status] - 1) }));
+    }
     setDeleting(null);
-    void load(viewRef.current, 0, true);
-    void refreshSummary();
+    refreshAfterWrite();
   }
 
   const changingQuery = serializeMemoUrlState(state) !== appliedStateRef.current;
-  const busy = loading || changingQuery;
-  const expired = error?.code === "UNAUTHENTICATED";
+  const busy = local ? !filtered : loading || changingQuery;
+  const expired = sessionExpired || error?.code === "UNAUTHENTICATED";
   const hasMore = !busy && !error && items.length < total;
   const hasFilters = Boolean(appliedQuery || tag || selectedDate);
   const localIds = new Set(outbox.records.map((row) => row.memo.id));
@@ -525,8 +589,9 @@ export function MemosView({
     const currentType = viewRef.current === "note" ? "note" : viewRef.current === "inbox" || viewRef.current === "done" ? "todo" : filtersRef.current.tagType;
     // Legacy unscoped tag links are narrowed to the renamed category.
     if (filtersRef.current.tag === from && (!currentType || currentType === managingTags)) update({ tag: to, tagType: managingTags }, "replace");
-    else void load(viewRef.current, 0, true);
-    void refreshSummary();
+    else if (!local) void load(viewRef.current, 0, true);
+    if (local) void refresh();
+    else void refreshSummary();
     return result;
   }
 
@@ -655,7 +720,7 @@ export function MemosView({
             type="button"
             className="btn btn-secondary mx-auto mt-6"
             disabled={loadingMore || refreshing}
-            onClick={() => void load(view, items.length)}
+            onClick={() => local ? setVisibleCount((count) => count + MEMO_PAGE_SIZE) : void load(view, items.length)}
           >
             {loadMoreError ? "加载失败，点击重试" : loadingMore ? "加载中…" : "加载更多"}
           </button>
@@ -675,7 +740,7 @@ export function MemosView({
           onClose={() => setComposing(false)}
         />
       )}
-      {!expired && calendarOpen && <MemoDatePicker userId={userId} value={selectedDate} onSelect={selectDate} onClose={() => setCalendarOpen(false)} />}
+      {!expired && calendarOpen && <MemoDatePicker dataset={dataset} userId={userId} value={selectedDate} onSelect={selectDate} onClose={() => setCalendarOpen(false)} />}
       {!expired && managingTags && <MemoTagManagerDialog type={managingTags} tags={suggestionsFor(managingTags).filter((item) => item.count > 0)} onRename={renameTag} onClose={() => setManagingTags(null)} />}
       {!expired && editing && (
         <MemoEditDialog

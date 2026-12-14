@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { countMemos, countMemoTotals, listMemos } from "@/server/db/memos";
+import { countMemos, countMemoTotals, listMemoDataset, listMemos } from "@/server/db/memos";
 import MemosPage from "./page";
 
 vi.mock("@/features/auth/actions", () => ({ requirePageUser: vi.fn(async () => ({ id: "user-a", email: "preview@example.com" })) }));
 vi.mock("@/server/db/memos", () => ({
+  listMemoDataset: vi.fn(async () => null),
   listMemos: vi.fn(async () => []), countMemos: vi.fn(async () => 9), listMemoTags: vi.fn(async () => []),
   countMemoTotals: vi.fn(async () => ({ note: 9, inbox: 9, done: 9, today: 5 })),
 }));
@@ -20,6 +21,23 @@ describe("memos server page", () => {
     vi.setSystemTime(new Date("2026-12-10T15:30:00Z"));
   });
   afterEach(() => vi.useRealTimers());
+
+  it("derives the first page and counts at the 2,000 record limit", async () => {
+    const items = Array.from({ length: 2000 }, (_, index) => ({
+      id: String(index), body: "test", tags: ["tag"], userId: "user-a", status: "note" as const,
+      createdAt: todayRange.createdFrom, updatedAt: todayRange.createdFrom, sourceUrl: null, pinnedAt: null, doneAt: null,
+    }));
+    vi.mocked(listMemoDataset).mockResolvedValueOnce(items);
+    const page = await MemosPage({ searchParams: Promise.resolve({ q: "TEST" }) });
+    expect(page.props.initialDataset).toBe(items);
+    expect(page.props.initialItems).toHaveLength(20);
+    expect(page.props.initialTotal).toBe(2000);
+    expect(page.props.initialToday.total).toBe(2000);
+    expect(page.props.initialTags[0].count).toBe(2000);
+    expect(listMemos).not.toHaveBeenCalled();
+    expect(countMemos).not.toHaveBeenCalled();
+    expect(countMemoTotals).not.toHaveBeenCalled();
+  });
 
   it("passes the Shanghai day's count and range so the browser can skip its first summary request", async () => {
     const page = await MemosPage({ searchParams: Promise.resolve({}) });

@@ -1158,6 +1158,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 
 | `mode` | `input` | 成功返回 |
 | --- | --- | --- |
+| `dataset` | 可省略 | `{ ok: true, items: Memo[] \| null, fetchedAt: number }`，当前账号最多 2,000 条时返回全部随记，超限返回 `null` 并回退分页。`fetchedAt` 为服务端毫秒时间戳，响应使用 `Cache-Control: private, no-store` |
 | `list` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, tagType?: "note" \| "todo", offset: number }`，q trim 后最多 120 字符，offset 为 0–100000 的整数 | `{ ok: true, items, total }`，固定每页 20 条；`total` 为匹配筛选的数量 |
 | `summary` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { note, inbox, done, today }, tags }`，与当前列表搜索、标签及分页无关 |
 | `days` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，日期无记录时省略该行，无随记时 `firstCreatedAt` 为 `null` |

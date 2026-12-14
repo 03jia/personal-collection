@@ -3,6 +3,7 @@ import { readMemos } from "@/features/memos/reads";
 import { GET } from "./route";
 
 const {
+  datasetMock,
   requireUserMock,
   listMemosMock,
   countMemosMock,
@@ -11,6 +12,7 @@ const {
   listMemoDaysMock,
   getFirstMemoCreatedAtMock,
 } = vi.hoisted(() => ({
+  datasetMock: vi.fn(),
   requireUserMock: vi.fn(),
   listMemosMock: vi.fn(),
   countMemosMock: vi.fn(),
@@ -20,8 +22,20 @@ const {
   getFirstMemoCreatedAtMock: vi.fn(),
 }));
 
+const { limit } = vi.hoisted(() => ({ limit: vi.fn() }));
+vi.mock("@/server/db/client", () => ({
+  getDb: () => ({
+    select() { return this; },
+    from() { return this; },
+    where() { return this; },
+    orderBy() { return this; },
+    limit,
+  }),
+}));
+
 vi.mock("@/server/auth/session", () => ({ requireUser: requireUserMock }));
 vi.mock("@/server/db/memos", () => ({
+  listMemoDataset: datasetMock,
   listMemos: listMemosMock,
   countMemos: countMemosMock,
   countMemoTotals: countMemoTotalsMock,
@@ -70,11 +84,30 @@ describe("GET /api/memos", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(["list", "summary", "days"])("returns a private 401 before the %s query when the view belongs to an older session", async (mode) => {
+  it.each([2000, 2001])("loads one extra row to detect overflow at %i records", async (size) => {
+    const db = await vi.importActual<typeof import("@/server/db/memos")>("@/server/db/memos");
+    limit.mockResolvedValue(Array(size).fill({ ...memo, createdAt: new Date(), updatedAt: new Date() }));
+    const result = await db.listMemoDataset(userId);
+    expect(limit).toHaveBeenCalledWith(2001);
+    if (size === 2000) expect(result).toHaveLength(size);
+    else expect(result).toBeNull();
+  });
+
+  it.each([true, false])("returns a private dataset or overflow marker, overflow=%s", async (overflow) => {
+    const items = overflow ? null : [memo];
+    datasetMock.mockResolvedValue(items);
+    const response = await get("dataset", undefined);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ ok: true, items, fetchedAt: expect.any(Number) });
+    expect(datasetMock).toHaveBeenCalledWith(userId);
+  });
+
+  it.each(["dataset", "list", "summary", "days"])("returns a private 401 before the %s query when the view belongs to an older session", async (mode) => {
     const response = await get(mode, {}, staleId);
     expect(response.status).toBe(401);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     await expect(response.json()).resolves.toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+    expect(datasetMock).not.toHaveBeenCalled();
     expect(listMemosMock).not.toHaveBeenCalled();
     expect(countMemosMock).not.toHaveBeenCalled();
     expect(countMemoTotalsMock).not.toHaveBeenCalled();
