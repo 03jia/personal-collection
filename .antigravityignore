@@ -1,0 +1,24 @@
+# 依赖与构建产物
+node_modules/
+.next/
+out/
+build/
+.vercel/
+coverage/
+*.tsbuildinfo
+
+# 体积大的锁文件与图片/截图素材
+package-lock.json
+docs/screenshots/
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.ico
+
+# 本地敏感文件与工具目录
+.env
+.env.*
+.claude/
+.DS_Store
