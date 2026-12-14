@@ -194,6 +194,13 @@ describe("CollectionView folder view mode", () => {
     dialogState.onSaved = undefined;
   });
 
+  it("shows and clears a URL keyword without the old search field", async () => {
+    render(<CollectionView {...baseProps} initialUrlState={{ ...baseProps.initialUrlState, q: "note", all: true }} />);
+    expect(screen.getByLabelText("清除搜索筛选")).toHaveTextContent("note");
+    await userEvent.setup().click(screen.getByLabelText("清除搜索筛选"));
+    expect(screen.queryByLabelText("清除搜索筛选")).toBeNull();
+  });
+
   it("reloads the current list after the bookmark dialog saves", async () => {
     render(<CollectionView {...baseProps} />);
     const calls = vi.mocked(useHotkey).mock.calls.filter((call) => call[0] === "n");

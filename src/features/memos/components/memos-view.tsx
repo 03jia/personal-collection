@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
-import { CalendarIcon, CloseIcon, NotebookPenIcon, PinIcon } from "@/components/icons";
+import { CalendarIcon, CloseIcon, ListIcon, NotebookPenIcon, PinIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
-import { TopbarSearch } from "@/components/topbar-search";
 import { CollectionLoadError } from "@/features/collection/components/collection-parts";
 import type { PublicSettings } from "@/features/settings/types";
 import {
@@ -22,6 +21,7 @@ import type { MemoDateRange, MemoTotals, MemoViewFilter } from "@/features/memos
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { notifyFailure } from "@/lib/action-feedback";
 import { computeMemoTags, computeMemoTotals, filterMemos } from "../filter";
+import { readPreference, writePreference } from "@/lib/preferences";
 import { broadcastChange } from "@/lib/cache-sync";
 import { setMemosInbox } from "./memos-inbox-store";
 import { useMemoDataset } from "./use-memo-dataset";
@@ -39,6 +39,10 @@ import { MemoTagManagerDialog } from "./memo-tag-manager-dialog";
 import { listLocalMemos } from "../local-outbox";
 
 type MemoDayGroup = { dateKey: string; label: string; weekday: string; items: Memo[] };
+const densityOptions = [
+  { value: "stream", label: "阅读流", short: "阅读", Icon: NotebookPenIcon },
+  { value: "list", label: "紧凑列表", short: "列表", Icon: ListIcon },
+] as const;
 const viewLabels = { all: "全部随记", note: "笔记", inbox: "待处理", done: "已完成", today: "今日记录" };
 
 function groupByCreatedDate(items: Memo[], timeZone: string): MemoDayGroup[] {
@@ -100,10 +104,13 @@ export function MemosView({
   const overflow = fresh?.items === null;
   const { state, update } = useMemoUrlState(initialState);
   const { view, tag, tagType, date: selectedDate } = state;
+  const [density, setDensity] = useState<"stream" | "list">("stream");
+  useEffect(() => {
+    setDensity(readPreference("pc.view.memos", ["stream", "list"] as const, "stream"));
+  }, []);
   const [captureEntry, setCaptureEntry] = useState<"note" | "inbox">("note");
   const activeCapture = view === "note" ? "note" : view === "inbox" || view === "done" ? "inbox" : captureEntry;
-  const [query, setQuery] = useState(initialState.q);
-  const appliedQuery = local ? query.trim() : state.q;
+  const appliedQuery = state.q;
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [composing, setComposing] = useState(false);
   const [pageItems, setItems] = useState(initialItems);
@@ -126,14 +133,14 @@ export function MemosView({
   const [timeZone, setTimeZone] = useState("UTC");
   const [dayRange, setDayRange] = useState<MemoDateRange>();
   const [visibleCount, setVisibleCount] = useState(MEMO_PAGE_SIZE);
-  const filterKey = serializeMemoUrlState({ ...state, q: query.trim() });
+  const filterKey = serializeMemoUrlState(state);
   useEffect(() => { setVisibleCount(MEMO_PAGE_SIZE); }, [filterKey]);
 
   // 日期筛选等挂载后拿到设备时区再计算，首帧沿用服务端结果。
   const filtered = useMemo(() => {
     if (!dataset || (!dayRange && (state.view === "today" || state.date))) return;
-    return filterMemos(dataset, toMemoQuery({ ...state, q: query.trim() }, dayRange));
-  }, [dataset, state, query, dayRange]);
+    return filterMemos(dataset, toMemoQuery(state, dayRange));
+  }, [dataset, state, dayRange]);
   const items = useMemo(() => filtered?.slice(0, visibleCount) ?? pageItems, [filtered, visibleCount, pageItems]);
   const total = filtered?.length ?? pageTotal;
   const totals = useMemo(() => {
@@ -335,7 +342,6 @@ export function MemosView({
     if (key === appliedStateRef.current) return;
     appliedStateRef.current = key;
     viewRef.current = state.view;
-    if (!local || state.q !== filtersRef.current.q) setQuery(state.q);
     filtersRef.current = state;
     if (!local) void load(state.view);
   }, [state, load, local]);
@@ -362,15 +368,6 @@ export function MemosView({
     return () => clearTimeout(timer);
   }, [load, refreshSummary, local, overflow]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const next = query.trim();
-      if (next === filtersRef.current.q) return;
-      update({ q: next }, "replace");
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [query, update]);
-
   function selectTag(name?: string, type?: MemoTagType) {
     const currentType = viewRef.current === "note" ? "note" : viewRef.current === "inbox" || viewRef.current === "done" ? "todo" : filtersRef.current.tagType;
     const next = filtersRef.current.tag === name && currentType === type ? undefined : name;
@@ -378,7 +375,6 @@ export function MemosView({
   }
 
   function clearFilters() {
-    setQuery("");
     update({ q: "", tag: undefined, tagType: undefined, date: undefined }, "push");
   }
 
@@ -650,10 +646,23 @@ export function MemosView({
   }
 
   const renderItem = (memo: Memo) => (
-    <MemoItem key={memo.id} memo={memo} statusPending={pendingStatuses.includes(memo.id)} pinPending={pendingPins.includes(memo.id)}
+    <MemoItem density={density} key={memo.id} memo={memo} statusPending={pendingStatuses.includes(memo.id)} pinPending={pendingPins.includes(memo.id)}
       onStatus={(_id, next) => void handleStatus(memo, next)} onPin={(item) => void handlePin(item)}
       onEdit={setEditing} onDelete={(item) => { if (!deletingRef.current) setDeleting(item); }} activeTag={!tagType || tagType === (memo.status === "note" ? "note" : "todo") ? tag : undefined} onTag={(name) => selectTag(name, memo.status === "note" ? "note" : "todo")} />
   );
+  const listClass = density === "list" ? "memo-compact-list" : "memo-stream";
+  function renderDay(items: Memo[]) {
+    if (density === "list") return <div className="memo-compact-list">{items.map(renderItem)}</div>;
+    const todos = items.filter(item => item.status !== "note");
+    const notes = items.filter(item => item.status === "note");
+    return (
+      <>
+        {todos.length > 0 && <div className="memo-todo-group">{todos.map(renderItem)}</div>}
+        {notes.length > 0 && <div className="memo-stream">{notes.map(renderItem)}</div>}
+      </>
+    );
+  }
+
   return (
     <CollectionShell
       sidebar={{
@@ -663,21 +672,9 @@ export function MemosView({
         onMemoTag: selectTag, onManageMemoTags: setManagingTags,
       }}
       path={[{ id: view, name: viewLabels[view] }]}
-      onRoot={() => { setQuery(""); update({ ...DEFAULT_MEMO_URL_STATE, tag: undefined, date: undefined }, "push"); }}
+      onRoot={() => { update({ ...DEFAULT_MEMO_URL_STATE, tag: undefined, date: undefined }, "push"); }}
       count={busy || expired ? null : total}
-      search={
-        <TopbarSearch
-          live
-          value={query}
-          onChange={setQuery}
-          onSearch={() => {
-            const next = query.trim();
-            if (next !== filtersRef.current.q) update({ q: next }, "replace");
-          }}
-          placeholder="搜索正文或来源链接"
-          ariaLabel="搜索随记"
-        />
-      }
+      onSearch={(q) => update({ q }, "replace")}
       primary={{
         label: "写随记",
         icon: <NotebookPenIcon size={14} />,
@@ -693,14 +690,39 @@ export function MemosView({
       </>}
       contentClassName="memo-page"
     >
+        <div className="memo-toolbar">
+          {(view === "inbox" || view === "done") && (
+            <div className="segmented" role="group" aria-label="待办状态">
+              {(["inbox", "done"] as const).map(status => (
+                <button key={status} type="button" className="text-sm" aria-label={viewLabels[status]} aria-pressed={view === status}
+                  data-active={view === status} onClick={() => selectView(status)}>
+                  <span>{viewLabels[status]} <span className="font-mono text-xs opacity-80">{totals[status]}</span></span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="segmented ml-auto" role="group" aria-label="视图密度">
+            {densityOptions.map(({ value, label, short, Icon }) => (
+              <button key={value} type="button" aria-label={label} aria-pressed={density === value}
+                data-active={density === value} onClick={() => {
+                  setDensity(value);
+                  writePreference("pc.view.memos", value);
+                }}>
+                <Icon size={14} />
+                <span className="hidden sm:inline">{label}</span>
+                <span className="sm:hidden">{short}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         {!expired && outbox.records.length > 0 && (
           <section className="memo-day-group memo-local" aria-labelledby="memo-local-heading">
             <div className="memo-day-heading">
               <h2 id="memo-local-heading">仅保存在此设备 · 等待同步</h2>
             </div>
-            <div className="memo-list">
+            <div className={listClass}>
               {[...outbox.records].reverse().map((row) => (
-                <MemoItem key={row.memo.id} memo={row.memo}
+                <MemoItem density={density} key={row.memo.id} memo={row.memo}
                   syncState={outbox.syncingId === row.memo.id ? "syncing" : row.error ? "failed" : "pending"}
                   syncError={row.error} onRetry={() => outbox.retry(row.memo.id)}
                   onStatus={() => {}} onEdit={() => {}} onDelete={() => {}} onPin={() => {}} onTag={() => {}} />
@@ -715,7 +737,9 @@ export function MemosView({
               <span className="min-w-0 truncate">{tagType ? `${tagType === "note" ? "笔记" : "待办"} · ` : ""}{tag}</span><CloseIcon size={12} className="shrink-0" />
             </button>}
             {selectedDate && <button type="button" className="chip chip-active" aria-label="清除日期筛选" onClick={() => selectDate()}><CalendarIcon size={12} />{selectedDate}<CloseIcon size={12} /></button>}
-            {appliedQuery && <span className="min-w-0 truncate text-[12px] text-muted" title={appliedQuery}>搜索：{appliedQuery}</span>}
+            {appliedQuery && <button type="button" aria-label="清除搜索筛选" className="chip chip-active max-w-full" onClick={() => update({ q: "" }, "replace")}>
+              <span className="truncate">搜索：{appliedQuery}</span><CloseIcon size={12} />
+            </button>}
             <button type="button" className="shrink-0 text-[12px] text-muted hover:text-ink" onClick={clearFilters}>清除全部</button>
           </div>
         )}
@@ -742,7 +766,7 @@ export function MemosView({
                   <h2 id="memo-pinned-heading"><PinIcon size={15} />置顶笔记</h2>
                   <span className="memo-tag-count">{pinnedItems.length} 条</span>
                 </div>
-                <div className="memo-list">{pinnedItems.map(renderItem)}</div>
+                <div className={listClass}>{pinnedItems.map(renderItem)}</div>
               </section>
             )}
             {dayGroups.map((group) => (
@@ -763,9 +787,7 @@ export function MemosView({
                     </time>
                   </h2>
                 </div>
-                <div className="memo-list">
-                  {group.items.map(renderItem)}
-                </div>
+                {renderDay(group.items)}
               </section>
             ))}
           </div>

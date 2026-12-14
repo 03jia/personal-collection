@@ -10,7 +10,8 @@ vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialo
 vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn(), renameFolderAction: vi.fn(), deleteFolderAction: vi.fn() }));
 vi.mock("@/features/collection/reads", () => ({ readBookmarks: vi.fn() }));
 
-const site: ShellNavConfig = {
+const site: ShellNavConfig & { userId: string } = {
+  userId: "owner",
   kind: "site", email: "test@example.com",
   settings: { displayName: null, avatarUrl: null },
   folders: [{ id: "design", name: "设计", parentId: null, position: 0, count: 1 }],
@@ -19,7 +20,8 @@ const site: ShellNavConfig = {
   onFolder: vi.fn(), onTag: vi.fn(), onAll: vi.fn(),
 };
 
-const memos: ShellNavConfig = {
+const memos: ShellNavConfig & { userId: string } = {
+  userId: "owner",
   kind: "memos", email: "test@example.com",
   settings: { displayName: null, avatarUrl: null },
   tags: [], tag: null, onTag: vi.fn(),
@@ -29,7 +31,7 @@ const memos: ShellNavConfig = {
 
 function renderShell(props: Partial<React.ComponentProps<typeof CollectionShell>> = {}) {
   return render(
-    <CollectionShell sidebar={site} path={[]} onRoot={vi.fn()} search={null} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }} {...props}>
+    <CollectionShell sidebar={site} path={[]} onRoot={vi.fn()} onSearch={vi.fn()} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }} {...props}>
       内容
     </CollectionShell>,
   );
@@ -87,4 +89,23 @@ it("shows the current location as the page heading with its count", () => {
 it("keeps the quick theme shortcut in the topbar after the sidebar is retired", () => {
   renderShell();
   expect(screen.getByRole("button", { name: /切换到(深色|浅色)模式/ })).toBeInTheDocument();
+});
+
+it("keeps discovery out of Skills navigation and search out of the Dock", () => {
+  renderShell({ sidebar: { ...site, kind: "skill" } });
+  expect(screen.getByRole("button", { name: "全局搜索" })).toHaveTextContent("⌘K");
+  expect(screen.queryByRole("button", { name: /发现/ })).toBeNull();
+  expect(document.querySelector(".app-dock input")).toBeNull();
+});
+
+it("offers four memo controls and keeps the todo chip active for done items", async () => {
+  renderShell({ sidebar: { ...memos, memoView: "done" } });
+  const nav = within(screen.getByRole("navigation", { name: "随记导航" }));
+  expect(nav.getAllByRole("button")).toHaveLength(4);
+  expect(nav.queryByText("今日记录")).toBeNull();
+  for (const [name, view] of [["全部", "all"], ["笔记", "note"], ["待办", "inbox"]]) {
+    await userEvent.setup().click(nav.getByRole("button", { name }));
+    expect(memos.onMemoView).toHaveBeenLastCalledWith(view);
+  }
+  expect(nav.getByRole("button", { name: "待办" })).toHaveAttribute("aria-current", "page");
 });

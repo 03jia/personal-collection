@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   BookmarkIcon,
+  CloseIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
@@ -32,7 +33,6 @@ import {
 } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { FolderWall } from "./folder-wall";
-import { TopbarSearch } from "@/components/topbar-search";
 import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
 import {
   CollectionLoadError,
@@ -91,7 +91,6 @@ export function CollectionView(props: Props) {
   const { folders, tags, unfiledCount, stats } = fresh ?? props;
 
   const { state, update } = useCollectionUrlState(kind, SITE_URL_FALLBACK, initialUrlState);
-  const [query, setQuery] = useState(state.q);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [dialog, setDialog] = useState<{ mode: "create" } | { mode: "edit"; item: Bookmark } | null>(
     null,
@@ -99,7 +98,6 @@ export function CollectionView(props: Props) {
   const [importOpen, setImportOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
   const [visibleFolders, setVisibleFolders] = useState(folders);
 
   useEffect(() => {
@@ -120,10 +118,6 @@ export function CollectionView(props: Props) {
       : rawFolder;
 
   const { path, childFolders } = useFolderNavigation(visibleFolders, folder);
-
-  useEffect(() => {
-    setQuery(state.q);
-  }, [state.q]);
 
   useEffect(() => {
     if (rawFolder && rawFolder !== UNFILED && folder === null) {
@@ -215,7 +209,6 @@ export function CollectionView(props: Props) {
 
   function goToRoot() {
     update({ folder: null, tag: null, q: "", all: false }, "push");
-    setQuery("");
     setSelected(new Set());
     setSelecting(false);
   }
@@ -223,7 +216,6 @@ export function CollectionView(props: Props) {
   /** 「全部」列表（all=1）；步骤 4 起根目录为文件夹墙，两者由此区分。 */
   function showAll() {
     update({ folder: null, tag: null, q: "", all: true }, "push");
-    setQuery("");
   }
 
   function addVisibleFolder(folder: {
@@ -300,22 +292,7 @@ export function CollectionView(props: Props) {
       }}
       path={trail}
       count={wallMode ? stats.total : loading ? null : total}
-      search={
-        <TopbarSearch
-          ref={searchRef}
-          value={query}
-          appliedValue={appliedQuery}
-          total={total}
-          onChange={setQuery}
-          onSearch={() => {
-            const next = query.trim();
-            update({ q: next }, "replace");
-            setQuery(next);
-          }}
-          placeholder="搜索标题、网址、标签或备注"
-          ariaLabel="搜索收藏"
-        />
-      }
+      onSearch={(q) => update({ q, all: true, tag: null, folder: null }, "push")}
       primary={{
         label: "新增收藏",
         icon: <PlusIcon size={14} />,
@@ -381,6 +358,11 @@ export function CollectionView(props: Props) {
         </>
       }
     >
+      {appliedQuery && (
+        <button type="button" className="chip chip-active mb-3 max-w-full" aria-label="清除搜索筛选" onClick={() => update({ q: "" }, "replace")}>
+          <span className="truncate">搜索：{appliedQuery}</span><CloseIcon size={12} />
+        </button>
+      )}
       <div className="command-deck">
         <div className="command-tools">
           <select
@@ -539,15 +521,15 @@ export function CollectionView(props: Props) {
               <EmptyState
                 icon={<InboxIcon size={22} />}
                 title={
-                  query || tag || folder ? "没有匹配的收藏" : "还没有收藏"
+                  appliedQuery || tag || folder ? "没有匹配的收藏" : "还没有收藏"
                 }
                 description={
-                  query || tag || folder
+                  appliedQuery || tag || folder
                     ? "换个关键词，或清除文件夹与标签筛选。"
                     : "粘贴一个网址，自动读取标题、摘要与封面。"
                 }
                 actions={
-                  query || tag || folder || kind !== "site" ? (
+                  appliedQuery || tag || folder || kind !== "site" ? (
                   <button
                     type="button"
                     onClick={goToRoot}

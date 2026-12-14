@@ -109,6 +109,7 @@ export function MemoDatePicker({ dataset, userId, value, onSelect, onClose }: {
         {error && <p role="alert" className="mt-3 text-[13px] text-accent">{error} <button type="button" className="underline underline-offset-4" onClick={() => setRetry((value) => value + 1)}>重试</button></p>}
         <div className="memo-calendar-footer">
           <p aria-live="polite">{loading ? "正在读取记录数…" : error ? "统计未加载" : firstDate ? `本月 ${monthly.inbox} / ${monthly.total}` : "暂无记录"}</p>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={value === today} onClick={() => onSelect(localDateKey())}>今天</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => onSelect(undefined)}>不限日期</button>
         </div>
       </div>

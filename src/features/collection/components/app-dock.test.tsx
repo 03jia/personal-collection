@@ -186,12 +186,13 @@ it.each([0, undefined])("does not invent a badge when inbox is %s", (memosInbox)
   expect(screen.getByRole("link", { name: "我的" })).toHaveAttribute("aria-current", "page");
 });
 
-it("renders the page's search and primary action slots only when given", () => {
+it("separates navigation and the sole Skills action without a search box", () => {
   const { rerender, container } = render(<AppDock active="me" />);
   expect(container.querySelector(".dock-divider")).toBeNull();
-  rerender(<AppDock active="site" search={<input aria-label="搜索收藏" />} primary={<button type="button">新增收藏</button>} />);
-  expect(screen.getByLabelText("搜索收藏")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "新增收藏" })).toBeInTheDocument();
+  rerender(<AppDock active="skill" primary={<button type="button">发现 Skill</button>} />);
+  expect(container.querySelector(".dock-divider")).toBeInTheDocument();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "发现 Skill" })).toBeInTheDocument();
 });
 
 it("shares counts by account and clears overrides on expiry and cache reset", () => {

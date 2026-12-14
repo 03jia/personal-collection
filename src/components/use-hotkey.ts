@@ -13,10 +13,11 @@ export function useHotkey(key: string, handler: () => void, enabled = true): voi
     if (!enabled) return;
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== key) return;
+      if (key === "Mod+k") {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
+      } else if (event.key !== key || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.isComposing || event.keyCode === 229) return;
       if (event.defaultPrevented) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (hasOpenDialog()) return;
 
       const target = event.target as HTMLElement | null;

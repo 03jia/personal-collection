@@ -1,11 +1,13 @@
 "use client";
 
-import { Fragment, useLayoutEffect, useRef } from "react";
+import { Fragment, useState, useLayoutEffect, useRef } from "react";
 import type { Bookmark } from "@/server/db/bookmarks";
 import { FolderGroups } from "./use-collection-dataset";
 import * as m from "motion/react-m";
 import { Brand } from "@/components/brand";
-import { ChevronIcon } from "@/components/icons";
+import { lazyDialog } from "@/components/lazy-dialog";
+import { useHotkey } from "@/components/use-hotkey";
+import { ChevronIcon, SearchIcon } from "@/components/icons";
 import { PrimaryAction, type PrimaryActionConfig } from "@/components/primary-action";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Topbar } from "@/components/topbar";
@@ -18,9 +20,22 @@ import { TagNavMenu } from "./tag-nav-menu";
 import { MemoTagNavMenu } from "@/features/memos/components/memo-tag-nav-menu";
 import type { ShellNavConfig } from "./shell-config";
 
+const GlobalSearchModal = lazyDialog(() => import("./global-search-modal").then(m => m.GlobalSearchModal));
+
+function GlobalSearchTrigger({ onOpen }: { onOpen: () => void }) {
+  useHotkey("/", onOpen);
+  useHotkey("Mod+k", onOpen);
+  return (
+    <button type="button" className="btn btn-secondary btn-sm global-search-trigger" aria-label="全局搜索"
+      aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K /" onClick={onOpen}>
+      <SearchIcon size={16} /><span>搜索</span><kbd className="topbar-kbd">⌘K</kbd>
+    </button>
+  );
+}
+
 const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", memos: "随记" } as const;
 
-type ShellNavigation = ShellNavConfig & { userId?: string; onFoldersChanged?: () => void };
+type ShellNavigation = ShellNavConfig & { userId: string; onFoldersChanged?: () => void };
 type Crumb = { id: string; name: string };
 
 /**
@@ -28,7 +43,7 @@ type Crumb = { id: string; name: string };
  * 侧栏已退役；文件夹、标签与管理入口都在顶部悬浮浮层里（手机为底部面板）。
  */
 export function CollectionShell({
-  sidebar, path, onRoot, onPathFolder, count, search, primary, tools, overlay, children,
+  sidebar, path, onRoot, onPathFolder, count, onSearch, primary, tools, overlay, children,
   groups, pending, rootLabel, contentClassName = "page-content",
 }: {
   groups?: ReadonlyMap<string, Bookmark[]>;
@@ -39,7 +54,7 @@ export function CollectionShell({
   onPathFolder?: (id: string) => void;
   /** 当前视图条数；null 表示加载中（显示 —），undefined 表示不显示。 */
   count?: number | null;
-  search: React.ReactNode;
+  onSearch: (q: string) => void;
   primary: PrimaryActionConfig;
   /** 顶部栏右侧的视图工具（排序、视图、日期）。 */
   tools?: React.ReactNode;
@@ -48,6 +63,7 @@ export function CollectionShell({
   rootLabel?: string;
   contentClassName?: string;
 }) {
+  const [searchOpen, setSearchOpen] = useState(false);
   // 分页回退时保留上次提交的正文，禁止对旧筛选结果执行操作。
   const previous = useRef(children);
   useLayoutEffect(() => {
@@ -70,6 +86,7 @@ export function CollectionShell({
           <ShellNav sidebar={sidebar} onRoot={onRoot} />
           <div className="app-topbar-tools">
             {tools}
+            <GlobalSearchTrigger onOpen={() => setSearchOpen(true)} />
             <ThemeToggle />
           </div>
         </div>
@@ -102,14 +119,16 @@ export function CollectionShell({
           {pending ? previous.current : children}
         </div>
       </main>
-      <AppDock userId={sidebar.userId} active={sidebar.kind} memosInbox={sidebar.memosInbox} search={search} primary={<PrimaryAction {...primary} placement="top" />} />
+      <AppDock userId={sidebar.userId} active={sidebar.kind} memosInbox={sidebar.memosInbox} primary={<PrimaryAction {...primary} placement="top" />} />
+      {searchOpen && <GlobalSearchModal key={sidebar.userId} userId={sidebar.userId} current={sidebar.kind}
+        onSearch={onSearch} onClose={() => setSearchOpen(false)} />}
       {overlay}
     </div>
   );
   return <FolderGroups value={groups}>{shell}</FolderGroups>;
 }
 
-/** 顶部类型导航：网站 / Skills 为「全部 ｜ (发现) ｜ 文件夹 ▾ ｜ 标签 ▾」；随记为视图胶囊 + 「标签 ▾」。 */
+/** 顶部类型导航：网站 / Skills 为「全部 ｜ 文件夹 ▾ ｜ 标签 ▾」；随记为视图胶囊 + 「标签 ▾」。 */
 function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavigation; onRoot: () => void }) {
   if (sidebar.kind === "memos") {
     const totals = sidebar.memoTotals;
@@ -118,20 +137,15 @@ function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavigation; onRoot: () =>
         key={view}
         label={label}
         count={count}
-        active={sidebar.memoView === view}
+        active={sidebar.memoView === view || (view === "inbox" && sidebar.memoView === "done")}
         onClick={() => sidebar.onMemoView(view)}
       />
     );
     return (
       <nav aria-label="随记导航" className="top-nav">
-        {chip("all", "全部随记", totals.note + totals.inbox + totals.done)}
+        {chip("all", "全部", totals.note + totals.inbox + totals.done)}
         {chip("note", "笔记", totals.note)}
-        <div role="group" aria-label="待办" className="top-nav-group">
-          <span className="top-nav-group-label" aria-hidden>待办<span className="top-nav-count">{totals.inbox + totals.done}</span></span>
-          {chip("inbox", "待处理", totals.inbox)}
-          {chip("done", "已完成", totals.done)}
-        </div>
-        {chip("today", "今日记录", totals.today)}
+        {chip("inbox", "待办", totals.inbox)}
         <MemoTagNavMenu
           tags={sidebar.memoTags}
           view={sidebar.memoView}
@@ -147,9 +161,6 @@ function ShellNav({ sidebar, onRoot }: { sidebar: ShellNavigation; onRoot: () =>
   return (
     <nav aria-label="收藏导航" className="top-nav">
       <NavChip label="全部" count={sidebar.stats.total} active={sidebar.allActive ?? (!sidebar.folder && !sidebar.tag)} onClick={sidebar.onAll ?? onRoot} />
-      {sidebar.onDiscover && (
-        <NavChip label="发现 Skills" active={Boolean(sidebar.discoverActive)} onClick={sidebar.onDiscover} />
-      )}
       <FolderNavMenu
         kind={sidebar.kind}
         userId={sidebar.userId}

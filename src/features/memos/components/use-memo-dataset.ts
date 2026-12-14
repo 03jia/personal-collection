@@ -22,7 +22,16 @@ type Seed = {
 // 回访复用后台读取或本地写入后的最新版本。
 const trackers = new Map<string, ReturnType<typeof createWriteTracker>>();
 const snapshots = new Map<string, Snapshot>();
-if (typeof window !== "undefined") subscribeMemoCache(() => { snapshots.clear(); trackers.clear(); });
+// 首屏数据不一定经过后台刷新，搜索也应能复用页面当前的数据集。
+const seeds = new Map<string, Pick<Snapshot, "items" | "fetchedAt">>();
+export function getCachedMemoDataset(userId: string) {
+  const key = userId;
+  const seed = seeds.get(key);
+  const latest = snapshots.get(key);
+  return (latest && latest.fetchedAt > (seed?.fetchedAt ?? 0) ? latest : seed)?.items ?? undefined;
+}
+
+if (typeof window !== "undefined") subscribeMemoCache(() => { snapshots.clear(); trackers.clear(); seeds.clear(); });
 
 export function useMemoDataset(props: Seed) {
   const { userId, initialDataset, initialFetchedAt = 0 } = props;
@@ -35,6 +44,11 @@ export function useMemoDataset(props: Seed) {
   const fresh = snapshot && snapshot.fetchedAt > initialFetchedAt ? snapshot : undefined;
   const dataset = expired ? undefined : fresh ? fresh.items ?? undefined : initialDataset;
   const fetchedAt = Math.max(fresh?.fetchedAt ?? initialFetchedAt, lastSync?.userId === userId ? lastSync.at : 0);
+
+  useEffect(() => {
+    if (expired) seeds.delete(key);
+    else seeds.set(key, { items: initialDataset ?? null, fetchedAt: initialFetchedAt });
+  }, [key, expired, initialDataset, initialFetchedAt]);
 
   function patch(update: (items: Memo[]) => Memo[], optimistic = false) {
     const latest = () => {

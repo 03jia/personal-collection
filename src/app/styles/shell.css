@@ -37,15 +37,20 @@
 
 @media (max-width: 767px) {
   .app-topbar > .app-brand {
-    display: none;
+    display: none !important;
   }
 
   .app-topbar > .top-nav {
     flex: 1 1 auto;
   }
 
-  .app-topbar-tools:empty {
-    display: none;
+  .app-topbar .app-topbar-tools {
+    flex-shrink: 0;
+    gap: 2px;
+  }
+
+  .app-topbar {
+    gap: 4px;
   }
 }
 
@@ -117,25 +122,6 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: color-mix(in srgb, var(--muted) 78%, transparent);
-}
-
-.top-nav-group {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 2px;
-  margin-inline: 4px;
-  padding-inline: 6px 2px;
-  border-inline: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-}
-
-.top-nav-group-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding-right: 4px;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* ---------- Path bar: first row of the content ---------- */
@@ -261,18 +247,6 @@
   background: var(--border);
 }
 
-.dock-search {
-  display: flex;
-  width: clamp(12rem, 22vw, 18rem);
-}
-
-.dock-search .topbar-search {
-  max-width: none;
-  height: 42px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--bg) 55%, var(--surface));
-}
-
 .app-dock .primary-action {
   height: 42px;
   border-radius: 12px;
@@ -307,7 +281,7 @@
 
   .app-dock {
     width: 100%;
-    gap: 4px;
+    gap: 6px;
     padding: 5px;
     border-radius: 16px;
   }
@@ -332,22 +306,6 @@
     top: 4px;
     right: 6px;
     font-size: 9.5px;
-  }
-
-  .dock-divider {
-    display: none;
-  }
-
-  .dock-search {
-    width: auto;
-  }
-
-  .dock-search .topbar-search.is-collapsed {
-    width: 44px;
-    height: 44px;
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
   }
 
   .app-dock .primary-action {

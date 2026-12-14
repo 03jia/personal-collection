@@ -22,6 +22,7 @@ function PaperClip() {
 
 export function MemoItem({
   memo,
+  density = "stream",
   onStatus,
   onEdit,
   onDelete,
@@ -35,6 +36,7 @@ export function MemoItem({
   onRetry,
 }: {
   memo: Memo;
+  density?: "stream" | "list";
   onStatus: (id: string, status: "inbox" | "done") => void;
   onEdit: (memo: Memo) => void;
   onDelete: (memo: Memo) => void;
@@ -53,6 +55,10 @@ export function MemoItem({
   const [canCollapse, setCanCollapse] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const isNote = memo.status === "note";
+  const compact = density === "list";
+  const card = isNote && !compact;
+  const variant = compact ? "memo-compact-row" : card ? "memo-note-card" : "memo-todo-row";
+  const statusLabel = memo.status === "done" ? "转回待处理" : "标记已完成";
   const sync = {
     pending: { Icon: HardDriveIcon, text: "仅本机", label: "仅本机保存 · 等待同步" },
     syncing: { Icon: CloudUploadIcon, text: "同步中", label: "本机已保存 · 正在同步" },
@@ -62,7 +68,7 @@ export function MemoItem({
 
   useEffect(() => {
     const element = bodyRef.current;
-    if (!element) return;
+    if (compact || !element) return;
     function measure() {
       if (!element) return;
       const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
@@ -72,37 +78,41 @@ export function MemoItem({
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(element);
     return () => observer?.disconnect();
-  }, [memo.body]);
+  }, [memo.body, compact]);
 
   return (
     // layoutId：置顶 / 取消置顶或同步完成在分区间移动时，卡片以弹簧滑到新位置；只动位置，不缩放正文。
     <m.article
       layout="position"
       layoutId={`memo-${memo.id}`}
-      className="memo-item"
+      className={`memo-item ${variant}`}
       data-kind={memo.status === "note" ? "note" : "todo"}
       data-pinned={memo.status === "note" && memo.pinnedAt ? "true" : undefined}
       data-done={memo.status === "done" ? "true" : undefined}
-      data-clip={isNote ? "true" : undefined}
-      whileHover={CARD_HOVER}
+      data-clip={card ? "true" : undefined}
+      whileHover={card ? CARD_HOVER : undefined}
       transition={spring}
     >
-      {isNote && <span className="memo-clip" aria-hidden="true"><PaperClip /></span>}
+      {card && <span className="memo-clip" aria-hidden="true"><PaperClip /></span>}
       <header className="memo-item-header">
-        <div className="memo-item-heading">
-          <span className="memo-kind" data-type={memo.status === "note" ? "note" : "todo"}>
-            {memo.status === "note" ? <NotebookPenIcon size={14} /> : <ListTodoIcon size={14} />}
-            {memo.status === "note" ? "笔记" : "待办"}
-          </span>
-          {memo.status === "done" && <span className="memo-done-label"><CheckIcon size={12} />已完成</span>}
-          {memo.status === "note" && (
-            <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button ml-auto" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
+        {!isNote && <span className="memo-kind sr-only"><ListTodoIcon size={14} />待办</span>}
+        {memo.status === "done" && <span className="sr-only">已完成</span>}
+        {isNote ? (
+          <div className="memo-item-heading">
+            <span className="memo-kind"><NotebookPenIcon size={14} /><span className={compact ? "sr-only" : undefined}>笔记</span></span>
+            <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
               title={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"} aria-pressed={Boolean(memo.pinnedAt)} aria-busy={pinPending}
               disabled={Boolean(syncState) || statusPending || pinPending} onClick={() => onPin(memo)}>
               <PinIcon size={14} />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <button type="button" className="icon-button memo-status-button" aria-label={statusLabel} title={statusLabel}
+            disabled={Boolean(syncState) || statusPending || pinPending}
+            onClick={() => onStatus(memo.id, memo.status === "inbox" ? "done" : "inbox")}>
+            <span aria-hidden="true">{memo.status === "done" && <CheckIcon size={14} />}</span>
+          </button>
+        )}
         <div className="memo-item-meta">
           <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
           <div className="memo-sync-state" role="status" aria-label={sync.label} title={sync.label} data-state={syncState ?? "synced"}>
@@ -110,12 +120,13 @@ export function MemoItem({
           </div>
         </div>
       </header>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <p ref={bodyRef} className={`memo-body whitespace-pre-wrap ${expanded ? "" : "is-collapsed"}`}>
+      <div className="memo-content">
+        <p ref={bodyRef} title={compact ? memo.body : undefined}
+          className={compact ? "memo-body truncate" : `memo-body whitespace-pre-wrap ${expanded ? "" : "is-collapsed"}`}>
           {/* 行内 span 承载删除线：完成时背景线从左到右逐行划过。 */}
           <span className="memo-body-text">{memo.body}</span>
         </p>
-        {canCollapse && (
+        {!compact && canCollapse && (
           <button
             type="button"
             className="self-start text-[12px] text-muted underline underline-offset-4 hover:text-ink"
@@ -130,14 +141,14 @@ export function MemoItem({
               href={source}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-8 max-w-full items-center gap-1.5 self-start text-[12px] text-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink"
+              className="memo-source inline-flex min-w-0 items-center gap-1.5 text-[12px] text-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink"
             >
               <span className="truncate">{domain}</span>
               <ArrowUpRightIcon size={12} className="shrink-0" />
             </a>
         )}
-        {memo.tags.length > 0 && <div className="mt-auto flex flex-wrap gap-1.5">
-          {memo.tags.map((tag) => (
+        {memo.tags.length > 0 && <div className="memo-item-tags">
+          {memo.tags.slice(0, compact ? 2 : undefined).map((tag) => (
             <button
               key={tag}
               type="button"
@@ -146,11 +157,13 @@ export function MemoItem({
               disabled={Boolean(syncState)}
               onClick={() => onTag(tag)}
               title={tag}
-              className={`chip min-h-8 max-w-full px-2.5 text-[11px] ${activeTag === tag ? "chip-active" : ""}`}
+              className={`chip px-2.5 text-[11px] ${activeTag === tag ? "chip-active" : ""}`}
             >
               <span className="truncate">{tag}</span>
             </button>
           ))}
+          {compact && memo.tags.length > 2 && <span className="hidden sm:inline">+{memo.tags.length - 2}</span>}
+          {compact && memo.tags.length > 1 && <span className="sm:hidden">+{memo.tags.length - 1}</span>}
         </div>}
       </div>
 
@@ -161,15 +174,6 @@ export function MemoItem({
       </div>}
 
       <div className="memo-item-actions">
-        {memo.status !== "note" && <button
-          type="button"
-          className="btn btn-sm btn-secondary memo-status-button"
-          disabled={Boolean(syncState) || statusPending || pinPending}
-          onClick={() => onStatus(memo.id, memo.status === "inbox" ? "done" : "inbox")}
-        >
-          <CheckIcon size={13} />
-          {memo.status === "done" ? "转回待处理" : "标记已完成"}
-        </button>}
         <button type="button" className="icon-button ml-auto" aria-label="编辑" title={syncState ? "云端同步后可编辑" : "编辑"} disabled={Boolean(syncState)} onClick={() => onEdit(memo)}>
           <PenIcon size={15} />
         </button>

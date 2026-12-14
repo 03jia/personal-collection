@@ -27,9 +27,6 @@ export type ShellNavConfig = SharedNavConfig &
         onAll?: () => void;
         /** 「全部」列表当前是否激活。 */
         allActive?: boolean;
-        /** Skills「发现 Skills」入口（打开搜索模态框）。 */
-        onDiscover?: () => void;
-        discoverActive?: boolean;
         folders: Folder[];
         folder: string | null;
         stats: { total: number; thisWeek: number };

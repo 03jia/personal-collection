@@ -19,7 +19,6 @@ type MockSidebar = {
   onFolder: (id: string | null) => void;
   onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
   onFolderDeleted?: (id: string) => void;
-  onDiscover?: () => void;
 };
 
 const shellState = vi.hoisted(() => ({
@@ -31,12 +30,12 @@ vi.mock("@/features/collection/components/collection-shell", () => ({
     sidebar,
     children,
     overlay,
-    search,
+    primary,
   }: {
     sidebar: MockSidebar;
     children: ReactNode;
     overlay?: ReactNode;
-    search?: ReactNode;
+    primary: { label: string; onClick: () => void };
   }) => {
     shellState.sidebar = sidebar;
     return (
@@ -46,7 +45,7 @@ vi.mock("@/features/collection/components/collection-shell", () => ({
             <span key={item.id} data-testid={`sidebar-folder-${item.id}`} />
           ))}
         </aside>
-        <header data-testid="topbar">{search}</header>
+        <button onClick={primary.onClick}>{primary.label}</button>
         <main data-testid="main">{children}</main>
         {overlay}
       </div>
@@ -147,21 +146,21 @@ describe("SkillsView", () => {
     expect(shellState.sidebar?.memosInbox).toBe(7);
   });
 
-  it("shows only the library search and exposes a discover entry", () => {
+  it("exposes only one discover action", () => {
     render(<SkillsView {...baseProps} />);
-    expect(screen.getByLabelText("搜索我的 Skills")).toBeInTheDocument();
+    expect(screen.queryByLabelText("搜索我的 Skills")).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(shellState.sidebar?.onDiscover).toBeTypeOf("function");
+    expect(screen.getByRole("button", { name: "发现 Skill" })).toBeInTheDocument();
   });
 
   it("opens discovery in a modal above the library and closes it", async () => {
     const user = userEvent.setup();
     render(<SkillsView {...baseProps} />);
-    await act(async () => shellState.sidebar?.onDiscover?.());
+    await user.click(screen.getByRole("button", { name: "发现 Skill" }));
     const dialog = await screen.findByRole("dialog", { name: "发现 Skills" });
     expect(within(dialog).getByLabelText("搜索 skills.sh")).toBeInTheDocument();
-    expect(screen.getByLabelText("搜索我的 Skills")).toBeInTheDocument();
+    expect(screen.queryByLabelText("搜索我的 Skills")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "关闭发现" }));
     expect(screen.queryByRole("dialog", { name: "发现 Skills" })).toBeNull();
   });
@@ -169,21 +168,22 @@ describe("SkillsView", () => {
   it("starts discovery with an empty field each time it opens", async () => {
     const user = userEvent.setup();
     render(<SkillsView {...baseProps} />);
-    await act(async () => shellState.sidebar?.onDiscover?.());
+    await user.click(screen.getByRole("button", { name: "发现 Skill" }));
     await user.type(await screen.findByLabelText("搜索 skills.sh"), "brain");
     expect(screen.getByLabelText("搜索 skills.sh")).toHaveValue("brain");
     await user.click(screen.getByRole("button", { name: "关闭发现" }));
-    await act(async () => shellState.sidebar?.onDiscover?.());
+    await user.click(screen.getByRole("button", { name: "发现 Skill" }));
     expect(await screen.findByLabelText("搜索 skills.sh")).toHaveValue("");
   });
 
-  it("keeps the library input while discovery opens and closes", async () => {
+  it("keeps the library keyword chip while discovery opens and closes", async () => {
     const user = userEvent.setup();
-    render(<SkillsView {...baseProps} />);
-    await user.type(screen.getByLabelText("搜索我的 Skills"), "note");
-    await act(async () => shellState.sidebar?.onDiscover?.());
+    render(<SkillsView {...baseProps} initialUrlState={{ ...baseProps.initialUrlState, q: "note" }} />);
+    await user.click(screen.getByRole("button", { name: "发现 Skill" }));
     await user.click(await screen.findByRole("button", { name: "关闭发现" }));
-    expect(screen.getByLabelText("搜索我的 Skills")).toHaveValue("note");
+    expect(screen.getByLabelText("清除搜索筛选")).toHaveTextContent("note");
+    await user.click(screen.getByLabelText("清除搜索筛选"));
+    expect(screen.queryByLabelText("清除搜索筛选")).toBeNull();
   });
 
   it("shows a created folder in the sidebar before refresh", async () => {

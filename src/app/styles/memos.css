@@ -1,6 +1,7 @@
 @layer components {
   .memo-page {
-    max-width: 88rem;
+    max-width: 50rem;
+    --memo-gap: 12px;
     margin: 0 auto;
     padding: 28px max(20px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   }
@@ -147,10 +148,7 @@
     border-top-style: dashed;
   }
 
-  .memo-item-header {
-    display: grid;
-    gap: 8px;
-  }
+  .memo-item-header { display: contents; }
 
   .memo-item-heading {
     display: flex;
@@ -169,14 +167,6 @@
     color: var(--ink);
     font-size: 12px;
     font-weight: 550;
-  }
-
-  .memo-done-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--muted);
-    font-size: 12px;
   }
 
   .memo-sync-state {
@@ -579,20 +569,53 @@
     margin-top: 12px;
   }
 
-  /* 便签瀑布流：纯 CSS 多列，一天之内按列阅读；不引入 JS 布局。 */
-  .memo-list {
-    columns: 1;
-    column-gap: 16px;
+  .memo-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
   }
 
-  .memo-list > .memo-item {
-    break-inside: avoid;
-    margin-bottom: 16px;
+  .memo-toolbar .segmented > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+
+  .memo-stream {
+    display: grid;
+    gap: var(--memo-gap);
+  }
+
+  .memo-todo-group + .memo-stream {
+    margin-top: var(--memo-gap);
+  }
+
+  .memo-todo-group,
+  .memo-compact-list,
+  .memo-local .memo-todo-row {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+
+  .memo-item + .memo-item:is(.memo-compact-row, .memo-todo-row) {
+    border-top: 1px solid var(--border);
+  }
+
+  .memo-day-group,
+  .memo-content,
+  .memo-body {
+    min-width: 0;
   }
 
   .memo-days {
     display: grid;
-    gap: 12px;
+    gap: 24px;
     margin-top: 18px;
   }
 
@@ -647,10 +670,14 @@
   }
 
   .memo-item {
-    display: flex;
+    display: grid;
     min-width: 0;
-    flex-direction: column;
-    gap: 16px;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .memo-note-card {
+    grid-template-columns: minmax(0, 1fr) auto;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     /* 暖白索引卡：纸纹（::before，与档案卡同一透明度）+ 受光内高光；悬浮位移由 motion 弹簧负责。 */
@@ -661,7 +688,7 @@
     transition: border-color 260ms ease, box-shadow 260ms ease, background-color 260ms ease;
   }
 
-  .memo-item::before {
+  .memo-note-card::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -674,7 +701,7 @@
   }
 
   /* 置顶笔记：微暖蜂蜜底与描边。 */
-  .memo-item[data-pinned="true"] {
+  .memo-note-card[data-pinned="true"] {
     border-color: color-mix(in srgb, var(--folder-4) 40%, var(--border));
     background-color: color-mix(in srgb, var(--folder-4) 12%, var(--surface));
   }
@@ -716,12 +743,6 @@
     }
   }
 
-  /* 待办：正文下铺与行高对齐的淡横格。 */
-  .memo-item[data-kind="todo"] .memo-body {
-    background-image: linear-gradient(to bottom, transparent calc(1lh - 1px), color-mix(in srgb, var(--folder-2) 24%, transparent) calc(1lh - 1px));
-    background-size: 100% 1lh;
-  }
-
   /* 完成：删除线从左到右逐行划过，正文转为 muted。 */
   .memo-body-text {
     background: linear-gradient(currentColor, currentColor) no-repeat 0 58% / 0 1px;
@@ -740,7 +761,7 @@
     }
   }
 
-  .memo-item:focus-within {
+  .memo-note-card:focus-within {
     border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
   }
 
@@ -748,7 +769,6 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
     color: var(--muted);
     font-size: 12px;
@@ -757,14 +777,6 @@
   .memo-pin-button[aria-pressed="true"] {
     background: var(--subtle);
     color: var(--ink);
-  }
-
-  @media (max-width: 640px),
-  (pointer: coarse) {
-    .memo-pin-button {
-      min-width: 44px;
-      min-height: 44px;
-    }
   }
 
   .memo-body {
@@ -781,33 +793,123 @@
     -webkit-line-clamp: 6;
   }
 
-  /* 底部操作：图标靠右成组；处理按钮在窄卡独占一行，1440px 起同行靠左。 */
+  .memo-note-card .memo-item-heading {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+
+  .memo-note-card .memo-content { grid-row: 2; }
+  .memo-note-card .memo-item-meta { grid-area: 3 / 1; }
+  .memo-note-card .memo-item-actions { grid-area: 3 / 2; }
+
+  .memo-note-card .memo-content,
+  .memo-sync-feedback {
+    grid-column: 1 / -1;
+  }
+
+  .memo-content,
+  .memo-item-tags,
   .memo-item-actions {
     display: flex;
-    flex-shrink: 0;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: 4px;
-    border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
-    padding-top: 12px;
+    gap: 6px;
   }
 
-  .memo-status-button {
-    flex: 1 1 100%;
-    justify-content: center;
+  .memo-content > :is(.memo-body, button) {
+    flex-basis: 100%;
   }
 
-  .memo-item-actions .icon-button {
-    width: 36px;
-    min-height: 36px;
+  .memo-content > button {
+    text-align: left;
   }
 
-  @media (hover: hover) {
-    .memo-item:hover {
+  .memo-source,
+  .memo-item-tags .chip {
+    max-width: 100%;
+  }
+
+  .memo-item-tags {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .memo-item-actions {
+    justify-self: end;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+
+  .memo-status-button > span[aria-hidden] {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid var(--muted);
+  }
+
+  [data-done] .memo-status-button > span[aria-hidden] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+
+  .memo-todo-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 10px 8px;
+    align-items: start;
+    row-gap: 2px;
+  }
+
+  .memo-todo-row .memo-content {
+    padding-top: 5px;
+  }
+
+  .memo-todo-row .memo-item-meta {
+    grid-area: 2 / 2 / 3 / -1;
+  }
+
+  .memo-todo-row .memo-item-actions {
+    grid-area: 1 / 3;
+  }
+
+  .memo-compact-row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+    grid-template-areas: "kind body source tags meta actions";
+    padding: 5px 8px;
+    row-gap: 0;
+  }
+
+  .memo-compact-row .memo-content { display: contents; }
+  .memo-compact-row .memo-body { grid-area: body; font-size: 14px; }
+  .memo-compact-row .memo-item-actions { grid-area: actions; }
+  .memo-compact-row .memo-item-meta { grid-area: meta; flex-wrap: nowrap; }
+  .memo-compact-row .memo-sync-state[data-state="synced"] span { display: none; }
+  .memo-compact-row .memo-source { grid-area: source; max-width: min(10vw, 6rem); }
+  .memo-compact-row .memo-item-tags { grid-area: tags; flex-wrap: nowrap; }
+  .memo-compact-row .memo-item-tags .chip { max-width: min(9vw, 4.5rem); }
+  .memo-compact-row .memo-item-heading,
+  .memo-compact-row .memo-status-button { grid-area: kind; }
+  .memo-compact-row .memo-item-heading { gap: 0; }
+  .memo-compact-row .memo-kind { padding: 0; color: var(--muted); background: none; }
+  .memo-compact-row[data-pinned] .memo-kind { color: color-mix(in srgb, var(--folder-4) 65%, var(--ink)); }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 640px) {
+    .memo-note-card:hover {
       border-color: color-mix(in srgb, var(--ink) 25%, var(--border));
       box-shadow: var(--inner-highlight), var(--shadow-lift);
     }
+
+    .memo-item:not(.memo-note-card, :hover, :focus-within) .memo-item-actions {
+      opacity: 0.6;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .memo-note-card { transition: none; }
+    .memo-note-card:hover .memo-clip { transform: rotate(6deg); }
   }
 
   .memo-date-short {
@@ -972,55 +1074,43 @@
 
   }
 
-  @media (min-width: 1024px) {
-    .memo-page {
-      padding: 40px max(48px, env(safe-area-inset-right)) calc(130px + env(safe-area-inset-bottom)) max(48px, env(safe-area-inset-left));
-    }
-  }
-
-  @media (min-width: 640px) {
-    .memo-list {
-      columns: 2;
-    }
-  }
-
-  @media (min-width: 1024px) {
-    .memo-list {
-      columns: 3;
-    }
-  }
-
-  @media (min-width: 1440px) {
-    .memo-status-button {
-      flex: 0 0 auto;
-      margin-right: auto;
-    }
-
-    .memo-item-actions .icon-button {
-      width: 32px;
-      min-height: 32px;
-    }
-  }
-
-  @media (min-width: 1440px) {
-    .memo-page {
-      padding: 48px max(64px, env(safe-area-inset-right)) calc(150px + env(safe-area-inset-bottom)) max(64px, env(safe-area-inset-left));
-    }
-  }
-
   @media (max-width: 639px) {
     .memo-page {
+      --memo-gap: 10px;
       padding-right: max(16px, env(safe-area-inset-right));
       padding-left: max(16px, env(safe-area-inset-left));
     }
 
-    .memo-list {
-      column-gap: 10px;
+
+    .memo-toolbar .segmented > button {
+      padding-inline: 6px;
+      gap: 4px;
     }
 
-    .memo-list > .memo-item {
-      margin-bottom: 10px;
+    .memo-todo-row {
+      padding: 6px;
     }
+
+    .memo-todo-row .memo-content {
+      grid-column: 2 / -1;
+      padding-top: 10px;
+    }
+
+    .memo-todo-row .memo-item-meta { grid-area: 2 / 1 / 3 / 3; padding-left: 8px; align-self: center; }
+    .memo-todo-row .memo-item-actions { grid-area: 2 / 3; }
+
+    .memo-compact-row {
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        "kind body body source"
+        "tags tags meta actions";
+      padding: 2px 6px;
+    }
+
+    .memo-compact-row .memo-source { max-width: 24vw; justify-self: end; }
+    .memo-compact-row .memo-item-tags .chip { max-width: 20vw; }
+    .memo-compact-row .chip:nth-child(2) { display: none; }
+    .memo-compact-row .memo-item-meta { gap: 4px; }
 
     .memo-capture {
       padding: 16px;
@@ -1062,8 +1152,7 @@
       flex-shrink: 0;
     }
 
-    .memo-item {
-      gap: 12px;
+    .memo-note-card {
       padding: 12px;
     }
 
@@ -1098,12 +1187,12 @@
       min-width: 44px;
     }
 
-    .memo-item-actions .btn,
-    .memo-item-actions .icon-button {
+    .memo-page .path-bar button,
+    .memo-toolbar button,
+    .memo-item :is(button, a),
+    .memo-filter-summary button,
+    .memo-page > .btn {
       min-height: 44px;
-    }
-
-    .memo-item-actions .icon-button {
       min-width: 44px;
     }
   }

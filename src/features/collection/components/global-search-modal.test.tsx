@@ -1,0 +1,205 @@
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { Bookmark } from "@/server/db/bookmarks";
+import type { Memo } from "@/server/db/memos";
+import { notifyFailure } from "@/lib/action-feedback";
+import { readMemos } from "@/features/memos/reads";
+import { getCachedMemoDataset, useMemoDataset } from "@/features/memos/components/use-memo-dataset";
+import { clearMemoCache } from "@/features/memos/components/memo-cache";
+import { readBookmarks } from "../reads";
+import { clearCollectionCache } from "./collection-cache";
+import { getCachedCollectionDataset, useCollectionDataset } from "./use-collection-dataset";
+import { CollectionShell } from "./collection-shell";
+import { GlobalSearchModal } from "./global-search-modal";
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }), usePathname: () => "/sites", useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("../reads", () => ({ readBookmarks: vi.fn() }));
+vi.mock("@/features/memos/reads", () => ({ readMemos: vi.fn() }));
+vi.mock("@/lib/action-feedback", () => ({ notifyFailure: vi.fn() }));
+vi.mock("@/features/sites/actions", () => ({}));
+vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialog: () => null }));
+
+const userId = "owner";
+const page = { ok: true as const, items: [], total: 0, page: 1, pageSize: 12 };
+const memo: Memo = {
+  id: "memo", userId, body: "test 随记", status: "note", tags: [], sourceUrl: null,
+  doneAt: null, pinnedAt: null, createdAt: "2026-12-14", updatedAt: "2026-12-14",
+};
+function bookmark(kind: "site" | "skill", id: string): Bookmark {
+  return { kind, id, title: "test " + id, url: "https://example.org/" + id,
+    tags: [], meta: {}, createdAt: id, updatedAt: id, externalId: null, folderId: null,
+    summary: null, note: null, siteName: null, faviconUrl: null, coverUrl: null };
+}
+function setup(current: "site" | "skill" | "memos") {
+  const onSearch = vi.fn();
+  const onClose = vi.fn();
+  render(<GlobalSearchModal userId={userId} current={current} onSearch={onSearch} onClose={onClose} />);
+  return { onSearch, onClose, user: userEvent.setup() };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  clearMemoCache();
+  clearCollectionCache();
+  vi.mocked(readBookmarks).mockResolvedValue(page);
+  vi.mocked(readMemos).mockResolvedValue(page);
+});
+
+it("opens from slash, command or control K, respects editable focus and closes with Escape", async () => {
+  const user = userEvent.setup();
+  render(<CollectionShell sidebar={{ kind: "site", userId, email: "test@example.org", settings: { displayName: null, avatarUrl: null },
+    folders: [], tags: [], tag: null, folder: null, stats: { total: 0, thisWeek: 0 }, unfiledCount: 0,
+    onFolder: vi.fn(), onTag: vi.fn() }} onRoot={vi.fn()} path={[]} onSearch={vi.fn()}
+    primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }}><input aria-label="编辑" /></CollectionShell>);
+  const field = screen.getByLabelText("编辑");
+  field.focus();
+  await user.keyboard("/{Meta>}k{/Meta}");
+  expect(field).toHaveValue("/k");
+  field.blur();
+  fireEvent.keyDown(document, { key: "/", isComposing: true });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  for (const keys of ["/", "{Meta>}k{/Meta}", "{Control>}k{/Control}"]) {
+    await user.keyboard(keys);
+    expect(await screen.findByRole("searchbox")).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "网站" })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+});
+
+it("searches all three first-render datasets locally, caps groups and opens the selected list", async () => {
+  const seed = { userId, initialFetchedAt: Date.now() };
+  const sites = Array.from({ length: 7 }, (_, i) => bookmark("site", String(i)));
+  const skills = [bookmark("skill", "skill")];
+  const notes = [memo];
+  renderHook(() => useCollectionDataset({ ...seed, initialDataset: sites }, "site"));
+  renderHook(() => useCollectionDataset({ ...seed, initialDataset: skills }, "skill"));
+  renderHook(() => useMemoDataset({ ...seed, initialDataset: notes }));
+  const { user, onSearch, onClose } = setup("skill");
+  expect(screen.getByRole("tab", { name: "Skills" })).toHaveAttribute("aria-selected", "true");
+  const field = screen.getByRole("searchbox");
+  await user.type(field, "test");
+  await user.click(screen.getByRole("tab", { name: "全部" }));
+  expect(field).toHaveValue("test");
+  const links = await screen.findAllByRole("link");
+  expect(links).toHaveLength(5);
+  expect(links[0]).toHaveAttribute("target", "_blank");
+  expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByText("查看全部 7 条")).toBeVisible();
+  expect(screen.getByText(memo.body)).toBeVisible();
+  expect(readBookmarks).not.toHaveBeenCalled();
+  expect(readMemos).not.toHaveBeenCalled();
+  await user.click(screen.getByText("test skill"));
+  expect(onSearch).toHaveBeenCalledWith("test");
+  expect(onClose).toHaveBeenCalled();
+});
+
+it("never reuses another user's cache and reads the requested scopes with the current identity", async () => {
+  const seed = { userId: "other", initialFetchedAt: Date.now(), initialDataset: [{ ...memo, userId: "other" }] };
+  renderHook(() => useMemoDataset(seed));
+  const { user } = setup("memos");
+  expect(screen.getByRole("tab", { name: "随记" })).toHaveAttribute("aria-selected", "true");
+  await user.type(screen.getByRole("searchbox"), "test");
+  await user.click(screen.getByRole("tab", { name: "全部" }));
+  expect(await screen.findByText("没有匹配的结果")).toBeVisible();
+  expect(readMemos).toHaveBeenCalledWith({ q: "test", offset: 0 }, userId);
+  for (const kind of ["site", "skill"]) {
+    expect(readBookmarks).toHaveBeenCalledWith(expect.objectContaining({
+      kind, q: "test", sort: kind === "site" ? "recent" : "updated", page: 1, pageSize: 12, expectedUserId: userId,
+    }));
+  }
+  expect(screen.queryByText(memo.body)).toBeNull();
+});
+
+it("discards late responses and supports arrow selection and Enter across scopes", async () => {
+  let resolve!: (value: Awaited<ReturnType<typeof readBookmarks>>) => void;
+  vi.mocked(readBookmarks).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  vi.mocked(readMemos).mockResolvedValue({ ok: true, items: [memo, { ...memo, id: "2", body: "test 2" }], total: 2 });
+  const { user } = setup("site");
+  await user.type(screen.getByRole("searchbox"), "test &");
+  await waitFor(() => expect(readBookmarks).toHaveBeenCalledTimes(1));
+  await user.click(screen.getByRole("tab", { name: "随记" }));
+  await screen.findByText(memo.body);
+  await act(async () => resolve({ ...page, items: [bookmark("site", "old")], total: 1 }));
+  expect(screen.queryByText("test old")).toBeNull();
+  const results = within(screen.getByRole("tabpanel"));
+  await user.keyboard("{ArrowDown}");
+  expect(results.getByText("test 2").closest(".global-search-row")).toHaveAttribute("data-active", "true");
+  await user.keyboard("{ArrowUp}{Enter}");
+  expect(push).toHaveBeenCalledWith("/memos?q=test%20%26");
+});
+
+it("locates sites in the complete listing and clears the search field", async () => {
+  vi.mocked(readBookmarks).mockResolvedValue({ ...page, items: [bookmark("site", "1")], total: 1 });
+  const { user } = setup("memos");
+  await user.type(screen.getByRole("searchbox"), "test");
+  await user.click(screen.getByRole("tab", { name: "网站" }));
+  await user.click(await screen.findByText("在列表定位"));
+  expect(push).toHaveBeenCalledWith("/sites?q=test&all=1");
+  await user.click(screen.getByLabelText("清空搜索"));
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("reports an expired session without displaying results", async () => {
+  const failure = { ok: false as const, code: "UNAUTHENTICATED" as const, message: "请重新登录" };
+  vi.mocked(readMemos).mockResolvedValue(failure);
+  const { user } = setup("memos");
+  await user.type(screen.getByRole("searchbox"), "test");
+  await waitFor(() => expect(notifyFailure).toHaveBeenCalledWith(failure));
+  expect(screen.getByRole("status")).toHaveTextContent("请重新登录");
+});
+
+it("uses the latest write, respects overflow and drops search data on invalidation", () => {
+  const seed = { userId, initialFetchedAt: Date.now() };
+  const note = { ...memo, body: "已更新" };
+  const site = bookmark("site", "1");
+  const { result, rerender } = renderHook((initialFetchedAt: number) => {
+    const initial = initialFetchedAt === seed.initialFetchedAt;
+    const collection = useCollectionDataset({ userId, initialFetchedAt, initialDataset: initial ? [site] : undefined }, "site");
+    const memos = useMemoDataset({ userId, initialFetchedAt, initialDataset: initial ? [memo] : undefined });
+    return { collection, memos };
+  }, { initialProps: seed.initialFetchedAt });
+  act(() => {
+    result.current.memos.patch(() => [note]);
+    result.current.collection.patch(() => []);
+  });
+  expect(getCachedMemoDataset(userId)).toEqual([note]);
+  expect(getCachedCollectionDataset(userId, "site")).toEqual([]);
+  expect(getCachedCollectionDataset(userId, "skill")).toBeUndefined();
+  expect(getCachedCollectionDataset("other", "site")).toBeUndefined();
+  rerender(Date.now() + 100);
+  expect(getCachedMemoDataset(userId)).toBeUndefined();
+  expect(getCachedCollectionDataset(userId, "site")).toBeUndefined();
+  rerender(seed.initialFetchedAt);
+  clearMemoCache();
+  clearCollectionCache();
+  expect(getCachedMemoDataset(userId)).toBeUndefined();
+  expect(getCachedCollectionDataset(userId, "site")).toBeUndefined();
+});
+
+it("debounces typing for 220ms and applies the memo list without navigating away", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(readMemos).mockResolvedValue({ ok: true, items: [memo], total: 1 });
+    const { onSearch, onClose } = setup("memos");
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "t" } });
+    await act(() => vi.advanceTimersByTimeAsync(120));
+    fireEvent.change(input, { target: { value: "test" } });
+    await act(() => vi.advanceTimersByTimeAsync(219));
+    expect(readMemos).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(readMemos).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText(memo.body));
+    expect(onSearch).toHaveBeenCalledWith("test");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

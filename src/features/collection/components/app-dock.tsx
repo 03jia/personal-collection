@@ -18,15 +18,14 @@ const destinations = [
 ] as const;
 
 /**
- * 底部悬浮 Dock：切换类型 ｜ 唯一搜索框 ｜ 唯一主操作。桌面与手机共用。
- * 切换类型是路由跳转，每页各自挂载 Dock，选中态用纯 CSS；搜索与主操作由页面传入，
+ * 底部悬浮 Dock：切换类型 ｜ 唯一主操作。桌面与手机共用。
+ * 切换类型是路由跳转，每页各自挂载 Dock，选中态用纯 CSS；主操作由页面传入，
  * 「我的」页不传，因此不加载 motion 与主操作代码（布局重构需求 §3.2）。
  */
-export function AppDock({ active, userId, memosInbox: fallback, search, primary }: {
+export function AppDock({ active, userId, memosInbox: fallback, primary }: {
   userId?: string;
   active: DockDestination;
   memosInbox?: number;
-  search?: React.ReactNode;
   primary?: React.ReactNode;
 }) {
   const memosInbox = useMemosInbox(userId, fallback);
@@ -34,8 +33,7 @@ export function AppDock({ active, userId, memosInbox: fallback, search, primary 
     <div className="app-dock-wrap">
       <div className="app-dock">
         <DockLinks key={JSON.stringify([userId, active])} active={active} userId={userId} memosInbox={memosInbox} />
-        {(search || primary) && <span className="dock-divider" aria-hidden />}
-        {search && <div className="dock-search">{search}</div>}
+        {primary && <span className="dock-divider" aria-hidden />}
         {primary}
       </div>
     </div>

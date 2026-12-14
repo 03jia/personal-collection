@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ToolCaseIcon } from "@/components/icons";
+import { useEffect, useMemo, useState } from "react";
+import { CloseIcon, SearchIcon } from "@/components/icons";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { Confirm } from "@/components/confirm";
@@ -12,7 +12,6 @@ import {
   type CollectionUrlState,
 } from "@/features/collection/url-state";
 import { useCollectionUrlState } from "@/features/collection/use-url-state";
-import { TopbarSearch } from "@/components/topbar-search";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import {
   useBookmarkSelection,
@@ -82,7 +81,6 @@ export function SkillsView(props: Props) {
   const { state, update } = useCollectionUrlState("skill", fallback, initialUrlState);
 
   const [query, setQuery] = useState(state.q);
-  const searchRef = useRef<HTMLInputElement>(null);
   const [drawer, setDrawer] = useState<SkillDrawerState | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchRefreshing, setBatchRefreshing] = useState(false);
@@ -182,24 +180,6 @@ export function SkillsView(props: Props) {
   // 「发现」是叠在库列表上的模态框，路径与条数始终描述库列表。
   const trail = folder === UNFILED ? [{ id: UNFILED, name: "未分类" }] : path;
 
-  // Dock 唯一的搜索框，恒为库内搜索；skills.sh 搜索在发现模态框内。
-  const search = (
-    <TopbarSearch
-      ref={searchRef}
-      value={query}
-      appliedValue={appliedQuery}
-      total={total}
-      onChange={setQuery}
-      onSearch={() => {
-        const next = query.trim();
-        update({ q: next }, "replace");
-        setQuery(next);
-      }}
-      placeholder="搜索名称、来源、标签或备注"
-      ariaLabel="搜索我的 Skills"
-    />
-  );
-
   function goToRoot() {
     update({ tab: "library", folder: null, tag: null, q: "", partialOnly: false }, "push");
     setQuery("");
@@ -248,8 +228,6 @@ export function SkillsView(props: Props) {
       sidebar={{
         userId,
         sort,
-        onDiscover: openDiscover,
-        discoverActive: tab === "discover",
         allActive: tab === "library" && !folder && !tag,
         kind: "skill",
         email,
@@ -270,10 +248,10 @@ export function SkillsView(props: Props) {
       }}
       path={trail}
       count={loading ? null : total}
-      search={search}
+      onSearch={(q) => update({ q }, "replace")}
       primary={{
         label: "发现 Skill",
-        icon: <ToolCaseIcon size={14} />,
+        icon: <SearchIcon size={14} />,
         onClick: openDiscover,
       }}
       contentClassName="page-content pb-28"
@@ -328,6 +306,11 @@ export function SkillsView(props: Props) {
         </>
       }
     >
+      {appliedQuery && (
+        <button type="button" className="chip chip-active mb-3 max-w-full" aria-label="清除搜索筛选" onClick={() => update({ q: "" }, "replace")}>
+          <span className="truncate">搜索：{appliedQuery}</span><CloseIcon size={12} />
+        </button>
+      )}
         <SkillsLibraryTab
           userId={userId}
           query={query}
