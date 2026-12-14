@@ -1247,6 +1247,22 @@ describe("MemosView notes and actions", () => {
 describe("in-memory memos", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("restores in-memory results on back and forward without reading", async () => {
+    const user = userEvent.setup();
+    const done = { ...memo, id: "done", status: "done" as const, body: "完成的记录" };
+    render(<MemosView initialItems={[memo]} initialDataset={[memo, done]} initialFetchedAt={Date.now()}
+      initialInboxTotal={1} initialDoneTotal={1} initialTags={[]} />);
+    await user.click(screen.getByRole("button", { name: "已完成" }));
+    expect(screen.getByText(done.body)).toBeVisible();
+    await act(async () => window.history.back());
+    expect(await screen.findByText(memo.body)).toBeVisible();
+    expect(screen.queryByText(done.body)).toBeNull();
+    await act(async () => window.history.forward());
+    expect(await screen.findByText(done.body)).toBeVisible();
+    expect(screen.queryByText(memo.body)).toBeNull();
+    for (const read of [readMemos, readMemoDataset, readMemoSummary, readMemoDays]) expect(read).not.toHaveBeenCalled();
+  });
+
   it("browses five views, pages, searches, filters and picks a day without reads", async () => {
     const user = userEvent.setup();
     const items = Array.from({ length: 21 }, (_, i) => ({ ...memo, id: String(i), body: "record-" + i, createdAt: new Date().toISOString() }));

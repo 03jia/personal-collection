@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemosInbox } from "@/features/memos/components/memos-inbox-store";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { GlobeIcon, NotebookPenIcon, ToolCaseIcon, UserIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import { scheduleDockPrefetch, type DockDestination } from "./dock-prefetch";
 
-export type DockDestination = "site" | "skill" | "memos" | "me";
+export type { DockDestination } from "./dock-prefetch";
 
 const destinations = [
   { key: "site", href: "/sites", label: "网站", Icon: GlobeIcon },
@@ -28,40 +30,64 @@ export function AppDock({ active, userId, memosInbox: fallback, search, primary 
   primary?: React.ReactNode;
 }) {
   const memosInbox = useMemosInbox(userId, fallback);
-  const pathname = usePathname();
-  const query = useSearchParams()?.toString() ?? "";
-
   return (
     <div className="app-dock-wrap">
       <div className="app-dock">
-        <nav aria-label="主导航" className="dock-nav">
-          {destinations.map(({ key, href, label, Icon }) => {
-            const current = key === active;
-            return (
-              <Link
-                key={key}
-                // 再次点击当前类型时保留完整筛选（沿用原手机底栏行为）。
-                href={current ? `${pathname}${query ? `?${query}` : ""}` : href}
-                prefetch={current ? false : key === "site" || key === "skill" ? true : undefined}
-                aria-label={label}
-                aria-current={current ? "page" : undefined}
-                data-kind={key}
-                className={cn("dock-link", current && "is-active")}
-              >
-                {current && <span className="dock-pill" aria-hidden />}
-                <Icon size={17} />
-                <span className="dock-label">{label}</span>
-                {key === "memos" && (memosInbox ?? 0) > 0 && (
-                  <span className="dock-badge">{memosInbox}</span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
+        <DockLinks key={JSON.stringify([userId, active])} active={active} userId={userId} memosInbox={memosInbox} />
         {(search || primary) && <span className="dock-divider" aria-hidden />}
         {search && <div className="dock-search">{search}</div>}
         {primary}
       </div>
     </div>
+  );
+}
+
+function DockLinks({ active, userId, memosInbox }: {
+  active: DockDestination;
+  userId?: string;
+  memosInbox?: number;
+}) {
+  const [warmed, setWarmed] = useState(() => new Set<DockDestination>());
+  const scheduler = useRef<ReturnType<typeof scheduleDockPrefetch> | null>(null);
+  useEffect(() => {
+    const queue = scheduleDockPrefetch(active, userId, setWarmed);
+    scheduler.current = queue;
+    return () => {
+      scheduler.current = null;
+      queue.dispose();
+    };
+  }, [active, userId]);
+  const pathname = usePathname();
+  const query = useSearchParams()?.toString() ?? "";
+
+  return (
+    <nav aria-label="主导航" className="dock-nav">
+      {destinations.map(({ key, href, label, Icon }) => {
+        const current = key === active;
+        const intent = current ? undefined : () => scheduler.current?.warm(key);
+        return (
+          <Link
+            key={key}
+            // 再次点击当前类型时保留完整筛选（沿用原手机底栏行为）。
+            href={current ? `${pathname}${query ? `?${query}` : ""}` : href}
+            prefetch={!current && warmed.has(key)}
+            onMouseEnter={intent}
+            onPointerDown={intent}
+            onFocus={intent}
+            aria-label={label}
+            aria-current={current ? "page" : undefined}
+            data-kind={key}
+            className={cn("dock-link", current && "is-active")}
+          >
+            {current && <span className="dock-pill" aria-hidden />}
+            <Icon size={17} />
+            <span className="dock-label">{label}</span>
+            {key === "memos" && (memosInbox ?? 0) > 0 && (
+              <span className="dock-badge">{memosInbox}</span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

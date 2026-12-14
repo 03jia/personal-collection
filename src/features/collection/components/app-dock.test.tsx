@@ -1,5 +1,6 @@
-import { act, render, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearDockPrefetch } from "./dock-prefetch";
 import { AppDock } from "./app-dock";
 
 import { setMemosInbox } from "@/features/memos/components/memos-inbox-store";
@@ -31,10 +32,152 @@ it("uses four real destinations and preserves the active page's filters", () => 
   expect(nav.getByRole("link", { name: "我的" })).not.toHaveAttribute("aria-current");
 });
 
-it("does not prefetch each local filter URL while keeping the other collection warm", () => {
-  render(<AppDock active="site" />);
-  expect(screen.getByRole("link", { name: "网站" })).toHaveAttribute("data-prefetch", "false");
-  expect(screen.getByRole("link", { name: "Skills" })).toHaveAttribute("data-prefetch", "true");
+const messages = vi.hoisted(() => new EventTarget());
+vi.mock("@/lib/cache-sync", () => ({
+  subscribeChanges: (owner: string, domain: string, refresh: () => void) => {
+    const key = owner + domain;
+    messages.addEventListener(key, refresh);
+    return () => messages.removeEventListener(key, refresh);
+  },
+}));
+
+describe("Dock prefetch", () => {
+  const link = (name: string) => screen.getByRole("link", { name });
+  const enabled = () => screen.getAllByRole("link")
+    .filter(item => item.dataset.prefetch === "true").map(item => item.dataset.kind);
+  const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+  beforeEach(() => {
+    clearDockPrefetch();
+    vi.useFakeTimers();
+    vi.stubGlobal("requestIdleCallback", undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each(["mouseEnter", "pointerDown", "focus"] as const)("prioritizes %s and delays the idle queue", event => {
+    render(<AppDock active="memos" />);
+    for (const item of screen.getAllByRole("link")) expect(item.dataset.prefetch).toBe("false");
+    fireEvent[event](link("随记"));
+    expect(enabled()).toEqual([]);
+    tick(550);
+    fireEvent[event](link("Skills"));
+    expect(enabled()).toEqual(["skill"]);
+    tick(799);
+    expect(enabled()).toEqual(["skill"]);
+    tick(1);
+    expect(enabled()).toEqual(["skill", "me"]);
+  });
+
+  it.each([
+    ["site", ["me", "skill", "memos"]],
+    ["skill", ["me", "site", "memos"]],
+    ["memos", ["me", "site", "skill"]],
+    ["me", ["site", "memos", "skill"]],
+  ] as const)("serializes warmup from %s", (active, order) => {
+    render(<AppDock active={active} />);
+    order.forEach((target, index) => {
+      tick(index ? 799 : 599);
+      expect(enabled()).toHaveLength(index);
+      tick(1);
+      expect(enabled()).toContain(target);
+      expect(enabled()).toHaveLength(index + 1);
+    });
+    expect(enabled()).not.toContain(active);
+  });
+
+  it.each([{ saveData: true }, { effectiveType: "2g" }, { effectiveType: "slow-2g" }])("respects %o except on intent", connection => {
+    vi.stubGlobal("navigator", { connection });
+    render(<AppDock active="site" />);
+    tick(5000);
+    expect(enabled()).toEqual([]);
+    fireEvent.focus(link("我的"));
+    expect(enabled()).toEqual(["me"]);
+  });
+
+  it("cancels idle work on hide and unmount and resumes only when visible", () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const request = vi.fn(() => 7);
+    const cancel = vi.fn();
+    vi.stubGlobal("requestIdleCallback", request);
+    vi.stubGlobal("cancelIdleCallback", cancel);
+    const view = render(<AppDock active="me" />);
+    tick(600);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(enabled()).toEqual([]);
+    visibility.mockReturnValue("hidden");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(cancel).toHaveBeenCalledWith(7);
+    tick(5000);
+    expect(request).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    tick(600);
+    expect(request).toHaveBeenCalledTimes(2);
+    view.unmount();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("deduplicates for 30s per account and never shares anonymous state", () => {
+    function visit(owner?: string) {
+      const view = render(<AppDock active="me" userId={owner} />);
+      tick(2200);
+      const targets = enabled();
+      view.unmount();
+      return targets;
+    }
+    expect(visit("a")).toHaveLength(3);
+    expect(visit("a")).toEqual([]);
+    expect(visit("b")).toHaveLength(3);
+    expect(visit()).toHaveLength(3);
+    expect(visit()).toHaveLength(3);
+    tick(30000);
+    expect(visit("a")).toHaveLength(3);
+  });
+
+  it("releases a skipped destination when its 30-second window expires", () => {
+    const dock = <AppDock active="site" userId="a" />;
+    const first = render(dock);
+    tick(2200);
+    first.unmount();
+    render(dock);
+    tick(28399);
+    expect(enabled()).toEqual([]);
+    tick(1);
+    expect(enabled()).toEqual(["me"]);
+  });
+
+  it("allows intent on remount, clears only the invalidated domain and resets expired owners", () => {
+    const dock = <AppDock active="me" userId="a" />;
+    const view = render(dock);
+    tick(2200);
+    view.unmount();
+    const second = render(dock);
+    tick(2200);
+    expect(enabled()).toEqual([]);
+    fireEvent.mouseEnter(link("网站"));
+    expect(enabled()).toEqual(["site"]);
+    act(() => { messages.dispatchEvent(new Event("bsite")); });
+    expect(enabled()).toEqual(["site"]);
+    act(() => { messages.dispatchEvent(new Event("askill")); });
+    tick(800);
+    expect(enabled()).toEqual(["site", "skill"]);
+    fireEvent(window, new CustomEvent(SESSION_EXPIRED_EVENT, { detail: "b" }));
+    expect(enabled()).toHaveLength(2);
+    fireEvent(window, new CustomEvent(SESSION_EXPIRED_EVENT, { detail: "a" }));
+    expect(enabled()).toEqual([]);
+    second.unmount();
+    render(dock);
+    tick(2200);
+    expect(enabled()).toHaveLength(3);
+    act(() => clearDockPrefetch("a"));
+    expect(enabled()).toEqual([]);
+  });
 });
 
 it.each([0, undefined])("does not invent a badge when inbox is %s", (memosInbox) => {

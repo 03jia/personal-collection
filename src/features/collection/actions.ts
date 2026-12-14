@@ -14,9 +14,8 @@ const run = <T,>(fn: () => Promise<T>) =>
 const kindSchema = z.enum(collectionKinds);
 const tagSchema = z.string().trim().min(1).max(20);
 
-function revalidateCollections() {
-  revalidatePath("/sites");
-  revalidatePath("/skills");
+function revalidateCollection(kind: CollectionKind) {
+  revalidatePath(kind === "skill" ? "/skills" : "/sites");
 }
 
 export async function renameTagAction(
@@ -40,7 +39,7 @@ export async function renameTagAction(
       parsedFrom.data,
       parsedTo.data,
     );
-    revalidateCollections();
+    revalidateCollection(parsedKind.data);
     return { ok: true as const, updated };
   });
 }
@@ -58,7 +57,7 @@ export async function deleteTagAction(
     }
 
     const updated = await deleteTag(user.id, parsedKind.data, parsedName.data);
-    revalidateCollections();
+    revalidateCollection(parsedKind.data);
     return { ok: true as const, updated };
   });
 }

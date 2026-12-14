@@ -329,6 +329,14 @@ type SitePreview = {
 
 ### 3.2 `createBookmarkAction`
 
+本节及 §3.3–3.8 的写入成功后按以下范围调用 `revalidatePath`。
+
+| 操作 | 重新校验的路径 |
+| --- | --- |
+| 网站新增、编辑 | `/sites` |
+| 批量删除、移动、新建文件夹 | `kind=site` 仅 `/sites`，`kind=skill` 仅 `/skills` |
+| 重命名、删除文件夹 | 签名不含 `kind`，保留 `/sites` 和 `/skills` |
+
 新增收藏。
 
 ```ts
@@ -546,7 +554,7 @@ Array<{
 3. 事务内查询库中已存在的同用户、同分类 URL，过滤重复。
 4. 按层级批量创建缺失文件夹；同名同父级复用，根级也由应用层去重。
 5. 每 200 条插入一次 `bookmarks`，使用 `onConflictDoNothing` 兜底并发重复。
-6. 至少新增一条时 `revalidatePath("/sites")` 与 `/skills`。
+6. 新增收藏或文件夹时仅调用 `revalidatePath("/sites")`。
 
 返回：
 
@@ -653,7 +661,7 @@ renameTagAction(
 - `kind` 必须是 `collectionKinds` 中的值；`from` 与 `to` 为 1–20 字符。
 - 只更新当前用户、当前分类下包含 `from` 的收藏；`array_replace` 后按首次出现顺序去重并截断到 8 个。
 - 返回更新条数；`from === to` 时返回 0，不写库。
-- 成功后 `revalidatePath("/sites")` 与 `/skills`。
+- 写入后仅重新校验该分类的路径，网站为 `/sites`，Skills 为 `/skills`。
 
 ### 3.18 `deleteTagAction`
 
@@ -667,7 +675,7 @@ deleteTagAction(
 ```
 
 - 只移除标签本身，不删除收藏。
-- 返回受影响条数。
+- 返回受影响条数，仅重新校验该分类的路径，网站为 `/sites`，Skills 为 `/skills`。
 
 ### 3.19 `GET /api/collection` · `dataset`
 

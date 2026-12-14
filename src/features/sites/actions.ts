@@ -50,9 +50,9 @@ const saveSchema = z.object({
   coverUrl: optionalHttpUrl,
 });
 
-function revalidateCollection() {
-  revalidatePath("/sites");
-  revalidatePath("/skills");
+function revalidateCollection(kind?: CollectionKind) {
+  if (!kind || kind === "site") revalidatePath("/sites");
+  if (!kind || kind === "skill") revalidatePath("/skills");
 }
 
 const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "sites" });
@@ -91,7 +91,7 @@ export async function createBookmarkAction(input: unknown): Promise<ActionResult
       meta: {},
     });
 
-    revalidateCollection();
+    revalidateCollection("site");
     return { ok: true as const, id: bookmark.id, bookmark: listBookmarkProjection(bookmark) };
   });
 }
@@ -122,7 +122,7 @@ export async function updateBookmarkAction(
     });
     if (!updated) return { ok: false as const, message: "条目不存在" };
 
-    revalidateCollection();
+    revalidateCollection("site");
     return { ok: true as const, bookmark: listBookmarkProjection(updated) };
   });
 }
@@ -140,7 +140,7 @@ export async function deleteBookmarksAction(
     if (!parsed.success) return { ok: false as const, message: "请选择要删除的条目" };
 
     await deleteBookmarks(user.id, kind, parsed.data);
-    revalidateCollection();
+    revalidateCollection(kind);
     return { ok: true as const };
   });
 }
@@ -162,7 +162,7 @@ export async function moveBookmarksAction(
     }
 
     const moved = await moveBookmarks(user.id, kind, parsed.data, folderId);
-    revalidateCollection();
+    revalidateCollection(kind);
     return { ok: true as const, moved };
   });
 }
@@ -184,7 +184,7 @@ export async function createFolderAction(
     }
 
     const id = await createFolder(user.id, kind, parsed.data, parentId);
-    revalidateCollection();
+    revalidateCollection(kind);
     return { ok: true as const, id };
   });
 }
@@ -269,7 +269,7 @@ export async function importBookmarksAction(
       // 并发导入时另一个事务可能先建好根级同名文件夹；整个事务已回滚，重跑会复用已有文件夹。
       result = await importBookmarks({ userId: user.id, kind: "site", entries });
     }
-    if (result.created > 0 || result.foldersCreated > 0) revalidateCollection();
+    if (result.created > 0 || result.foldersCreated > 0) revalidateCollection("site");
     return { ok: true as const, ...result };
   });
 }
