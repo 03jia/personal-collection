@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
+import { load } from "cheerio";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import RootLayout, { metadata } from "@/app/layout";
@@ -38,6 +39,30 @@ describe("PWA metadata", () => {
     }
     const apple = readFileSync(new URL("../../../public/icons/apple-touch-icon.png", import.meta.url));
     expect([apple.readUInt32BE(16), apple.readUInt32BE(20)]).toEqual([180, 180]);
+  });
+
+  it("pairs each portrait iPhone media query with an exact-size light and dark startup PNG", () => {
+    const $ = load(renderToStaticMarkup(createElement(RootLayout, null, null)));
+    const links = $('head link[rel="apple-touch-startup-image"]');
+    const sizes = new Set<string>();
+    links.each((_, link) => {
+      const media = $(link).attr("media") ?? "";
+      const match = media.match(/^\(device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: ([23])\) and \(orientation: portrait\) and \(prefers-color-scheme: (light|dark)\)$/);
+      expect(match, media).not.toBeNull();
+      const [, w, h, scale, theme] = match!;
+      const width = Number(w) * Number(scale);
+      const height = Number(h) * Number(scale);
+      const size = `${width}x${height}`;
+      sizes.add(size);
+      const href = `/splash/${size}-${theme}.png`;
+      expect($(link).attr("href")).toBe(href);
+      const png = readFileSync(new URL(`../../../public${href}`, import.meta.url));
+      expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height]);
+    });
+    expect(sizes.size).toBeGreaterThanOrEqual(14);
+    expect(links).toHaveLength(sizes.size * 2);
+    expect(new Set(links.map((_, link) => $(link).attr("href")).get()).size).toBe(links.length);
   });
 
   it("prevents stale worker scripts while preserving the existing global headers", async () => {
