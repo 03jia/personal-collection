@@ -6,6 +6,7 @@ import { Modal } from "@/components/modal";
 export function Confirm({
   title,
   message,
+  cancelLabel = "取消",
   confirmLabel = "删除",
   danger = true,
   onCancel,
@@ -13,6 +14,7 @@ export function Confirm({
 }: {
   title: string;
   message: string;
+  cancelLabel?: string;
   confirmLabel?: string;
   danger?: boolean;
   onCancel: () => void;
@@ -21,7 +23,7 @@ export function Confirm({
   const titleId = useId();
 
   return (
-    <Modal labelledBy={titleId} className="modal-backdrop" onEscape={onCancel}>
+    <Modal labelledBy={titleId} className="modal-backdrop" dismissOnBackdrop={false} onEscape={onCancel}>
       <div className="modal-panel sheet-in max-w-[23rem]">
         <h3 id={titleId} className="modal-title">
           {title}
@@ -34,7 +36,7 @@ export function Confirm({
             data-autofocus
             className="btn btn-secondary"
           >
-            取消
+            {cancelLabel}
           </button>
           <button
             type="button"

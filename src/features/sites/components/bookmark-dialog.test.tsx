@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Folder } from "@/server/db/bookmarks";
 import {
@@ -237,6 +237,52 @@ describe("BookmarkDialog dialog layers", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on backdrop click when clean and asks confirmation when dirty", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <BookmarkDialog
+        kind="site"
+        folders={[]}
+        tagSuggestions={[]}
+        editing={null}
+        onClose={onClose}
+      />,
+    );
+
+    const cleanDialog = await screen.findByRole("dialog");
+    fireEvent.pointerDown(cleanDialog);
+    fireEvent.click(cleanDialog);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+
+    onClose.mockClear();
+    render(
+      <BookmarkDialog
+        kind="site"
+        folders={[]}
+        tagSuggestions={[]}
+        editing={null}
+        onClose={onClose}
+      />,
+    );
+    const dirtyDialog = await screen.findByRole("dialog");
+    await user.type(screen.getByLabelText("标题"), "草稿标题");
+    fireEvent.pointerDown(dirtyDialog);
+    fireEvent.click(dirtyDialog);
+    expect(screen.getByText("放弃未保存的修改？")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(screen.queryByText("放弃未保存的修改？")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(dirtyDialog);
+    fireEvent.click(dirtyDialog);
+    await user.click(screen.getByRole("button", { name: "放弃" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -63,4 +63,142 @@
     white-space: pre;
     line-height: 1.5;
   }
+
+  /* ---------- Lightweight Markdown editor ---------- */
+
+  .md-editor {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    overflow: hidden;
+    transition: border-color 160ms ease;
+  }
+
+  .md-editor:focus-within {
+    border-color: color-mix(in srgb, var(--ink) 38%, var(--border));
+  }
+
+  .md-editor.is-flush {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .md-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+    background: color-mix(in srgb, var(--subtle) 45%, var(--surface));
+    padding: 4px 6px;
+  }
+
+  .md-editor.is-flush .md-toolbar {
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+    background: color-mix(in srgb, var(--subtle) 48%, transparent);
+    margin-bottom: 8px;
+  }
+
+  .md-toolbar-scroll {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: center;
+    gap: 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .md-toolbar-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .md-toolbar-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding-left: 6px;
+    border-left: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  }
+
+  .md-toolbar-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 7px;
+    border-radius: 7px;
+    font-size: 12px;
+    color: var(--muted);
+    transition:
+      background-color 140ms ease,
+      color 140ms ease;
+  }
+
+  @media (hover: hover) {
+    .md-toolbar-btn:hover:not(:disabled) {
+      background: var(--subtle);
+      color: var(--ink);
+    }
+  }
+
+  .md-toolbar-btn[aria-pressed="true"] {
+    background: var(--subtle);
+    color: var(--ink);
+    font-weight: 550;
+  }
+
+  .md-toolbar-btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  .md-editor .md-editor-textarea {
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .md-editor .md-editor-textarea:focus {
+    outline: none;
+    box-shadow: none;
+  }
+
+  .md-preview {
+    min-height: 9rem;
+    max-height: min(44vh, 22rem);
+    padding: 12px 14px;
+    font-size: 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .md-editor.is-flush .md-preview {
+    padding: 8px 2px;
+  }
+
+  .md-preview-empty {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  @media (pointer: coarse), (max-width: 639px) {
+    .md-toolbar-btn {
+      min-width: 40px;
+      min-height: 44px;
+      padding: 0 9px;
+    }
+  }
 }

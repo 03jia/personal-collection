@@ -10,7 +10,7 @@ import { generateTitleAction } from "@/features/settings/actions";
 import { syncMemoAction, deleteMemoAction, renameMemoTagAction, setMemoPinnedAction, setMemoStatusAction, updateMemoAction } from "../actions";
 import { readMemoDataset, readMemos, readMemoSummary, readMemoDays } from "../reads";
 import { addLocalMemo } from "../local-outbox";
-import { MemosView as ActualMemosView } from "./memos-view";
+import { MEMO_SAVE_TIMEOUT_MS, MemosView as ActualMemosView } from "./memos-view";
 import { clearMemoCache, getMemoCache, memoCacheKey, setMemoCache } from "./memo-cache";
 import { parseMemoUrlState } from "../url-state";
 import { memoDayRange } from "../dates";
@@ -1628,5 +1628,76 @@ describe("local memo mutations", () => {
       tags: titled.tags,
     });
     expect(screen.getByRole("button", { name: "查看随记全文：发布前核心核对" })).toBeVisible();
+  });
+
+  it("closes MemoEditDialog on backdrop click when clean and confirms when dirty", async () => {
+    const item: Memo = { ...memo, id: "memo-edit-backdrop", status: "note", body: "原始正文" };
+    window.history.replaceState(null, "", "/memos?view=note");
+    const user = local([item]);
+
+    await user.click(screen.getByRole("button", { name: "查看随记全文：原始正文" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "编辑" }));
+    const cleanDialog = screen.getByRole("dialog", { name: "编辑随记" });
+    fireEvent.pointerDown(cleanDialog);
+    fireEvent.click(cleanDialog);
+    expect(screen.queryByRole("dialog", { name: "编辑随记" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "查看随记全文：原始正文" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "编辑" }));
+    const dirtyDialog = screen.getByRole("dialog", { name: "编辑随记" });
+    await user.type(within(dirtyDialog).getByLabelText("正文"), "补充内容");
+    fireEvent.pointerDown(dirtyDialog);
+    fireEvent.click(dirtyDialog);
+    expect(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).toBeVisible();
+
+    await user.click(within(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).getByRole("button", { name: "继续编辑" }));
+    expect(screen.queryByRole("dialog", { name: "放弃未保存的修改？" })).toBeNull();
+    expect(within(dirtyDialog).getByLabelText("正文")).toHaveValue("原始正文补充内容");
+
+    fireEvent.pointerDown(dirtyDialog);
+    fireEvent.click(dirtyDialog);
+    await user.click(within(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).getByRole("button", { name: "放弃" }));
+    expect(screen.queryByRole("dialog", { name: "编辑随记" })).toBeNull();
+  });
+});
+
+describe("MemoEditDialog timeout recovery", () => {
+  it("recovers from a hung save request after timeout while preserving edited text", async () => {
+    const item: Memo = { ...memo, id: "memo-timeout", status: "note", body: "原始内容" };
+    window.history.replaceState(null, "", "/memos?view=note");
+    vi.mocked(readMemoSummary).mockReturnValue(new Promise(() => {}));
+    vi.mocked(readMemos).mockResolvedValue({ ok: true, items: [item], total: 1 });
+    render(
+      <MemosView
+        initialItems={[item]}
+        initialTotal={1}
+        initialInboxTotal={0}
+        initialDoneTotal={0}
+        initialTags={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "查看随记全文：原始内容" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "编辑" }));
+    const dialog = screen.getByRole("dialog", { name: "编辑随记" });
+    const textarea = within(dialog).getByLabelText("正文");
+    fireEvent.change(textarea, { target: { value: "长文本编辑后的珍贵内容" } });
+
+    vi.useFakeTimers();
+    try {
+      vi.mocked(updateMemoAction).mockReturnValueOnce(new Promise(() => {}));
+      fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+      expect(within(dialog).getByRole("button", { name: "保存中" })).toBeDisabled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MEMO_SAVE_TIMEOUT_MS);
+      });
+
+      expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
+      expect(within(dialog).getByLabelText("正文")).toHaveValue("长文本编辑后的珍贵内容");
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("保存超时，请检查网络后重试");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

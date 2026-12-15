@@ -325,8 +325,34 @@ it("ignores a late result after closing and reopening the editor", async () => {
   vi.mocked(generateTitleAction).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   await user.click(button("AI 提取"));
   await user.keyboard("{Escape}");
+  await user.click(button("放弃"));
   await user.click(button("新建 Prompt"));
   await act(async () => finish({ ok: true, value: "过期标题" }));
   expect(screen.getByLabelText("标题")).toHaveValue("");
   expect(toast.success).not.toHaveBeenCalled();
+});
+
+it("closes PromptEditorDialog on backdrop click when clean and confirms when dirty", async () => {
+  const user = setup();
+  await user.click(button("新建 Prompt"));
+  const cleanDialog = await screen.findByRole("dialog", { name: "新建 Prompt" });
+  fireEvent.pointerDown(cleanDialog);
+  fireEvent.click(cleanDialog);
+  expect(screen.queryByRole("dialog", { name: "新建 Prompt" })).toBeNull();
+
+  await user.click(button("新建 Prompt"));
+  const dirtyDialog = await screen.findByRole("dialog", { name: "新建 Prompt" });
+  await user.type(screen.getByLabelText("标题"), "未保存标题");
+  fireEvent.pointerDown(dirtyDialog);
+  fireEvent.click(dirtyDialog);
+  expect(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).toBeVisible();
+
+  await user.click(button("继续编辑"));
+  expect(screen.queryByRole("dialog", { name: "放弃未保存的修改？" })).toBeNull();
+  expect(screen.getByLabelText("标题")).toHaveValue("未保存标题");
+
+  fireEvent.pointerDown(dirtyDialog);
+  fireEvent.click(dirtyDialog);
+  await user.click(button("放弃"));
+  expect(screen.queryByRole("dialog", { name: "新建 Prompt" })).toBeNull();
 });

@@ -25,7 +25,10 @@ function TestLayer({
 
 afterEach(() => {
   document.body.style.overflow = "";
+  document.body.style.overscrollBehavior = "";
   document.body.style.paddingRight = "";
+  document.documentElement.style.overflow = "";
+  document.documentElement.style.overscrollBehavior = "";
 });
 
 describe("dialog layer", () => {
@@ -263,20 +266,67 @@ describe("dialog layer", () => {
       );
     }
 
-    const original = document.body.style.overflow;
+    const originalBody = document.body.style.overflow;
+    const originalHtml = document.documentElement.style.overflow;
     const user = userEvent.setup();
     render(<Harness />);
     await waitFor(() => expect(document.body.style.overflow).toBe("hidden"));
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overscrollBehavior).toBe("none");
+    expect(document.body.style.overscrollBehavior).toBe("none");
     expect(hasOpenDialog()).toBe(true);
 
     await user.click(await screen.findByRole("button", { name: "打开上层" }));
     expect(document.body.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).toBe("hidden");
 
     await user.keyboard("{Escape}");
     expect(document.body.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).toBe("hidden");
 
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(document.body.style.overflow).toBe(original));
+    await waitFor(() => expect(document.body.style.overflow).toBe(originalBody));
+    expect(document.documentElement.style.overflow).toBe(originalHtml);
+    expect(document.documentElement.style.overscrollBehavior).toBe("");
+    expect(document.body.style.overscrollBehavior).toBe("");
     expect(hasOpenDialog()).toBe(false);
+  });
+
+  it("closes on direct backdrop click, ignores drag from panel, and respects dismissOnBackdrop={false}", async () => {
+    const onEscape = vi.fn();
+    const { rerender } = render(
+      <Modal labelledBy="backdrop-test-title" onEscape={onEscape}>
+        <div data-testid="panel">
+          <h2 id="backdrop-test-title">遮罩测试</h2>
+          <button type="button">内部按钮</button>
+        </div>
+      </Modal>,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const panel = screen.getByTestId("panel");
+
+    // 面板内按下、拖到遮罩松手不触发关闭
+    fireEvent.pointerDown(panel);
+    fireEvent.click(dialog);
+    expect(onEscape).not.toHaveBeenCalled();
+
+    // 直接在遮罩上按下并点击触发关闭
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(onEscape).toHaveBeenCalledTimes(1);
+
+    // dismissOnBackdrop={false} 时点击遮罩不关闭
+    rerender(
+      <Modal labelledBy="backdrop-test-title" dismissOnBackdrop={false} onEscape={onEscape}>
+        <div data-testid="panel">
+          <h2 id="backdrop-test-title">遮罩测试</h2>
+          <button type="button">内部按钮</button>
+        </div>
+      </Modal>,
+    );
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(onEscape).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,12 +1,15 @@
 // 从 Lucide 图标库按需导入图标
 import {
   ArrowUpRight,
+  Bold,
   Bookmark,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardPaste,
+  Code,
   Ellipsis,
   CircleCheckBig,
   Cloud,
@@ -21,8 +24,11 @@ import {
   Globe,
   Hash,
   HardDrive,
+  Heading2,
   Inbox,
+  Italic,
   LayoutGrid,
+  Link2,
   List,
   ListTodo,
   LogOut,
@@ -34,6 +40,7 @@ import {
   Pencil,
   Pin,
   Plus,
+  Quote,
   RefreshCw,
   Search,
   Settings,
@@ -41,10 +48,12 @@ import {
   Sun,
   Tag,
   Tags,
+  TextSelect,
   ToolCase,
   TagPlus,
   TriangleAlert,
   Trash2,
+  Undo2,
   Upload,
   UserRound,
   X,
@@ -110,3 +119,12 @@ export const TagsIcon = createIcon(Tags, 14);
 export const HashIcon = createIcon(Hash, 14);
 export const ToolCaseIcon = createIcon(ToolCase, 14);
 export const UserIcon = createIcon(UserRound, 20);
+export const BoldIcon = createIcon(Bold, 14);
+export const ItalicIcon = createIcon(Italic, 14);
+export const Heading2Icon = createIcon(Heading2, 14);
+export const CodeIcon = createIcon(Code, 14);
+export const QuoteIcon = createIcon(Quote, 14);
+export const LinkIcon = createIcon(Link2, 14);
+export const ClipboardPasteIcon = createIcon(ClipboardPaste, 14);
+export const TextSelectIcon = createIcon(TextSelect, 14);
+export const UndoIcon = createIcon(Undo2, 14);

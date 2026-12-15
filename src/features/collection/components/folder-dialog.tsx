@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type ReactNode } from "react";
+import { Confirm } from "@/components/confirm";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,18 @@ export function FolderDialog({
   const [name, setName] = useState(initialName);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const isDirty = name !== initialName;
+
+  function requestClose() {
+    if (submittingRef.current) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onCancel();
+  }
 
   async function submit() {
     if (submittingRef.current) return;
@@ -55,9 +68,9 @@ export function FolderDialog({
       labelledBy={titleId}
       initialFocus={inputRef}
       className="modal-backdrop"
-      onEscape={() => {
-        if (!submittingRef.current) onCancel();
-      }}
+      dismissOnBackdrop={!submitting}
+      onEscape={submitting ? undefined : requestClose}
+      onBackdropClick={submitting ? undefined : requestClose}
     >
       <div className="modal-panel sheet-in max-w-[25rem]">
         <div className="flex items-start justify-between gap-4">
@@ -69,7 +82,7 @@ export function FolderDialog({
           </div>
           <button
             type="button"
-            onClick={onCancel}
+            onClick={requestClose}
             disabled={submitting}
             aria-label="关闭"
             className="icon-button -mr-1 -mt-1"
@@ -124,7 +137,7 @@ export function FolderDialog({
         <div className="mt-6 flex justify-end gap-2 border-t border-border pt-5">
           <button
             type="button"
-            onClick={onCancel}
+            onClick={requestClose}
             disabled={submitting}
             className="btn btn-secondary"
           >
@@ -140,6 +153,21 @@ export function FolderDialog({
           </button>
         </div>
       </div>
+
+      {confirmDiscard && (
+        <Confirm
+          title="放弃未保存的修改？"
+          message="关闭后，当前尚未保存的更改将会丢失。"
+          cancelLabel="继续编辑"
+          confirmLabel="放弃"
+          danger
+          onCancel={() => setConfirmDiscard(false)}
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onCancel();
+          }}
+        />
+      )}
     </Modal>
   );
 }

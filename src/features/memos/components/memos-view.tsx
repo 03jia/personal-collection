@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
 import { CalendarIcon, CloseIcon, NotebookPenIcon, PinIcon, SparklesIcon } from "@/components/icons";
+import { MarkdownEditor } from "@/components/markdown-editor";
 import { Modal } from "@/components/modal";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import { CollectionLoadError } from "@/features/collection/components/collection-parts";
@@ -541,13 +542,17 @@ export function MemosView({
     void load(viewRef.current, 0, true);
   }
 
-  async function saveEdit(input: { title: string | null; body: string; sourceUrl: string | null; tags: string[] }) {
-    if (!editing) return;
+  async function saveEdit(input: { title: string | null; body: string; sourceUrl: string | null; tags: string[] }): Promise<{ ok: boolean; message?: string }> {
+    if (!editing) return { ok: true };
     const change = local ? patch(items => items.map(item => item.id === editing.id
       ? { ...item, ...input } : item), true) : undefined;
     if (local) setEditing(null);
 
-    const result = await updateMemoAction(editing.id, input).catch(() => ({ ok: false as const, message: "随记暂时无法保存，请重试" }));
+    const result = await withTimeout(
+      updateMemoAction(editing.id, input).catch(() => ({ ok: false as const, message: "随记暂时无法保存，请重试" })),
+      MEMO_SAVE_TIMEOUT_MS,
+      { ok: false as const, message: "保存超时，请检查网络后重试" },
+    );
     if (!result.ok) {
       change?.rollback();
       if (!local || ("code" in result && result.code === "UNAUTHENTICATED")) {
@@ -561,7 +566,7 @@ export function MemosView({
           },
         });
       }
-      return;
+      return { ok: false, message: result.message };
     }
     if (!local) {
       clearMemoCache();
@@ -575,6 +580,7 @@ export function MemosView({
     }
     finishWrite(result.memo);
     change?.commit();
+    return { ok: true };
   }
 
   async function confirmDelete() {
@@ -823,9 +829,10 @@ export function MemosView({
           }}
         />
       )}
-      {!expired && editing && (
+      {editing && (
         <MemoEditDialog
           memo={editing}
+          expired={expired}
           tagSuggestions={suggestionsFor(editing.status === "note" ? "note" : "todo")}
           onTagCreated={(name) => rememberTag(name, editing.status === "note" ? "note" : "todo")}
           onCancel={() => setEditing(null)}
@@ -844,26 +851,51 @@ export function MemosView({
   );
 }
 
+export const MEMO_SAVE_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutResult: T): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(timeoutResult), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 function MemoEditDialog({
   memo,
+  expired = false,
   onCancel,
   onSave,
   tagSuggestions,
   onTagCreated,
 }: {
   memo: Memo;
+  expired?: boolean;
   tagSuggestions: MemoTagSuggestion[];
   onTagCreated: (tag: string) => void;
   onCancel: () => void;
-  onSave: (input: { title: string | null; body: string; sourceUrl: string | null; tags: string[] }) => Promise<void>;
+  onSave: (input: { title: string | null; body: string; sourceUrl: string | null; tags: string[] }) => Promise<{ ok: boolean; message?: string }>;
 }) {
-  const [title, setTitle] = useState(memo.title ?? "");
-  const [body, setBody] = useState(memo.body);
-  const [sourceUrl, setSourceUrl] = useState(memo.sourceUrl ?? "");
-  const [tags, setTags] = useState(memo.tags);
+  const initialTitle = memo.title ?? "";
+  const initialBody = memo.body;
+  const initialSourceUrl = memo.sourceUrl ?? "";
+  const initialTags = memo.tags;
+  const [title, setTitle] = useState(initialTitle);
+  const [body, setBody] = useState(initialBody);
+  const [sourceUrl, setSourceUrl] = useState(initialSourceUrl);
+  const [tags, setTags] = useState(initialTags);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const mounted = useRef(false);
@@ -873,6 +905,22 @@ function MemoEditDialog({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+
+  const isDirty =
+    title !== initialTitle ||
+    body !== initialBody ||
+    sourceUrl !== initialSourceUrl ||
+    tags.length !== initialTags.length ||
+    tags.some((item, index) => item !== initialTags[index]);
+
+  function requestClose() {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onCancel();
+  }
 
   async function extractTitle() {
     if (generating || saving) return;
@@ -900,7 +948,7 @@ function MemoEditDialog({
   }
 
   async function submit() {
-    if (submittingRef.current || generating) return;
+    if (submittingRef.current || generating || expired) return;
     if (!body.trim()) {
       setError("请输入随记正文");
       return;
@@ -909,84 +957,102 @@ function MemoEditDialog({
     setSaving(true);
     setError(null);
     try {
-      await onSave({ title: title.trim() || null, body, sourceUrl: sourceUrl.trim() || null, tags });
+      const outcome = await onSave({ title: title.trim() || null, body, sourceUrl: sourceUrl.trim() || null, tags });
+      if (mounted.current && !outcome.ok && outcome.message) {
+        setError(outcome.message);
+      }
     } finally {
       submittingRef.current = false;
-      setSaving(false);
+      if (mounted.current) setSaving(false);
     }
   }
 
   return (
-    <Modal labelledBy={titleId} className="modal-backdrop" onEscape={() => !saving && onCancel()}>
-      <div className="modal-panel sheet-in max-w-[34rem]" aria-busy={saving || generating}>
-        <div className="flex items-start justify-between gap-4">
+    <Modal
+      labelledBy={titleId}
+      className="modal-backdrop"
+      dismissOnBackdrop={!saving}
+      onEscape={saving ? undefined : requestClose}
+      onBackdropClick={saving ? undefined : requestClose}
+    >
+      <div className="modal-panel sheet-in memo-edit-dialog" aria-busy={saving || generating}>
+        <header className="memo-edit-header">
           <div>
             <h2 id={titleId} className="modal-title">编辑随记</h2>
             <p className="modal-hint">标题、正文、来源和标签可以随时修改。</p>
           </div>
-          <button type="button" className="icon-button -mr-1 -mt-1" aria-label="关闭" disabled={saving} onClick={onCancel}>
+          <button type="button" className="icon-button -mr-1 -mt-1" aria-label="关闭" disabled={saving} onClick={requestClose}>
             <CloseIcon size={16} />
           </button>
-        </div>
-        <label htmlFor="memo-edit-title-input" className="form-label mt-6">标题（可选）</label>
-        <div className="flex items-center gap-2">
-          <input
-            id="memo-edit-title-input"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={MEMO_TITLE_MAX}
-            disabled={saving || generating}
-            placeholder="标题（可选）"
-            className="field min-w-0 flex-1"
+        </header>
+
+        <div className="memo-edit-scroll">
+          {expired && (
+            <p className="mb-4 rounded-[10px] border border-accent/40 bg-accent/10 px-3.5 py-2.5 text-[13px] text-accent" role="alert">
+              登录状态已失效，请先复制正在编辑的内容，重新登录后再保存。
+            </p>
+          )}
+          <label htmlFor="memo-edit-title-input" className="form-label">标题（可选）</label>
+          <div className="flex items-center gap-2">
+            <input
+              id="memo-edit-title-input"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={MEMO_TITLE_MAX}
+              disabled={saving || generating}
+              placeholder="标题（可选）"
+              className="field min-w-0 flex-1"
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm min-h-11 shrink-0"
+              title="根据随记正文提取标题"
+              disabled={saving || generating || expired}
+              onClick={requestTitle}
+            >
+              <SparklesIcon size={15} className={generating ? "animate-pulse" : undefined} />
+              {generating ? "提取中…" : "AI 提取"}
+            </button>
+          </div>
+          <label htmlFor="memo-edit-body" className="form-label mt-5">正文</label>
+          <MarkdownEditor
+            id="memo-edit-body"
+            value={body}
+            onChange={setBody}
+            maxLength={5000}
+            rows={7}
+            disabled={saving}
+            readOnly={generating}
+            ariaInvalid={Boolean(error)}
+            textareaClassName="field memo-edit-body"
           />
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm min-h-11 shrink-0"
-            title="根据随记正文提取标题"
+          <label htmlFor="memo-edit-source" className="form-label mt-5">来源链接</label>
+          <input
+            id="memo-edit-source"
+            value={sourceUrl}
+            onChange={(event) => setSourceUrl(event.target.value)}
+            maxLength={2000}
+            disabled={saving}
+            placeholder="可选，http:// 或 https://"
+            className="field"
+          />
+          <p className="form-label mt-5">标签 <span className="font-normal opacity-60">· 最多 8 个</span></p>
+          <MemoTagPicker
+            tags={tags}
+            suggestions={tagSuggestions}
+            onChange={setTags}
+            onTagCreated={onTagCreated}
             disabled={saving || generating}
-            onClick={requestTitle}
-          >
-            <SparklesIcon size={15} className={generating ? "animate-pulse" : undefined} />
-            {generating ? "提取中…" : "AI 提取"}
-          </button>
+          />
+          {error && <p className="mt-3 text-[13px] text-accent" role="alert">{error}</p>}
         </div>
-        <label htmlFor="memo-edit-body" className="form-label mt-5">正文</label>
-        <textarea
-          id="memo-edit-body"
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          maxLength={5000}
-          rows={7}
-          disabled={saving}
-          readOnly={generating}
-          aria-invalid={Boolean(error)}
-          className="field memo-edit-body"
-        />
-        <label htmlFor="memo-edit-source" className="form-label mt-5">来源链接</label>
-        <input
-          id="memo-edit-source"
-          value={sourceUrl}
-          onChange={(event) => setSourceUrl(event.target.value)}
-          maxLength={2000}
-          disabled={saving}
-          placeholder="可选，http:// 或 https://"
-          className="field"
-        />
-        <p className="form-label mt-5">标签 <span className="font-normal opacity-60">· 最多 8 个</span></p>
-        <MemoTagPicker
-          tags={tags}
-          suggestions={tagSuggestions}
-          onChange={setTags}
-          onTagCreated={onTagCreated}
-          disabled={saving || generating}
-        />
-        {error && <p className="mt-3 text-[13px] text-accent" role="alert">{error}</p>}
-        <div className="modal-actions mt-7 flex justify-end gap-2 border-t border-border pt-5">
-          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={saving}>取消</button>
-          <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={saving || generating}>
+
+        <footer className="memo-edit-footer">
+          <button type="button" className="btn btn-secondary" onClick={requestClose} disabled={saving}>取消</button>
+          <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={saving || generating || expired}>
             {saving ? "保存中" : "保存"}
           </button>
-        </div>
+        </footer>
       </div>
       {confirmTitle && (
         <Confirm
@@ -998,6 +1064,20 @@ function MemoEditDialog({
           onConfirm={() => {
             setConfirmTitle(false);
             void extractTitle();
+          }}
+        />
+      )}
+      {confirmDiscard && (
+        <Confirm
+          title="放弃未保存的修改？"
+          danger
+          cancelLabel="继续编辑"
+          confirmLabel="放弃"
+          message="关闭后，当前尚未保存的更改将会丢失。"
+          onCancel={() => setConfirmDiscard(false)}
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onCancel();
           }}
         />
       )}

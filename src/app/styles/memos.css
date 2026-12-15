@@ -264,17 +264,14 @@
   .memo-capture-field {
     display: block;
     width: 100%;
-    min-height: 7rem;
-    max-height: min(45vh, 20rem);
+    height: auto;
+    min-height: 7.5rem;
+    max-height: min(42vh, 18rem);
     resize: none;
     overflow-y: auto;
-    border: 0;
-    background: transparent;
-    padding: 16px 0;
-    font-size: 17px;
-    line-height: 1.7;
-    color: var(--ink);
-    outline: none;
+    padding: 12px 14px;
+    font-size: 15px;
+    line-height: 1.65;
   }
 
   .memo-capture-field::placeholder {
@@ -1021,6 +1018,52 @@
     background: color-mix(in srgb, var(--surface) 34%, transparent);
     padding: 36px 24px;
     text-align: center;
+  }
+
+  .memo-edit-dialog {
+    display: flex;
+    flex-direction: column;
+    max-width: 36rem;
+    max-height: min(92dvh, 52rem);
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .memo-edit-header {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 24px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .memo-edit-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 20px 24px;
+  }
+
+  .memo-edit-footer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 14px 24px calc(14px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  @media (width < 640px) {
+    .memo-edit-header,
+    .memo-edit-scroll,
+    .memo-edit-footer {
+      padding-inline: 16px;
+    }
   }
 
   .memo-edit-body {

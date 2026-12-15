@@ -55,22 +55,43 @@ type Props = {
 export function SkillDrawer({ detail, folders, suggestions, existing, library, onClose, onSaved, onFolderChanged }: Props) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const backdropDownRef = useRef(false);
   const detailHref = isSafeSkillUrl(detail.detailUrl) ? detail.detailUrl : undefined;
   const repositoryHref =
     detail.repository && isSafeGithubRepository(detail.repository) ? detail.repository : undefined;
-  const [folderId, setFolderId] = useState(existing?.folderId ?? "");
-  const [tags, setTags] = useState<string[]>(existing?.tags ?? []);
+  const initialFolderId = existing?.folderId ?? "";
+  const initialTags = existing?.tags ?? [];
+  const initialNote = existing?.note ?? "";
+  const [folderId, setFolderId] = useState(initialFolderId);
+  const [tags, setTags] = useState<string[]>(initialTags);
   const [tagDraft, setTagDraft] = useState("");
-  const [note, setNote] = useState(existing?.note ?? "");
+  const [note, setNote] = useState(initialNote);
   const [saving, setSaving] = useState(false);
   const [generatingNote, setGeneratingNote] = useState(false);
   const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderParent, setNewFolderParent] = useState("");
   const markdown = useSavedSkillMarkdown(library);
   const skillMd = library ? markdown.skillMd : detail.skillMd;
 
-  useDialogLayer(panelRef, { onEscape: onClose });
+  const isDirty =
+    folderId !== initialFolderId ||
+    note !== initialNote ||
+    tagDraft.trim() !== "" ||
+    tags.length !== initialTags.length ||
+    tags.some((item, index) => item !== initialTags[index]);
+
+  function requestClose() {
+    if (saving) return;
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }
+
+  useDialogLayer(panelRef, { onEscape: saving ? undefined : requestClose });
 
   function addTag(raw: string) {
     const value = raw.trim().slice(0, 20);
@@ -148,8 +169,19 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
   return (
     <div
       className="drawer-backdrop fade-in fixed inset-0 z-50 flex justify-end"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+      onPointerDown={(event) => {
+        backdropDownRef.current = event.target === event.currentTarget;
+      }}
+      onPointerCancel={() => {
+        backdropDownRef.current = false;
+      }}
+      onClick={(event) => {
+        const startedOnBackdrop = backdropDownRef.current;
+        backdropDownRef.current = false;
+        if (creatingFolder || aiConfirmOpen || discardConfirmOpen || saving) return;
+        if (startedOnBackdrop && event.target === event.currentTarget) {
+          requestClose();
+        }
       }}
     >
       <div
@@ -190,7 +222,8 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
           <button
             type="button"
             aria-label="关闭"
-            onClick={onClose}
+            disabled={saving}
+            onClick={requestClose}
             className="icon-button shrink-0"
           >
             <CloseIcon size={17} />
@@ -421,6 +454,21 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
           onConfirm={() => {
             setAiConfirmOpen(false);
             void runAiNote();
+          }}
+        />
+      )}
+
+      {discardConfirmOpen && (
+        <Confirm
+          title="放弃未保存的修改？"
+          message="关闭后，当前尚未保存的更改将会丢失。"
+          cancelLabel="继续编辑"
+          confirmLabel="放弃"
+          danger
+          onCancel={() => setDiscardConfirmOpen(false)}
+          onConfirm={() => {
+            setDiscardConfirmOpen(false);
+            onClose();
           }}
         />
       )}

@@ -47,12 +47,18 @@ export function BookmarkDialog({
   onFolderChanged?: () => void;
 }) {
   const router = useRouter();
-  const [url, setUrl] = useState(editing?.url ?? initial?.url ?? "");
-  const [title, setTitle] = useState(editing?.title ?? initial?.title ?? "");
-  const [summary, setSummary] = useState(editing?.summary ?? "");
-  const [note, setNote] = useState(editing?.note ?? "");
-  const [folderId, setFolderId] = useState(editing?.folderId ?? "");
-  const [tags, setTags] = useState<string[]>(editing?.tags ?? []);
+  const initialUrl = editing?.url ?? initial?.url ?? "";
+  const initialTitle = editing?.title ?? initial?.title ?? "";
+  const initialSummary = editing?.summary ?? "";
+  const initialNote = editing?.note ?? "";
+  const initialFolderId = editing?.folderId ?? "";
+  const initialTags = editing?.tags ?? [];
+  const [url, setUrl] = useState(initialUrl);
+  const [title, setTitle] = useState(initialTitle);
+  const [summary, setSummary] = useState(initialSummary);
+  const [note, setNote] = useState(initialNote);
+  const [folderId, setFolderId] = useState(initialFolderId);
+  const [tags, setTags] = useState<string[]>(initialTags);
   const [tagDraft, setTagDraft] = useState("");
   const [siteName, setSiteName] = useState<string | null>(editing?.siteName ?? null);
   const [faviconUrl, setFaviconUrl] = useState<string | null>(editing?.faviconUrl ?? null);
@@ -61,12 +67,32 @@ export function BookmarkDialog({
   const [saving, setSaving] = useState(false);
   const [generatingNote, setGeneratingNote] = useState(false);
   const [aiConfirmOpen, setAiConfirmOpen] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pastedContent, setPastedContent] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
   const [newFolderParent, setNewFolderParent] = useState("");
   const creatingFolderRef = useRef(false);
+
+  const isDirty =
+    url !== initialUrl ||
+    title !== initialTitle ||
+    summary !== initialSummary ||
+    note !== initialNote ||
+    folderId !== initialFolderId ||
+    tagDraft.trim() !== "" ||
+    tags.length !== initialTags.length ||
+    tags.some((item, index) => item !== initialTags[index]);
+
+  function requestClose() {
+    if (saving) return;
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }
 
   function addTag(raw: string) {
     const value = raw.trim().slice(0, 20);
@@ -181,14 +207,10 @@ export function BookmarkDialog({
     <Modal
       labelledBy="bookmark-dialog-title"
       className="modal-backdrop"
-      onEscape={saving ? undefined : onClose}
+      dismissOnBackdrop={!saving}
+      onEscape={saving ? undefined : requestClose}
+      onBackdropClick={saving ? undefined : requestClose}
     >
-      <div
-        className="flex h-full w-full items-end justify-center sm:items-center"
-        onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !saving) onClose();
-        }}
-      >
       <div className="modal-panel sheet-in max-w-[34rem]">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -203,7 +225,8 @@ export function BookmarkDialog({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={saving}
             aria-label="关闭"
             className="icon-button -mr-1 -mt-1"
           >
@@ -442,7 +465,8 @@ export function BookmarkDialog({
         <div className="modal-actions mt-7 flex justify-end gap-2 border-t border-border pt-5">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={saving}
             className="btn btn-secondary"
           >
             取消
@@ -457,7 +481,6 @@ export function BookmarkDialog({
           </button>
         </div>
       </div>
-      </div>
 
       {aiConfirmOpen && (
         <Confirm
@@ -469,6 +492,21 @@ export function BookmarkDialog({
           onConfirm={() => {
             setAiConfirmOpen(false);
             void runAiNote();
+          }}
+        />
+      )}
+
+      {discardConfirmOpen && (
+        <Confirm
+          title="放弃未保存的修改？"
+          message="关闭后，当前尚未保存的更改将会丢失。"
+          cancelLabel="继续编辑"
+          confirmLabel="放弃"
+          danger
+          onCancel={() => setDiscardConfirmOpen(false)}
+          onConfirm={() => {
+            setDiscardConfirmOpen(false);
+            onClose();
           }}
         />
       )}

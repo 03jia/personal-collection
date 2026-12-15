@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
 import { ArrowUpRightIcon, PenIcon, SparklesIcon } from "@/components/icons";
+import { MarkdownEditor } from "@/components/markdown-editor";
 import type { ActionResult } from "@/features/memos/actions";
 import { extractFirstUrl } from "@/features/memos/parse";
 import { MEMO_TITLE_MAX } from "@/features/memos/schema";
@@ -61,10 +62,13 @@ export function MemoCapture({
   const [generating, setGenerating] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
   const mounted = useRef(false);
   const titleId = useId();
+  const titleInputId = useId();
+  const bodyInputId = useId();
   const hintId = useId();
   const draftHintId = useId();
 
@@ -74,11 +78,12 @@ export function MemoCapture({
   }, []);
 
   useEffect(() => {
+    if (previewing || !active) return;
     const field = textareaRef.current;
-    if (!field || !active) return;
+    if (!field) return;
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
-  }, [active, body]);
+  }, [active, body, previewing]);
 
   useEffect(() => {
     setTagPickerOpen(false);
@@ -139,45 +144,55 @@ export function MemoCapture({
         <h2 id={titleId}><PenIcon size={15} />{title}</h2>
         <span aria-label={countLabel} className="memo-tag-count">{body.length} / 5000</span>
       </div>
-      <div className="memo-capture-title-row">
-        <input
-          type="text"
-          value={memoTitle}
-          onChange={(event) => setMemoTitle(event.target.value)}
-          disabled={saving || generating}
-          readOnly={!ready}
-          maxLength={MEMO_TITLE_MAX}
-          aria-label="标题（可选）"
-          placeholder="标题（可选）"
-          className="memo-capture-title"
-        />
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm min-h-11 shrink-0"
-          title="根据随记正文提取标题"
-          disabled={saving || generating || !ready}
-          onClick={requestTitle}
-        >
-          <SparklesIcon size={15} className={generating ? "animate-pulse" : undefined} />
-          {generating ? "提取中…" : "AI 提取"}
-        </button>
+      <div className="mt-4">
+        <label htmlFor={titleInputId} className="form-label">标题（可选）</label>
+        <div className="flex items-center gap-2">
+          <input
+            id={titleInputId}
+            type="text"
+            value={memoTitle}
+            onChange={(event) => setMemoTitle(event.target.value)}
+            disabled={saving || generating}
+            readOnly={!ready}
+            maxLength={MEMO_TITLE_MAX}
+            aria-label="标题（可选）"
+            placeholder="标题（可选）"
+            className="field min-w-0 flex-1"
+          />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm min-h-11 shrink-0"
+            title="根据随记正文提取标题"
+            disabled={saving || generating || !ready}
+            onClick={requestTitle}
+          >
+            <SparklesIcon size={15} className={generating ? "animate-pulse" : undefined} />
+            {generating ? "提取中…" : "AI 提取"}
+          </button>
+        </div>
       </div>
-      <textarea
-        ref={(node) => {
-          textareaRef.current = node;
-          if (fieldRef) fieldRef.current = node;
-        }}
-        value={body}
-        onChange={(event) => setBody(event.target.value)}
-        disabled={saving}
-        readOnly={!ready || generating}
-        rows={3}
-        maxLength={5000}
-        aria-label={inputLabel}
-        aria-describedby={`${hintId} ${draftHintId}`}
-        placeholder={placeholder}
-        className="memo-capture-field"
-      />
+      <div className="mt-4">
+        <label htmlFor={bodyInputId} className="form-label">正文</label>
+        <MarkdownEditor
+          id={bodyInputId}
+          textareaRef={(node) => {
+            textareaRef.current = node;
+            if (fieldRef) fieldRef.current = node;
+          }}
+          value={body}
+          onChange={setBody}
+          disabled={saving}
+          readOnly={!ready || generating}
+          rows={4}
+          maxLength={5000}
+          ariaLabel={inputLabel}
+          ariaDescribedBy={`${hintId} ${draftHintId}`}
+          placeholder={placeholder}
+          textareaClassName="field memo-capture-field"
+          resetPreviewKey={active}
+          onPreviewChange={setPreviewing}
+        />
+      </div>
       {sourceUrl && <p className="memo-capture-source"><ArrowUpRightIcon size={14} />来源：{siteDomain(sourceUrl)}</p>}
       <MemoTagPicker
         tags={tags}

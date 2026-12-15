@@ -23,9 +23,17 @@ type LayerOptions = {
   initialFocus?: React.RefObject<HTMLElement | null>;
 };
 
+type ScrollLockState = {
+  bodyOverflow: string;
+  bodyOverscrollBehavior: string;
+  bodyPaddingRight: string;
+  htmlOverflow: string;
+  htmlOverscrollBehavior: string;
+};
+
 const stack: Layer[] = [];
 let nextId = 1;
-let bodyState: { overflow: string; paddingRight: string } | null = null;
+let scrollLockState: ScrollLockState | null = null;
 
 function focusableElements(node: HTMLElement): HTMLElement[] {
   const measurable = node.getClientRects().length > 0;
@@ -53,22 +61,73 @@ function focusInitial(node: HTMLElement, initialFocus?: React.RefObject<HTMLElem
   target.focus({ preventScroll: true });
 }
 
+function isScrollableElement(element: HTMLElement): boolean {
+  const style = window.getComputedStyle(element);
+  const canScrollY =
+    (style.overflowY === "auto" || style.overflowY === "scroll" || style.overflowY === "overlay" || element.tagName === "TEXTAREA") &&
+    element.scrollHeight > element.clientHeight;
+  if (canScrollY) return true;
+  return (
+    (style.overflowX === "auto" || style.overflowX === "scroll" || style.overflowX === "overlay") &&
+    element.scrollWidth > element.clientWidth
+  );
+}
+
+function hasScrollableAncestorWithin(target: EventTarget | null, boundary: HTMLElement): boolean {
+  let current = target instanceof HTMLElement ? target : target instanceof Node ? target.parentElement : null;
+  while (current) {
+    if (isScrollableElement(current)) return true;
+    if (current === boundary) break;
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function onTouchMove(event: TouchEvent) {
+  if (event.touches.length > 1) return;
+  const top = stack[stack.length - 1];
+  if (!top) return;
+  if (
+    event.target instanceof Node &&
+    top.node.contains(event.target) &&
+    hasScrollableAncestorWithin(event.target, top.node)
+  ) {
+    return;
+  }
+  event.preventDefault();
+}
+
 function lockBody() {
   const body = document.body;
-  bodyState = { overflow: body.style.overflow, paddingRight: body.style.paddingRight };
-  const scrollbar = window.innerWidth - document.documentElement.clientWidth;
+  const html = document.documentElement;
+  scrollLockState = {
+    bodyOverflow: body.style.overflow,
+    bodyOverscrollBehavior: body.style.overscrollBehavior,
+    bodyPaddingRight: body.style.paddingRight,
+    htmlOverflow: html.style.overflow,
+    htmlOverscrollBehavior: html.style.overscrollBehavior,
+  };
+  const scrollbar = window.innerWidth - html.clientWidth;
   if (scrollbar > 0) {
     const current = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
     body.style.paddingRight = `${current + scrollbar}px`;
   }
+  html.style.overflow = "hidden";
+  html.style.overscrollBehavior = "none";
   body.style.overflow = "hidden";
+  body.style.overscrollBehavior = "none";
+  document.addEventListener("touchmove", onTouchMove, { passive: false });
 }
 
 function unlockBody() {
-  if (!bodyState) return;
-  document.body.style.overflow = bodyState.overflow;
-  document.body.style.paddingRight = bodyState.paddingRight;
-  bodyState = null;
+  if (!scrollLockState) return;
+  document.removeEventListener("touchmove", onTouchMove);
+  document.body.style.overflow = scrollLockState.bodyOverflow;
+  document.body.style.overscrollBehavior = scrollLockState.bodyOverscrollBehavior;
+  document.body.style.paddingRight = scrollLockState.bodyPaddingRight;
+  document.documentElement.style.overflow = scrollLockState.htmlOverflow;
+  document.documentElement.style.overscrollBehavior = scrollLockState.htmlOverscrollBehavior;
+  scrollLockState = null;
 }
 
 function onKeyDown(event: KeyboardEvent) {

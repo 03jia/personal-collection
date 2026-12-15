@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
 import { CloseIcon, SparklesIcon } from "@/components/icons";
+import { MarkdownEditor } from "@/components/markdown-editor";
 import { Modal } from "@/components/modal";
 import { createFolderAction } from "@/features/sites/actions";
 import { FolderDialog } from "@/features/collection/components/folder-dialog";
@@ -24,24 +25,46 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
   onClose: () => void;
   onSaved: (item: Bookmark) => void;
 }) {
-  const [title, setTitle] = useState(prompt?.title ?? "");
-  const [body, setBody] = useState(prompt?.note ?? "");
-  const [folderId, setFolderId] = useState(prompt ? prompt.folderId : defaultFolder);
+  const initialTitle = prompt?.title ?? "";
+  const initialBody = prompt?.note ?? "";
+  const initialFolderId = prompt ? prompt.folderId : defaultFolder;
+  const initialTags = prompt?.tags ?? (defaultTag ? [defaultTag] : []);
+  const [title, setTitle] = useState(initialTitle);
+  const [body, setBody] = useState(initialBody);
+  const [folderId, setFolderId] = useState(initialFolderId);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [parentId, setParentId] = useState<string | null>(null);
   const [created, setCreated] = useState<Folder[]>([]);
   const options = [...folders, ...created.filter(item => !folders.some(folder => folder.id === item.id))];
-  const [tags, setTags] = useState(prompt?.tags ?? (defaultTag ? [defaultTag] : []));
+  const [tags, setTags] = useState(initialTags);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [generating, setGenerating] = useState(false);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+
+  const isDirty =
+    title !== initialTitle ||
+    body !== initialBody ||
+    folderId !== initialFolderId ||
+    draft.trim() !== "" ||
+    tags.length !== initialTags.length ||
+    tags.some((item, index) => item !== initialTags[index]);
+
+  function requestClose() {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  }
 
   const choices = suggestions.filter(name => !tags.includes(name) && name.includes(draft.trim())).slice(0, 8);
 
@@ -120,13 +143,20 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
   }
 
   return (
-    <Modal labelledBy="prompt-editor-title" className="modal-backdrop" onEscape={() => { if (!saving) onClose(); }}>
+    <Modal
+      labelledBy="prompt-editor-title"
+      className="modal-backdrop"
+      dismissOnBackdrop={!saving}
+      onEscape={saving ? undefined : requestClose}
+      onBackdropClick={saving ? undefined : requestClose}
+    >
       <form className="modal-panel sheet-in prompt-dialog prompt-editor" noValidate onSubmit={submit} aria-busy={saving}>
         <header>
           <h2 className="modal-title" id="prompt-editor-title">{prompt ? "编辑 Prompt" : "新建 Prompt"}</h2>
-          <button type="button" className="icon-button" aria-label="关闭" disabled={saving} onClick={onClose}><CloseIcon size={18} /></button>
+          <button type="button" className="icon-button" aria-label="关闭" disabled={saving} onClick={requestClose}><CloseIcon size={18} /></button>
         </header>
-        <fieldset className="prompt-scroll space-y-4" disabled={saving}>
+        <div className="prompt-scroll">
+          <fieldset className="min-w-0 space-y-4" disabled={saving}>
           <div>
             <label className="form-label" htmlFor="prompt-title">标题</label>
             <div className="flex items-center gap-2" aria-busy={generating}>
@@ -141,8 +171,18 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
           </div>
           <div>
             <label className="form-label" htmlFor="prompt-body">提示词正文</label>
-            <textarea className="field" id="prompt-body" readOnly={generating} required maxLength={20000} placeholder="支持 Markdown"
-              value={body} onChange={event => setBody(event.target.value)} />
+            <MarkdownEditor
+              id="prompt-body"
+              value={body}
+              onChange={setBody}
+              disabled={saving}
+              readOnly={generating}
+              required
+              maxLength={20000}
+              placeholder="支持 Markdown"
+              rows={6}
+              textareaClassName="field"
+            />
           </div>
           <div>
             <span className="form-label">文件夹</span>
@@ -179,10 +219,11 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
               </button>)}
             </div>}
           </div>
-        </fieldset>
+          </fieldset>
+        </div>
         <footer>
           {error && <span role="alert" className="text-sm text-accent">{error}</span>}
-          <button type="button" className="btn btn-secondary ml-auto" disabled={saving} onClick={onClose}>取消</button>
+          <button type="button" className="btn btn-secondary ml-auto" disabled={saving} onClick={requestClose}>取消</button>
           <button type="submit" className="btn btn-primary" disabled={saving || generating}>{saving ? "保存中…" : "保存"}</button>
         </footer>
       </form>
@@ -190,6 +231,10 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
         message="提取成功后，AI 生成的标题会替换当前标题。"
         onCancel={() => setConfirmTitle(false)}
         onConfirm={() => { setConfirmTitle(false); void extractTitle(); }} />}
+      {confirmDiscard && <Confirm title="放弃未保存的修改？" danger cancelLabel="继续编辑" confirmLabel="放弃"
+        message="关闭后，当前尚未保存的更改将会丢失。"
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => { setConfirmDiscard(false); onClose(); }} />}
       {creatingFolder && <FolderDialog mode="create" hint="可选择上级文件夹，创建完成后自动选中。"
         parentPicker={<FolderPicker folders={options} value={parentId} onChange={setParentId}
           ariaLabel="选择新建文件夹的上级" rootLabel="根目录" />}

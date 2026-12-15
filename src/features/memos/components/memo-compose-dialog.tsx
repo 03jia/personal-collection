@@ -48,6 +48,7 @@ export function MemoComposeDialog({
     <Modal
       labelledBy="memo-compose-title"
       className="modal-backdrop"
+      dismissOnBackdrop={!saving}
       onEscape={close}
       initialFocus={entry === "note" ? noteField : todoField}
     >

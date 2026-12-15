@@ -5,19 +5,25 @@ import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useDialogLayer } from "./dialog-layer";
 
+type ModalProps = {
+  labelledBy: string;
+  className?: string;
+  onEscape?: () => void;
+  dismissOnBackdrop?: boolean;
+  onBackdropClick?: () => void;
+  initialFocus?: React.RefObject<HTMLElement | null>;
+  children: React.ReactNode;
+};
+
 export function Modal({
   labelledBy,
   className,
   onEscape,
+  dismissOnBackdrop = true,
+  onBackdropClick,
   initialFocus,
   children,
-}: {
-  labelledBy: string;
-  className?: string;
-  onEscape?: () => void;
-  initialFocus?: React.RefObject<HTMLElement | null>;
-  children: React.ReactNode;
-}) {
+}: ModalProps) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
@@ -29,6 +35,8 @@ export function Modal({
       labelledBy={labelledBy}
       className={className}
       onEscape={onEscape}
+      dismissOnBackdrop={dismissOnBackdrop}
+      onBackdropClick={onBackdropClick}
       initialFocus={initialFocus}
     >
       {children}
@@ -41,17 +49,16 @@ function ModalLayer({
   labelledBy,
   className,
   onEscape,
+  dismissOnBackdrop = true,
+  onBackdropClick,
   initialFocus,
   children,
-}: {
-  labelledBy: string;
-  className?: string;
-  onEscape?: () => void;
-  initialFocus?: React.RefObject<HTMLElement | null>;
-  children: React.ReactNode;
-}) {
+}: ModalProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const backdropDownRef = useRef(false);
   useDialogLayer(ref, { onEscape, initialFocus });
+
+  const backdropHandler = onBackdropClick ?? onEscape;
 
   return (
     <div
@@ -61,6 +68,20 @@ function ModalLayer({
       aria-modal="true"
       aria-labelledby={labelledBy}
       className={cn(className, "outline-none")}
+      onPointerDown={(event) => {
+        backdropDownRef.current = event.target === event.currentTarget;
+      }}
+      onPointerCancel={() => {
+        backdropDownRef.current = false;
+      }}
+      onClick={(event) => {
+        const startedOnBackdrop = backdropDownRef.current;
+        backdropDownRef.current = false;
+        if (!dismissOnBackdrop || !backdropHandler) return;
+        if (startedOnBackdrop && event.target === event.currentTarget) {
+          backdropHandler();
+        }
+      }}
     >
       {children}
     </div>

@@ -12,6 +12,7 @@
   background: color-mix(in srgb, var(--ink) 38%, transparent);
   padding: 0;
   backdrop-filter: blur(5px);
+  overscroll-behavior: contain;
 }
 
 @media (min-width: 640px) {
@@ -25,6 +26,7 @@
   width: 100%;
   max-height: 92vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: 20px 20px 0 0;
   background: var(--surface);
@@ -77,6 +79,7 @@
   width: 100%;
   max-width: 60rem;
   flex-direction: column;
+  overscroll-behavior: contain;
   border-left: 1px solid var(--border);
   background: var(--surface);
   box-shadow: var(--shadow-float);
@@ -85,6 +88,7 @@
 .drawer-backdrop {
   background: color-mix(in srgb, var(--ink) 38%, transparent);
   backdrop-filter: blur(5px);
+  overscroll-behavior: contain;
 }
 
 }

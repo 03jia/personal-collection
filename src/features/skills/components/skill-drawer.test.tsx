@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   clearCollectionCache,
@@ -247,5 +247,50 @@ describe("SkillDrawer saved Markdown", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "保存修改" })).toBeDisabled());
     expect(mocks.error).toHaveBeenCalledWith("登录状态已失效", expect.anything());
     expect(mocks.readSavedSkillDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on backdrop click when clean and confirms when note has unsaved edits", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const first = render(
+      <SkillDrawer
+        detail={detail}
+        folders={[]}
+        suggestions={[]}
+        existing={null}
+        onClose={onClose}
+      />,
+    );
+
+    const backdrop = first.container.querySelector(".drawer-backdrop") as HTMLElement;
+    fireEvent.pointerDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    onClose.mockClear();
+    const second = render(
+      <SkillDrawer
+        detail={detail}
+        folders={[]}
+        suggestions={[]}
+        existing={null}
+        onClose={onClose}
+      />,
+    );
+    const secondBackdrop = second.container.querySelector(".drawer-backdrop") as HTMLElement;
+    await user.type(screen.getByPlaceholderText("备注：准备用这个技能做什么"), "新增未保存备注");
+    fireEvent.pointerDown(secondBackdrop);
+    fireEvent.click(secondBackdrop);
+    expect(screen.getByText("放弃未保存的修改？")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(screen.queryByText("放弃未保存的修改？")).not.toBeInTheDocument();
+
+    fireEvent.pointerDown(secondBackdrop);
+    fireEvent.click(secondBackdrop);
+    await user.click(screen.getByRole("button", { name: "放弃" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
