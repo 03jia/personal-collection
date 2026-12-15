@@ -31,7 +31,18 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const syncThemeColor = () => {
+    const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone;
+    const scaleLimit = ", maximum-scale=1, user-scalable=no";
+    const getViewport = () => document.head.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    const preventPinch = (event: Event) => event.preventDefault();
+    if (iosStandalone) document.addEventListener("gesturestart", preventPinch, { passive: false });
+
+    const syncHead = () => {
+      // Next 可在切页后异步替换 viewport，限制仅作用于 iOS 主屏幕窗口。
+      if (iosStandalone) {
+        const viewport = getViewport();
+        if (viewport && !viewport.content.endsWith(scaleLimit)) viewport.content += scaleLimit;
+      }
       const color = getComputedStyle(root).getPropertyValue("--bg").trim();
       if (!color) return;
       const tags = document.head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
@@ -46,18 +57,23 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       detached.append(...tags);
       document.head.append(meta);
     };
-    syncThemeColor();
-    const observer = new MutationObserver(syncThemeColor);
+    syncHead();
+    const observer = new MutationObserver(syncHead);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     observer.observe(document.head, {
       childList: true,
       subtree: true,
       attributeFilter: ["name", "content", "media"],
     });
-    media?.addEventListener("change", syncThemeColor);
+    media?.addEventListener("change", syncHead);
     return () => {
       observer.disconnect();
-      media?.removeEventListener("change", syncThemeColor);
+      if (iosStandalone) {
+        document.removeEventListener("gesturestart", preventPinch);
+        const viewport = getViewport();
+        if (viewport?.content.endsWith(scaleLimit)) viewport.content = viewport.content.slice(0, -scaleLimit.length);
+      }
+      media?.removeEventListener("change", syncHead);
     };
   }, [pathname]);
 
@@ -76,7 +92,11 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       window.matchMedia?.("(display-mode: standalone)").matches ||
       (navigator as Navigator & { standalone?: boolean }).standalone,
     );
-    const updateMode = () => setInstalled(appInstalled || isStandalone());
+    const updateMode = () => {
+      const standalone = isStandalone();
+      document.documentElement.toggleAttribute("data-standalone", standalone);
+      setInstalled(appInstalled || standalone);
+    };
     const onInstalled = () => {
       appInstalled = true;
       setInstalled(true);
@@ -94,6 +114,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("beforeinstallprompt", onOffer);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
+      document.documentElement.removeAttribute("data-standalone");
       mode?.removeEventListener("change", updateMode);
       window.removeEventListener("beforeinstallprompt", onOffer);
       window.removeEventListener("appinstalled", onInstalled);

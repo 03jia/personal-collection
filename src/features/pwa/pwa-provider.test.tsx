@@ -43,6 +43,31 @@ describe("PwaProvider and installation", () => {
     Reflect.deleteProperty(navigator, "standalone");
   });
 
+  it.each([false, true])("limits zoom only in iOS standalone mode (%s) and restores the viewport", async (ios) => {
+    Object.defineProperty(navigator, "standalone", { configurable: true, value: ios });
+    const viewport = document.createElement("meta");
+    viewport.name = "viewport";
+    const original = "width=device-width, initial-scale=1, viewport-fit=cover";
+    viewport.content = original;
+    document.head.append(viewport);
+    const pinch = () => document.dispatchEvent(new Event("gesturestart", { cancelable: true }));
+    const { unmount } = mount();
+    try {
+      expect(viewport.content).toBe(ios ? original + ", maximum-scale=1, user-scalable=no" : original);
+      expect(document.documentElement.hasAttribute("data-standalone")).toBe(ios);
+      await act(async () => { viewport.content = original; });
+      expect(viewport.content).toBe(ios ? original + ", maximum-scale=1, user-scalable=no" : original);
+      expect(pinch()).toBe(!ios);
+      expect(document.dispatchEvent(new Event("touchmove", { cancelable: true }))).toBe(true);
+    } finally {
+      unmount();
+      expect(viewport.content).toBe(original);
+      viewport.remove();
+    }
+    expect(document.documentElement.hasAttribute("data-standalone")).toBe(false);
+    expect(pinch()).toBe(true);
+  });
+
   it("registers only in production with fresh worker checks", async () => {
     vi.stubEnv("NODE_ENV", "production");
     mount();

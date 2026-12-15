@@ -22,6 +22,17 @@ html {
   background: var(--bg);
 }
 
+@media (pointer: coarse) {
+  html[data-standalone] {
+    touch-action: pan-x pan-y;
+  }
+
+  /* 避免 iOS 聚焦小字号表单时自动放大页面。 */
+  html[data-standalone] :is(input, textarea, select, [contenteditable="true"]) {
+    font-size: max(1rem, 16px);
+  }
+}
+
 ::selection {
   background: var(--ink);
   color: var(--bg);
