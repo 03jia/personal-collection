@@ -15,6 +15,8 @@ const paged = vi.hoisted(() => ({
 
 const dialogState = vi.hoisted(() => ({
   onSaved: undefined as (() => void) | undefined,
+  editing: null as Bookmark | null,
+  setConfirmDelete: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -91,7 +93,7 @@ vi.mock("@/features/collection/components/use-collection", () => ({
     selected: new Set<string>(),
     setSelected: vi.fn(),
     confirmDelete: null,
-    setConfirmDelete: vi.fn(),
+    setConfirmDelete: dialogState.setConfirmDelete,
     moving: false,
     toggleSelect: vi.fn(),
     toggleAll: vi.fn(),
@@ -119,8 +121,9 @@ vi.mock("@/features/collection/use-url-state", async () => {
 });
 
 vi.mock("./bookmark-dialog", () => ({
-  BookmarkDialog: (props: { onSaved?: () => void }) => {
+  BookmarkDialog: (props: { onSaved?: () => void; editing?: Bookmark | null }) => {
     dialogState.onSaved = props.onSaved;
+    dialogState.editing = props.editing ?? null;
     return null;
   },
 }));
@@ -192,6 +195,8 @@ describe("CollectionView folder view mode", () => {
     shellState.sidebar = null;
     paged.reload.mockClear();
     dialogState.onSaved = undefined;
+    dialogState.editing = null;
+    dialogState.setConfirmDelete.mockClear();
   });
 
   it("shows and clears a URL keyword without the old search field", async () => {
@@ -396,5 +401,47 @@ describe("CollectionView folder view mode", () => {
     expect(screen.queryByTestId("sidebar-folder-parent")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sidebar-folder-child")).not.toBeInTheDocument();
     expect(within(screen.getByTestId("main")).queryByText("项目")).not.toBeInTheDocument();
+  });
+
+  it("opens SiteDetailDialog on card click and wires tag, edit, and delete actions", async () => {
+    const user = userEvent.setup();
+    paged.items = [
+      {
+        ...bookmark("bookmark-1", "叶子详情条目"),
+        folderId: "leaf",
+        summary: "完整站点简介",
+        note: "个人笔记内容",
+        tags: ["效率"],
+      },
+    ];
+    paged.total = 1;
+
+    render(
+      <CollectionView
+        {...baseProps}
+        folders={[{ id: "leaf", name: "叶子", parentId: null, position: 0, count: 1 }]}
+        initialUrlState={{ folder: "leaf", tag: null, q: "", sort: "recent" }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "叶子详情条目" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("完整站点简介")).toBeInTheDocument();
+    expect(within(dialog).getByText("个人笔记内容")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "删除" }));
+    expect(dialogState.setConfirmDelete).toHaveBeenCalledWith({
+      ids: ["bookmark-1"],
+      title: "叶子详情条目",
+    });
+
+    await user.click(within(dialog).getByRole("button", { name: "#效率" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "叶子详情条目" }));
+    const reopened = await screen.findByRole("dialog");
+    await user.click(within(reopened).getByRole("button", { name: "编辑" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(dialogState.editing?.id).toBe("bookmark-1");
   });
 });

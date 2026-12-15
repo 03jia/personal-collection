@@ -159,6 +159,53 @@ describe("fetchSitePreview", () => {
     expect(preview.coverUrl).toBeNull();
     vi.unstubAllGlobals();
   });
+
+  it("sends a modern browser user-agent and respects favicon and cover extraction priority", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        `<html><head>
+          <link rel="shortcut icon" href="/shortcut.ico">
+          <link rel="icon" href="/icon.png">
+          <link rel="apple-touch-icon" href="/apple-touch.png">
+          <meta name="twitter:image:src" content="/tw-src.png">
+          <meta name="twitter:image" content="/tw.png">
+          <meta property="og:image" content="/og.png">
+          <meta property="og:image:secure_url" content="https://cdn.example.com/og-secure.png">
+        </head></html>`,
+        { headers: { "content-type": "text/html" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const preview = await fetchSitePreview("https://example.com");
+
+    expect(preview.faviconUrl).toBe("https://example.com/apple-touch.png");
+    expect(preview.coverUrl).toBe("https://cdn.example.com/og-secure.png");
+    const init = (fetchMock.mock.calls[0] as unknown[] | undefined)?.[1] as
+      | { headers?: Record<string, string> }
+      | undefined;
+    expect(init?.headers?.["user-agent"]).toContain("Mozilla/5.0");
+    vi.unstubAllGlobals();
+  });
+
+  it("falls back to twitter:image:src when other cover meta tags are absent", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          `<html><head>
+            <meta name="twitter:image:src" content="/fallback-cover.png">
+          </head></html>`,
+          { headers: { "content-type": "text/html" } },
+        ),
+      ),
+    );
+
+    const preview = await fetchSitePreview("https://example.com");
+
+    expect(preview.coverUrl).toBe("https://example.com/fallback-cover.png");
+    vi.unstubAllGlobals();
+  });
 });
 
 /** 用 GBK 编码字符串，模拟 GBK 站点返回的字节。 */

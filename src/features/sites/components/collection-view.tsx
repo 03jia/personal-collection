@@ -47,6 +47,7 @@ import { usePagedBookmarks } from "@/features/collection/components/use-paged-bo
 
 const BookmarkImportDialog = lazyDialog(() => import("./bookmark-import-dialog").then((m) => m.BookmarkImportDialog));
 const BookmarkletDialog = lazyDialog(() => import("./bookmarklet-dialog").then((m) => m.BookmarkletDialog));
+const SiteDetailDialog = lazyDialog(() => import("./site-detail-dialog").then((m) => m.SiteDetailDialog));
 const TagManagerDialog = lazyDialog(() =>
   import("@/features/collection/components/tag-manager-dialog").then((m) => m.TagManagerDialog),
 );
@@ -98,6 +99,7 @@ export function CollectionView(props: Props) {
   const [importOpen, setImportOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
+  const [readingId, setReadingId] = useState<string | null>(null);
   const [visibleFolders, setVisibleFolders] = useState(folders);
 
   useEffect(() => {
@@ -178,6 +180,23 @@ export function CollectionView(props: Props) {
     handleDelete,
     handleMove,
   } = useBookmarkSelection({ kind, userId, patch: dataset ? patch : undefined, folders: visibleFolders, onChanged: reload });
+
+  const readingItem = useMemo(() => {
+    if (!readingId) return null;
+    const source = dataset ?? items;
+    return source.find((entry) => entry.id === readingId) ?? null;
+  }, [readingId, dataset, items]);
+
+  const readingFolderName = useMemo(() => {
+    if (!readingItem?.folderId) return undefined;
+    return visibleFolders.find((entry) => entry.id === readingItem.folderId)?.name;
+  }, [readingItem, visibleFolders]);
+
+  useEffect(() => {
+    if (readingId && !readingItem) {
+      setReadingId(null);
+    }
+  }, [readingId, readingItem]);
 
   useEffect(() => {
     setSelected(new Set());
@@ -343,6 +362,25 @@ export function CollectionView(props: Props) {
             />
           )}
 
+          {readingItem && (
+            <SiteDetailDialog
+              item={readingItem}
+              folderName={readingFolderName}
+              onClose={() => setReadingId(null)}
+              onEdit={() => {
+                setReadingId(null);
+                setDialog({ mode: "edit", item: readingItem });
+              }}
+              onDelete={() =>
+                setConfirmDelete({ ids: [readingItem.id], title: readingItem.title })
+              }
+              onTag={(name) => {
+                setReadingId(null);
+                update({ tag: name }, "push");
+              }}
+            />
+          )}
+
           {confirmDelete && (
             <Confirm
               title={confirmDelete.ids.length > 1 ? "批量删除收藏" : "删除收藏"}
@@ -352,7 +390,13 @@ export function CollectionView(props: Props) {
                   : `「${confirmDelete.title}」将被永久删除，无法恢复。`
               }
               onCancel={() => setConfirmDelete(null)}
-              onConfirm={() => handleDelete(confirmDelete.ids)}
+              onConfirm={async () => {
+                const deletingIds = confirmDelete.ids;
+                await handleDelete(deletingIds);
+                if (readingId && deletingIds.includes(readingId)) {
+                  setReadingId(null);
+                }
+              }}
             />
           )}
         </>
@@ -481,6 +525,7 @@ export function CollectionView(props: Props) {
                   selecting={selecting}
                   selected={selected.has(item.id)}
                   onToggleSelect={toggleSelect}
+                  onOpen={() => setReadingId(item.id)}
                   onEdit={() => setDialog({ mode: "edit", item })}
                   onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
                 />
@@ -509,6 +554,7 @@ export function CollectionView(props: Props) {
                   selecting={selecting}
                   selected={selected.has(item.id)}
                   onToggleSelect={toggleSelect}
+                  onOpen={() => setReadingId(item.id)}
                   onEdit={() => setDialog({ mode: "edit", item })}
                   onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
                 />
@@ -560,6 +606,7 @@ export function CollectionView(props: Props) {
                     selecting={selecting}
                     selected={selected.has(item.id)}
                     onToggleSelect={toggleSelect}
+                    onOpen={() => setReadingId(item.id)}
                     onEdit={() => setDialog({ mode: "edit", item })}
                     onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
                   />
@@ -575,6 +622,7 @@ export function CollectionView(props: Props) {
                   selecting={selecting}
                   selected={selected.has(item.id)}
                   onToggleSelect={toggleSelect}
+                  onOpen={() => setReadingId(item.id)}
                   onEdit={() => setDialog({ mode: "edit", item })}
                   onDelete={() => setConfirmDelete({ ids: [item.id], title: item.title })}
                 />

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Bookmark } from "@/server/db/bookmarks";
-import { BookmarkCard } from "./bookmark-card";
+import { BookmarkCard, Favicon } from "./bookmark-card";
 
 function bookmark(overrides: Partial<Bookmark> = {}): Bookmark {
   return {
@@ -28,51 +28,141 @@ const actions = () => ({
   selecting: false,
   selected: false,
   onToggleSelect: vi.fn(),
+  onOpen: vi.fn(),
   onEdit: vi.fn(),
   onDelete: vi.fn(),
 });
 
-describe("BookmarkCard archive card", () => {
+describe("BookmarkCard compact card", () => {
   it("anchors the card with a favicon plate, the domain and a Shanghai date", () => {
     const { container } = render(<BookmarkCard item={bookmark()} {...actions()} />);
-    expect(container.querySelector(".card-head .favicon-plate")).toHaveTextContent("F");
+    expect(container.querySelector(".card-head .favicon-plate")).not.toBeNull();
     expect(screen.getByText("figma.com")).toBeInTheDocument();
     const time = container.querySelector("time");
     expect(time).toHaveAttribute("datetime", "2026-12-02T17:30:00.000Z");
     expect(time).toHaveTextContent("2026.12.03");
   });
 
-  it("renders no placeholder block when there is no cover", () => {
-    const { container } = render(<BookmarkCard item={bookmark()} {...actions()} />);
-    expect(container.querySelector(".cover-frame")).toBeNull();
-    expect(container.querySelector(".paper-grid")).toBeNull();
-  });
-
-  it("embeds the cover photo and removes the frame when it fails to load", () => {
+  it("never renders cover photo or standalone note block in grid cards", () => {
     const { container } = render(
-      <BookmarkCard item={bookmark({ coverUrl: "https://figma.com/cover.png" })} {...actions()} />,
+      <BookmarkCard
+        item={bookmark({
+          coverUrl: "https://figma.com/cover.png",
+          note: "个人备注内容",
+        })}
+        {...actions()}
+      />,
     );
-    const img = container.querySelector(".cover-frame img");
-    expect(img).toHaveAttribute("src", "https://figma.com/cover.png");
-    fireEvent.error(img!);
     expect(container.querySelector(".cover-frame")).toBeNull();
+    expect(container.querySelector(".card-note")).toBeNull();
+    expect(container.querySelector(".card-summary")).toHaveTextContent("协作设计工具");
   });
 
-  it("falls back to the site letter when the favicon fails", () => {
+  it("falls back to note in card-summary when summary is empty, and hides when both are empty", () => {
+    const { container, rerender } = render(
+      <BookmarkCard
+        item={bookmark({ summary: null, note: "只在备注里写了内容" })}
+        {...actions()}
+      />,
+    );
+    expect(container.querySelector(".card-summary")).toHaveTextContent("只在备注里写了内容");
+
+    rerender(
+      <BookmarkCard
+        item={bookmark({ summary: null, note: null })}
+        {...actions()}
+      />,
+    );
+    expect(container.querySelector(".card-summary")).toBeNull();
+  });
+
+  it("opens detail dialog when clicking the card or title, without triggering on action buttons", () => {
+    const props = actions();
+    const { container } = render(<BookmarkCard item={bookmark()} {...props} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Figma 设计稿" }));
+    expect(props.onOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(container.querySelector(".bookmark-card")!);
+    expect(props.onOpen).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole("link", { name: "打开原站" }));
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+
+    expect(props.onOpen).toHaveBeenCalledTimes(2);
+    expect(props.onEdit).toHaveBeenCalledTimes(1);
+    expect(props.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back across favicon candidates in order and finally renders the site letter", () => {
     const { container } = render(
       <BookmarkCard item={bookmark({ faviconUrl: "https://figma.com/favicon.ico" })} {...actions()} />,
     );
-    const icon = container.querySelector(".favicon-plate img");
-    expect(icon).not.toBeNull();
-    fireEvent.error(icon!);
+    const getImg = () => container.querySelector(".favicon-plate img");
+
+    expect(getImg()).toHaveAttribute("src", "https://figma.com/favicon.ico");
+    fireEvent.error(getImg()!);
+
+    expect(getImg()).toHaveAttribute("src", "https://icons.duckduckgo.com/ip3/figma.com.ico");
+    fireEvent.error(getImg()!);
+
+    expect(getImg()).toHaveAttribute(
+      "src",
+      "https://www.google.com/s2/favicons?domain=figma.com&sz=64",
+    );
+    fireEvent.error(getImg()!);
+
+    expect(getImg()).toBeNull();
     expect(container.querySelector(".favicon-plate")).toHaveTextContent("F");
   });
 
-  it("swaps the favicon for a selection toggle while selecting", () => {
+  it("does not leak private or localhost domains to third-party favicon services", () => {
+    const { container, rerender } = render(
+      <Favicon item={bookmark({ url: "http://localhost:3000/dashboard", siteName: "Local" })} />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container).toHaveTextContent("L");
+
+    rerender(
+      <Favicon item={bookmark({ url: "http://192.168.1.10/admin", siteName: "NAS" })} />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container).toHaveTextContent("N");
+
+    rerender(
+      <Favicon item={bookmark({ url: "http://service.internal/app", siteName: "Internal" })} />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container).toHaveTextContent("I");
+  });
+
+  it("resets favicon fallback index when faviconUrl or url changes", () => {
+    const { container, rerender } = render(
+      <Favicon item={bookmark({ faviconUrl: "https://figma.com/a.ico" })} />,
+    );
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://icons.duckduckgo.com/ip3/figma.com.ico",
+    );
+
+    rerender(
+      <Favicon item={bookmark({ faviconUrl: "https://figma.com/b.ico" })} />,
+    );
+    expect(container.querySelector("img")).toHaveAttribute("src", "https://figma.com/b.ico");
+  });
+
+  it("swaps the favicon for a selection toggle while selecting and toggles selection on card click", () => {
     const props = { ...actions(), selecting: true };
-    render(<BookmarkCard item={bookmark()} {...props} />);
+    const { container } = render(<BookmarkCard item={bookmark()} {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    expect(props.onToggleSelect).toHaveBeenCalledTimes(1);
     expect(props.onToggleSelect).toHaveBeenCalledWith("b1");
+
+    fireEvent.click(container.querySelector(".bookmark-card")!);
+    expect(props.onToggleSelect).toHaveBeenCalledTimes(2);
+    expect(props.onOpen).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
   });
 });

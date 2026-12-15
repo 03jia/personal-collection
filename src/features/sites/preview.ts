@@ -68,7 +68,8 @@ async function request(
     headers: {
       accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
-      "user-agent": "PersonalCollection/0.1 (+bookmark metadata fetcher)",
+      "user-agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     },
   } as PinnedFetchInit).then(
     async (response) => {
@@ -296,11 +297,15 @@ export async function fetchSitePreview(
         clamp(metaContent($, 'meta[property="og:site_name"]'), 80) ??
         origin.hostname.replace(/^www\./, ""),
       faviconUrl:
+        resolveUrl($('link[rel="apple-touch-icon"]').first().attr("href"), finalUrl) ??
         resolveUrl($('link[rel~="icon"]').first().attr("href"), finalUrl) ??
+        resolveUrl($('link[rel="shortcut icon"]').first().attr("href"), finalUrl) ??
         resolveUrl("/favicon.ico", finalUrl),
       coverUrl:
+        resolveUrl(metaContent($, 'meta[property="og:image:secure_url"]') ?? undefined, finalUrl) ??
         resolveUrl(metaContent($, 'meta[property="og:image"]') ?? undefined, finalUrl) ??
-        resolveUrl(metaContent($, 'meta[name="twitter:image"]') ?? undefined, finalUrl),
+        resolveUrl(metaContent($, 'meta[name="twitter:image"]') ?? undefined, finalUrl) ??
+        resolveUrl(metaContent($, 'meta[name="twitter:image:src"]') ?? undefined, finalUrl),
     };
   } catch (error) {
     throw networkError(error);
