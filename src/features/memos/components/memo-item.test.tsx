@@ -18,12 +18,12 @@ const memo: Memo = {
 };
 
 function renderMemo(value: Memo = memo) {
-  const callbacks = { onPin: vi.fn(), onStatus: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onTag: vi.fn() };
+  const callbacks = { onOpen: vi.fn(), onPin: vi.fn(), onStatus: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onTag: vi.fn() };
   render(<MemoItem memo={value} activeTag="阅读" {...callbacks} />);
   return callbacks;
 }
 
-describe("MemoItem card", () => {
+describe("MemoItem row", () => {
   it.each([
     ["note", "笔记", "notebook-pen"],
     ["inbox", "待办", "list-todo"],
@@ -45,7 +45,7 @@ describe("MemoItem card", () => {
     ["syncing", "本机已保存 · 正在同步", "cloud-upload"],
     ["failed", "本机已保存 · 云端同步失败", "cloud-off"],
   ] as const)("shows the %s sync icon and accessible status above the body", (syncState, label, icon) => {
-    render(<MemoItem memo={memo} syncState={syncState} onPin={vi.fn()} onStatus={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} />);
+    render(<MemoItem onOpen={vi.fn()} memo={memo} syncState={syncState} onPin={vi.fn()} onStatus={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} />);
     const status = screen.getByRole("status", { name: label });
     expect(status.closest("header")).not.toBeNull();
     expect(status.querySelector(`.lucide-${icon}`)).not.toBeNull();
@@ -60,6 +60,7 @@ describe("MemoItem card", () => {
     await pin.focus();
     await userEvent.setup().keyboard("{Enter}");
     expect(callbacks.onPin).toHaveBeenCalledWith(value);
+    expect(callbacks.onOpen).not.toHaveBeenCalled();
     expect(screen.getByText("笔记", { exact: true })).toBeInTheDocument();
   });
 
@@ -70,7 +71,7 @@ describe("MemoItem card", () => {
 
   it("blocks pinning while a status change is pending", async () => {
     const onPin = vi.fn();
-    render(<MemoItem memo={{ ...memo, status: "note" }} onPin={onPin} onStatus={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
+    render(<MemoItem onOpen={vi.fn()} memo={{ ...memo, status: "note" }} onPin={onPin} onStatus={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
     const pin = screen.getByRole("button", { name: "置顶笔记" });
     expect(pin).toBeDisabled();
     await userEvent.setup().click(pin);
@@ -97,6 +98,7 @@ describe("MemoItem card", () => {
     expect(tag).toHaveAttribute("aria-pressed", "true");
     await userEvent.setup().click(tag);
     expect(callbacks.onTag).toHaveBeenCalledWith("阅读");
+    expect(callbacks.onOpen).not.toHaveBeenCalled();
   });
 
   it("keeps compact edit, save and delete actions labelled and keyboard accessible", async () => {
@@ -115,6 +117,7 @@ describe("MemoItem card", () => {
     expect(screen.getByRole("button", { name: "删除" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(callbacks.onDelete).toHaveBeenCalledWith(memo);
+    expect(callbacks.onOpen).not.toHaveBeenCalled();
   });
 
   it("identifies completed records in mixed views and can move them back", async () => {
@@ -137,7 +140,7 @@ describe("MemoItem card", () => {
     ["note", "2026-12-01T01:00:00Z", "note", "true", undefined],
     ["inbox", null, "todo", undefined, undefined],
     ["done", null, "todo", undefined, "true"],
-  ] as const)("marks %s (pinned %s) as a %s sticky card for styling", (status, pinnedAt, kind, pinned, done) => {
+  ] as const)("marks %s (pinned %s) as a %s row for styling", (status, pinnedAt, kind, pinned, done) => {
     renderMemo({ ...memo, status, pinnedAt, doneAt: status === "done" ? memo.createdAt : null });
     const card = screen.getByRole("article");
     expect(card).toHaveAttribute("data-kind", kind);
@@ -146,29 +149,20 @@ describe("MemoItem card", () => {
     expect(card.querySelector(".memo-body-text")).toHaveTextContent("周末整理资料");
   });
 
-  it.each([
-    ["plain note", { status: "note" }],
-    ["pinned note", { status: "note", pinnedAt: "2026-12-01T01:00:00Z" }],
-  ] as [string, Partial<Memo>][])("clips a decorative paperclip onto a %s", (_label, patch) => {
-    renderMemo({ ...memo, ...patch });
-    const card = screen.getByRole("article");
-    expect(card).toHaveAttribute("data-clip", "true");
-    expect(card.querySelector(".memo-clip")).toHaveAttribute("aria-hidden", "true");
-  });
-
-  it.each([
-    ["todo", { status: "inbox" }],
-    ["done todo", { status: "done", doneAt: "2026-12-01T01:00:00Z" }],
-  ] as [string, Partial<Memo>][])("keeps the %s without a paperclip", (_label, patch) => {
-    renderMemo({ ...memo, ...patch });
-    const card = screen.getByRole("article");
-    expect(card).not.toHaveAttribute("data-clip");
-    expect(card.querySelector(".memo-clip")).toBeNull();
+  it("opens only from the native body button, including Enter and Space", async () => {
+    const user = userEvent.setup();
+    const callbacks = renderMemo();
+    const body = screen.getByRole("button", { name: /查看随记全文/ });
+    expect(body.querySelector("a, button")).toBeNull();
+    await user.click(body);
+    await user.keyboard("{Enter} ");
+    expect(callbacks.onOpen).toHaveBeenCalledTimes(3);
+    expect(callbacks.onOpen).toHaveBeenCalledWith(memo);
   });
 
   it("disables completion during a pending change", async () => {
     const onStatus = vi.fn();
-    render(<MemoItem memo={memo} onPin={vi.fn()} onStatus={onStatus} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
+    render(<MemoItem onOpen={vi.fn()} memo={memo} onPin={vi.fn()} onStatus={onStatus} onEdit={vi.fn()} onDelete={vi.fn()} onTag={vi.fn()} statusPending />);
     const user = userEvent.setup();
     const complete = screen.getByRole("button", { name: "标记已完成" });
     expect(complete).toBeDisabled();

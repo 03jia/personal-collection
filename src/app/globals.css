@@ -12,6 +12,7 @@
 @import "./styles/skills.css";
 @import "./styles/auth.css";
 @import "./styles/memos.css";
+@import "./styles/markdown.css";
 
 @media (prefers-reduced-motion: reduce) {
   .card-grid > .bookmark-card:first-child {

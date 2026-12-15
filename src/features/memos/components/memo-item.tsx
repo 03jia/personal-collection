@@ -2,27 +2,33 @@
 
 import Link from "next/link";
 import * as m from "motion/react-m";
-import { useEffect, useRef, useState } from "react";
 import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, CloudCheckIcon, CloudOffIcon, CloudUploadIcon, HardDriveIcon, ListTodoIcon, NotebookPenIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
 import type { Memo } from "@/server/db/memos";
 import { formatRelativeTime } from "@/lib/format";
 import { spring } from "@/lib/motion";
 import { siteDomain, safeHttpUrl } from "@/lib/validation";
 
-const CARD_HOVER = { y: -2 };
+export type SyncState = "pending" | "syncing" | "failed";
 
-/** 经典回形针轮廓（外圈 → 中圈 → 内圈），只作装饰。 */
-function PaperClip() {
+export function MemoSyncBadge({ state }: { state?: SyncState }) {
+  const sync = {
+    pending: { Icon: HardDriveIcon, text: "仅本机", label: "仅本机保存 · 等待同步" },
+    syncing: { Icon: CloudUploadIcon, text: "同步中", label: "本机已保存 · 正在同步" },
+    failed: { Icon: CloudOffIcon, text: "同步失败", label: "本机已保存 · 云端同步失败" },
+    synced: { Icon: CloudCheckIcon, text: "已同步云端", label: "已同步云端" },
+  }[state ?? "synced"];
+
   return (
-    <svg viewBox="0 0 16 44" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5.5 12V31a2.5 2.5 0 0 0 5 0V7a4.5 4.5 0 0 0-9 0V35a6.5 6.5 0 0 0 13 0V14" />
-    </svg>
+    <div className={state ? "memo-sync-state" : "sr-only"} role="status"
+      aria-label={sync.label} title={sync.label} data-state={state ?? "synced"}>
+      <sync.Icon size={14} /><span>{sync.text}</span>
+    </div>
   );
 }
 
 export function MemoItem({
   memo,
-  density = "stream",
+  onOpen,
   onStatus,
   onEdit,
   onDelete,
@@ -36,7 +42,7 @@ export function MemoItem({
   onRetry,
 }: {
   memo: Memo;
-  density?: "stream" | "list";
+  onOpen: (memo: Memo) => void;
   onStatus: (id: string, status: "inbox" | "done") => void;
   onEdit: (memo: Memo) => void;
   onDelete: (memo: Memo) => void;
@@ -45,41 +51,14 @@ export function MemoItem({
   onTag: (tag: string) => void;
   statusPending?: boolean;
   pinPending?: boolean;
-  syncState?: "pending" | "syncing" | "failed";
+  syncState?: SyncState;
   syncError?: string | null;
   onRetry?: () => void;
 }) {
   const source = safeHttpUrl(memo.sourceUrl);
   const domain = siteDomain(source);
-  const bodyRef = useRef<HTMLParagraphElement>(null);
-  const [canCollapse, setCanCollapse] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const isNote = memo.status === "note";
-  const compact = density === "list";
-  const card = isNote && !compact;
-  const variant = compact ? "memo-compact-row" : card ? "memo-note-card" : "memo-todo-row";
   const statusLabel = memo.status === "done" ? "转回待处理" : "标记已完成";
-  const sync = {
-    pending: { Icon: HardDriveIcon, text: "仅本机", label: "仅本机保存 · 等待同步" },
-    syncing: { Icon: CloudUploadIcon, text: "同步中", label: "本机已保存 · 正在同步" },
-    failed: { Icon: CloudOffIcon, text: "同步失败", label: "本机已保存 · 云端同步失败" },
-    synced: { Icon: CloudCheckIcon, text: "已同步云端", label: "已同步云端" },
-  }[syncState ?? "synced"];
-
-  useEffect(() => {
-    const element = bodyRef.current;
-    if (compact || !element) return;
-    function measure() {
-      if (!element) return;
-      const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
-      setCanCollapse(element.scrollHeight > lineHeight * 6 + 1);
-    }
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(element);
-    return () => observer?.disconnect();
-  }, [memo.body, compact]);
-
   const pinButton = isNote && (
     <button id={`memo-pin-${memo.id}`} type="button" className="icon-button memo-pin-button" aria-label={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"}
       title={memo.pinnedAt ? "取消置顶笔记" : "置顶笔记"} aria-pressed={Boolean(memo.pinnedAt)} aria-busy={pinPending}
@@ -89,26 +68,21 @@ export function MemoItem({
   );
 
   return (
-    // layoutId：置顶 / 取消置顶或同步完成在分区间移动时，卡片以弹簧滑到新位置；只动位置，不缩放正文。
     <m.article
       layout="position"
-      layoutId={`memo-${density}-${memo.id}`}
-      className={`memo-item ${variant}`}
+      layoutId={`memo-${memo.id}`}
+      className="memo-item memo-compact-row"
       data-kind={memo.status === "note" ? "note" : "todo"}
       data-pinned={memo.status === "note" && memo.pinnedAt ? "true" : undefined}
       data-done={memo.status === "done" ? "true" : undefined}
-      data-clip={card ? "true" : undefined}
-      whileHover={card ? CARD_HOVER : undefined}
       transition={spring}
     >
-      {card && <span className="memo-clip" aria-hidden="true"><PaperClip /></span>}
       <header className="memo-item-header">
         {!isNote && <span className="memo-kind sr-only"><ListTodoIcon size={14} />待办</span>}
         {memo.status === "done" && <span className="sr-only">已完成</span>}
         {isNote ? (
           <div className="memo-item-heading">
-            <span className="memo-kind"><NotebookPenIcon size={compact ? 16 : 14} /><span className={compact ? "sr-only" : undefined}>笔记</span></span>
-            {!compact && pinButton}
+            <span className="memo-kind"><NotebookPenIcon size={16} /><span className="sr-only">笔记</span></span>
           </div>
         ) : (
           <button type="button" className="icon-button memo-status-button" aria-label={statusLabel} title={statusLabel}
@@ -119,27 +93,15 @@ export function MemoItem({
         )}
         <div className="memo-item-meta">
           <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
-          <div className={compact && !syncState ? "sr-only" : "memo-sync-state"} role="status" aria-label={sync.label} title={sync.label} data-state={syncState ?? "synced"}>
-            {(!compact || syncState) && <sync.Icon size={14} />}<span>{sync.text}</span>
-          </div>
+          <MemoSyncBadge state={syncState} />
         </div>
       </header>
       <div className="memo-content">
-        <p ref={bodyRef} title={compact ? memo.body : undefined}
-          className={compact ? "memo-body truncate" : `memo-body whitespace-pre-wrap ${expanded ? "" : "is-collapsed"}`}>
-          {/* 行内 span 承载删除线：完成时背景线从左到右逐行划过。 */}
+        <button type="button" className="memo-body truncate" title={memo.body}
+          aria-haspopup="dialog" aria-label={`查看随记全文：${memo.body.slice(0, 40)}`}
+          onClick={() => onOpen(memo)}>
           <span className="memo-body-text">{memo.body}</span>
-        </p>
-        {!compact && canCollapse && (
-          <button
-            type="button"
-            className="self-start text-[12px] text-muted underline underline-offset-4 hover:text-ink"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((value) => !value)}
-          >
-            {expanded ? "收起正文" : "展开全文"}
-          </button>
-        )}
+        </button>
         {source && (
             <a
               href={source}
@@ -152,7 +114,7 @@ export function MemoItem({
             </a>
         )}
         {memo.tags.length > 0 && <div className="memo-item-tags">
-          {memo.tags.slice(0, compact ? 2 : undefined).map((tag) => (
+          {memo.tags.slice(0, 2).map((tag) => (
             <button
               key={tag}
               type="button"
@@ -166,8 +128,8 @@ export function MemoItem({
               <span className="truncate">{tag}</span>
             </button>
           ))}
-          {compact && memo.tags.length > 2 && <span className="hidden sm:inline">+{memo.tags.length - 2}</span>}
-          {compact && memo.tags.length > 1 && <span className="sm:hidden">+{memo.tags.length - 1}</span>}
+          {memo.tags.length > 2 && <span className="hidden sm:inline">+{memo.tags.length - 2}</span>}
+          {memo.tags.length > 1 && <span className="sm:hidden">+{memo.tags.length - 1}</span>}
         </div>}
       </div>
 
@@ -178,7 +140,7 @@ export function MemoItem({
       </div>}
 
       <div className="memo-item-actions">
-        {compact && pinButton}
+        {pinButton}
         <button type="button" className="icon-button" aria-label="编辑" title={syncState ? "云端同步后可编辑" : "编辑"} disabled={Boolean(syncState)} onClick={() => onEdit(memo)}>
           <PenIcon size={15} />
         </button>

@@ -64,8 +64,7 @@ describe("local capture and cloud feedback", () => {
     expect(screen.getAllByText("第一条先显示")).toHaveLength(1);
   });
 
-  it.each(["stream", "list"])("keeps a failed upload visible and retries its original id without disturbing the next draft (%s)", async (density) => {
-    localStorage.setItem("pc.view.memos", density);
+  it("keeps a failed upload visible and retries its original id without disturbing the next draft", async () => {
     vi.mocked(syncMemoAction).mockRejectedValueOnce(new Error("offline"));
     render(<MemosView {...props} />);
     const field = await openComposer();
@@ -83,20 +82,27 @@ describe("local capture and cloud feedback", () => {
     expect(nextField).toHaveValue("保留下一条");
   });
 
-  it.each(["stream", "list"])("restores unsynced memos while offline without mislabelling them as cloud saved (%s)", async (density) => {
-    localStorage.setItem("pc.view.memos", density);
+  it("restores unsynced memos while offline without mislabelling them as cloud saved", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await addLocalMemo(userId, { body: "上次没上传完", tags: ["离线"], status: "note" });
     render(<MemosView {...props} />);
     expect(await screen.findByText("上次没上传完")).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "仅本机保存 · 等待同步" })).toBeInTheDocument();
     expect(screen.queryByText("已全部同步云端")).not.toBeInTheDocument();
-    expect(screen.getByText("上次没上传完").closest(density === "list" ? ".memo-local .memo-compact-list" : ".memo-local .memo-stream")).toBeTruthy();
+    expect(screen.getByText("上次没上传完").closest(".memo-local .memo-compact-list")).toBeTruthy();
     expect(screen.getByRole("button", { name: "置顶笔记" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "筛选标签 离线" })).toBeDisabled();
     const localCard = within(screen.getByText("上次没上传完").closest("article")!);
     expect(localCard.getByRole("button", { name: "编辑" })).toBeDisabled();
     expect(localCard.getByRole("button", { name: "删除" })).toBeDisabled();
+    const user = userEvent.setup();
+    await user.click(localCard.getByRole("button", { name: /查看随记全文/ }));
+    const reader = within(screen.getByRole("dialog", { name: "笔记" }));
+    expect(reader.getByText("上次没上传完")).toBeVisible();
+    expect(reader.getByText("仅本机")).toBeVisible();
+    for (const name of ["置顶", "编辑", "删除"]) expect(reader.getByRole("button", { name })).toBeDisabled();
+    await user.click(reader.getByRole("button", { name: "复制原文" }));
+    expect(await navigator.clipboard.readText()).toBe("上次没上传完");
     expect(syncMemoAction).not.toHaveBeenCalled();
   });
 

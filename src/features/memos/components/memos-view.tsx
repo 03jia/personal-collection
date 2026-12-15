@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
-import { CalendarIcon, CloseIcon, ListIcon, NotebookPenIcon, PinIcon } from "@/components/icons";
+import { CalendarIcon, CloseIcon, NotebookPenIcon, PinIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import { CollectionLoadError } from "@/features/collection/components/collection-parts";
@@ -21,12 +21,12 @@ import type { MemoDateRange, MemoTotals, MemoViewFilter } from "@/features/memos
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { notifyFailure } from "@/lib/action-feedback";
 import { computeMemoTags, computeMemoTotals, filterMemos } from "../filter";
-import { readPreference, writePreference } from "@/lib/preferences";
 import { broadcastChange } from "@/lib/cache-sync";
 import { setMemosInbox } from "./memos-inbox-store";
 import { useMemoDataset } from "./use-memo-dataset";
 import { MemoComposeDialog } from "./memo-compose-dialog";
-import { MemoItem } from "./memo-item";
+import { MemoReaderDialog } from "./memo-reader-dialog";
+import { MemoItem, type SyncState } from "./memo-item";
 import { MemoDatePicker } from "./memo-date-picker";
 import { memoDayRange } from "../dates";
 import { MemoTagPicker, type MemoTagSuggestion } from "./memo-tag-picker";
@@ -39,10 +39,6 @@ import { MemoTagManagerDialog } from "./memo-tag-manager-dialog";
 import { listLocalMemos } from "../local-outbox";
 
 type MemoDayGroup = { dateKey: string; label: string; weekday: string; items: Memo[] };
-const densityOptions = [
-  { value: "stream", label: "阅读流", short: "阅读", Icon: NotebookPenIcon },
-  { value: "list", label: "紧凑列表", short: "列表", Icon: ListIcon },
-] as const;
 const viewLabels = { all: "全部随记", note: "笔记", inbox: "待处理", done: "已完成", today: "今日记录" };
 
 function groupByCreatedDate(items: Memo[], timeZone: string): MemoDayGroup[] {
@@ -104,10 +100,7 @@ export function MemosView({
   const overflow = fresh?.items === null;
   const { state, update } = useMemoUrlState(initialState);
   const { view, tag, tagType, date: selectedDate } = state;
-  const [density, setDensity] = useState<"stream" | "list">("stream");
-  useEffect(() => {
-    setDensity(readPreference("pc.view.memos", ["stream", "list"] as const, "stream"));
-  }, []);
+  const [readingId, setReadingId] = useState<string | null>(null);
   const [captureEntry, setCaptureEntry] = useState<"note" | "inbox">("note");
   const activeCapture = view === "note" ? "note" : view === "inbox" || view === "done" ? "inbox" : captureEntry;
   const appliedQuery = state.q;
@@ -615,6 +608,18 @@ export function MemosView({
   const hasMore = !busy && !error && items.length < total;
   const hasFilters = Boolean(appliedQuery || tag || selectedDate);
   const localIds = new Set(outbox.records.map((row) => row.memo.id));
+  function syncStateFor(row: typeof outbox.records[number]): SyncState {
+    if (outbox.syncingId === row.memo.id) return "syncing";
+    return row.error ? "failed" : "pending";
+  }
+
+  const readingLocal = outbox.records.find(row => row.memo.id === readingId);
+  const readingMemo = expired ? undefined : readingLocal?.memo ?? items.find(item => item.id === readingId);
+  useEffect(() => {
+    if (readingId && !readingMemo) setReadingId(null);
+  }, [readingId, readingMemo]);
+
+  const openReader = (memo: Memo) => setReadingId(memo.id);
   const visibleItems = items.filter((memo) => !localIds.has(memo.id));
   const pinnedItems = visibleItems.filter((memo) => memo.status === "note" && memo.pinnedAt)
     .sort((a, b) => b.pinnedAt!.localeCompare(a.pinnedAt!) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
@@ -646,22 +651,10 @@ export function MemosView({
   }
 
   const renderItem = (memo: Memo) => (
-    <MemoItem density={density} key={memo.id} memo={memo} statusPending={pendingStatuses.includes(memo.id)} pinPending={pendingPins.includes(memo.id)}
+    <MemoItem onOpen={openReader} key={memo.id} memo={memo} statusPending={pendingStatuses.includes(memo.id)} pinPending={pendingPins.includes(memo.id)}
       onStatus={(_id, next) => void handleStatus(memo, next)} onPin={(item) => void handlePin(item)}
       onEdit={setEditing} onDelete={(item) => { if (!deletingRef.current) setDeleting(item); }} activeTag={!tagType || tagType === (memo.status === "note" ? "note" : "todo") ? tag : undefined} onTag={(name) => selectTag(name, memo.status === "note" ? "note" : "todo")} />
   );
-  const listClass = density === "list" ? "memo-compact-list" : "memo-stream";
-  function renderDay(items: Memo[]) {
-    if (density === "list") return <div className="memo-compact-list">{items.map(renderItem)}</div>;
-    const todos = items.filter(item => item.status !== "note");
-    const notes = items.filter(item => item.status === "note");
-    return (
-      <>
-        {todos.length > 0 && <div className="memo-todo-group">{todos.map(renderItem)}</div>}
-        {notes.length > 0 && <div className="memo-stream">{notes.map(renderItem)}</div>}
-      </>
-    );
-  }
 
   return (
     <CollectionShell
@@ -690,8 +683,8 @@ export function MemosView({
       </>}
       contentClassName="memo-page"
     >
-        <div className="memo-toolbar">
-          {(view === "inbox" || view === "done") && (
+        {(view === "inbox" || view === "done") && (
+          <div className="memo-toolbar">
             <div className="segmented" role="group" aria-label="待办状态">
               {(["inbox", "done"] as const).map(status => (
                 <button key={status} type="button" className="text-sm" aria-label={viewLabels[status]} aria-pressed={view === status}
@@ -700,30 +693,17 @@ export function MemosView({
                 </button>
               ))}
             </div>
-          )}
-          <div className="segmented ml-auto" role="group" aria-label="视图密度">
-            {densityOptions.map(({ value, label, short, Icon }) => (
-              <button key={value} type="button" aria-label={label} aria-pressed={density === value}
-                data-active={density === value} onClick={() => {
-                  setDensity(value);
-                  writePreference("pc.view.memos", value);
-                }}>
-                <Icon size={14} />
-                <span className="hidden sm:inline">{label}</span>
-                <span className="sm:hidden">{short}</span>
-              </button>
-            ))}
           </div>
-        </div>
+        )}
         {!expired && outbox.records.length > 0 && (
           <section className="memo-day-group memo-local" aria-labelledby="memo-local-heading">
             <div className="memo-day-heading">
               <h2 id="memo-local-heading">仅保存在此设备 · 等待同步</h2>
             </div>
-            <div key={density} className={`${listClass} memo-density-fade`}>
+            <div className="memo-compact-list">
               {[...outbox.records].reverse().map((row) => (
-                <MemoItem density={density} key={row.memo.id} memo={row.memo}
-                  syncState={outbox.syncingId === row.memo.id ? "syncing" : row.error ? "failed" : "pending"}
+                <MemoItem onOpen={openReader} key={row.memo.id} memo={row.memo}
+                  syncState={syncStateFor(row)}
                   syncError={row.error} onRetry={() => outbox.retry(row.memo.id)}
                   onStatus={() => {}} onEdit={() => {}} onDelete={() => {}} onPin={() => {}} onTag={() => {}} />
               ))}
@@ -759,14 +739,14 @@ export function MemosView({
             {hasFilters && <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={clearFilters}>清除筛选</button>}
           </div>
         ) : (
-          <div key={density} className="memo-days memo-density-fade" aria-live="polite" aria-busy={busy} inert={busy || undefined}>
+          <div className="memo-days" aria-live="polite" aria-busy={busy} inert={busy || undefined}>
             {pinnedItems.length > 0 && (
               <section className="memo-day-group memo-pinned" aria-labelledby="memo-pinned-heading">
                 <div className="memo-day-heading memo-pinned-heading">
                   <h2 id="memo-pinned-heading"><PinIcon size={15} />置顶笔记</h2>
                   <span className="memo-tag-count">{pinnedItems.length} 条</span>
                 </div>
-                <div className={listClass}>{pinnedItems.map(renderItem)}</div>
+                <div className="memo-compact-list">{pinnedItems.map(renderItem)}</div>
               </section>
             )}
             {dayGroups.map((group) => (
@@ -787,7 +767,7 @@ export function MemosView({
                     </time>
                   </h2>
                 </div>
-                {renderDay(group.items)}
+                <div className="memo-compact-list">{group.items.map(renderItem)}</div>
               </section>
             ))}
           </div>
@@ -820,6 +800,23 @@ export function MemosView({
       )}
       {!expired && calendarOpen && <MemoDatePicker dataset={dataset} userId={userId} value={selectedDate} onSelect={selectDate} onClose={() => setCalendarOpen(false)} />}
       {!expired && managingTags && <MemoTagManagerDialog type={managingTags} tags={suggestionsFor(managingTags).filter((item) => item.count > 0)} onRename={renameTag} onClose={() => setManagingTags(null)} />}
+      {readingMemo && (
+        <MemoReaderDialog
+          memo={readingMemo}
+          syncState={readingLocal && syncStateFor(readingLocal)}
+          pending={pendingPins.includes(readingMemo.id) || pendingStatuses.includes(readingMemo.id)}
+          onClose={() => setReadingId(null)}
+          onToggle={() => readingMemo.status === "note"
+            ? void handlePin(readingMemo)
+            : void handleStatus(readingMemo, readingMemo.status === "done" ? "inbox" : "done")}
+          onEdit={() => { setReadingId(null); setEditing(readingMemo); }}
+          onDelete={() => { if (!deletingRef.current) setDeleting(readingMemo); }}
+          onTag={(name) => {
+            setReadingId(null);
+            selectTag(name, readingMemo.status === "note" ? "note" : "todo");
+          }}
+        />
+      )}
       {!expired && editing && (
         <MemoEditDialog
           memo={editing}
