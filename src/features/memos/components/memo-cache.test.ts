@@ -11,7 +11,7 @@ import {
 } from "./memo-cache";
 
 function memo(id: string): Memo {
-  return { id, userId: "user-a", body: id, sourceUrl: null, tags: [], status: "inbox", doneAt: null, pinnedAt: null,
+  return { id, userId: "user-a", title: null, body: id, sourceUrl: null, tags: [], status: "inbox", doneAt: null, pinnedAt: null,
     createdAt: "2026-11-29T00:00:00.000Z", updatedAt: "2026-11-29T00:00:00.000Z" };
 }
 

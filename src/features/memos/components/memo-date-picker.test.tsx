@@ -21,7 +21,7 @@ describe("MemoDatePicker", () => {
     const user = userEvent.setup();
     const createdAt = new Date(2026, 8, 30, 12).toISOString();
     const dataset = [{ id: "a", userId, createdAt, updatedAt: createdAt, status: "inbox" as const,
-      body: "test", tags: [], sourceUrl: null, doneAt: null, pinnedAt: null }];
+      title: null, body: "test", tags: [], sourceUrl: null, doneAt: null, pinnedAt: null }];
     render(<MemoDatePicker userId={userId} dataset={dataset} value="2025-01-01" onSelect={vi.fn()} onClose={vi.fn()} />);
     expect(await screen.findByText("本月 1 / 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "上一月" })).toBeDisabled();

@@ -51,7 +51,7 @@ const organizeSchema = z.object({
 const saveSchema = organizeSchema.extend({ detail: detailSchema });
 
 function revalidateSkills() {
-  revalidatePath("/skills");
+  revalidatePath("/ai/skills");
 }
 
 function buildMeta(detail: SkillDetail): SkillMeta {

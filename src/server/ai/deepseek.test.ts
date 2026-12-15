@@ -6,6 +6,7 @@ import {
   listDeepSeekModels,
   pickDefaultModel,
   sanitizeAiText,
+  sanitizeAiTitle,
   testDeepSeekKey,
 } from "./deepseek";
 
@@ -130,4 +131,15 @@ describe("deepseek", () => {
 
     await expect(testDeepSeekKey("sk-test", "deepseek-chat")).resolves.toBeUndefined();
   });
+});
+
+it("cleans heading markers, numbering, quotes and title prefixes without changing intro cleanup", () => {
+  expect(sanitizeAiTitle("## 标题： “城市\n   慢行指南”")).toBe("城市 慢行指南");
+  expect(sanitizeAiTitle("1、**标题:《项目回顾》**")).toBe("项目回顾");
+  expect(sanitizeAiTitle("解读《红楼梦》")).toBe("解读《红楼梦》");
+  expect(sanitizeAiTitle("《红楼梦》与《西游记》")).toBe("《红楼梦》与《西游记》");
+  expect(sanitizeAiTitle("标题：# “信息不足”")).toBe("信息不足");
+  expect(sanitizeAiTitle("标题：")).toBe("");
+  expect(sanitizeAiTitle("长".repeat(150))).toHaveLength(120);
+  expect(sanitizeAiText("标题：城市漫步")).toBe("标题：城市漫步");
 });

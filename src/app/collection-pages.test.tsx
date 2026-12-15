@@ -21,18 +21,36 @@ vi.mock("@/server/db/memos", () => ({ countMemos: vi.fn(async () => 0) }));
 vi.mock("@/server/db/user-settings", () => ({ getPublicSettings: vi.fn(async () => ({})) }));
 
 import SitesPage from "./sites/page";
-import SkillsPage from "./skills/page";
+import SkillsPage from "./ai/skills/page";
+import PromptsPage from "./ai/prompts/page";
+import LegacySkillsPage from "./skills/page";
+import AiPage from "./ai/page";
+import { redirect } from "next/navigation";
+
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("@/features/prompts/components/prompts-view", () => ({ PromptsView: () => null }));
+
+it("redirects AI and preserves repeated, empty and encoded legacy parameters", async () => {
+  AiPage();
+  expect(redirect).toHaveBeenLastCalledWith("/ai/skills");
+  await LegacySkillsPage({ searchParams: Promise.resolve({ tag: "foo", q: "bar" }) });
+  expect(redirect).toHaveBeenLastCalledWith("/ai/skills?tag=foo&q=bar");
+  await LegacySkillsPage({ searchParams: Promise.resolve({ tag: ["a&b", "c d"], q: "", skip: undefined }) });
+  expect(redirect).toHaveBeenLastCalledWith("/ai/skills?tag=a%26b&tag=c+d&q=");
+});
 
 describe("collection page ownership", () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it.each(["site", "skill"] as const)("binds the %s view state and initial cache key to the session owner", async (kind) => {
-    const Page = kind === "site" ? SitesPage : SkillsPage;
+  it.each(["site", "skill", "prompt"] as const)("binds the %s view state and initial cache key to the session owner", async (kind) => {
+    const Page = { site: SitesPage, skill: SkillsPage, prompt: PromptsPage }[kind];
     for (const userId of ["account-a", "account-b"]) {
       mocks.requirePageUser.mockResolvedValue({ id: userId, email: "fixture@example.com" });
       const element = await Page({ searchParams: Promise.resolve({}) });
       const query = toCollectionQuery({ folder: null, tag: null, q: "", sort: kind === "site" ? "recent" : "updated" }, [], kind);
       expect(element.key).toBe(userId);
+      expect(listCollectionDataset).toHaveBeenCalledWith(userId, kind);
+      expect(element.props.initialDataset).toEqual([]);
       expect(element.props).toMatchObject({ userId, initialKey: collectionCacheKey(userId, query) });
     }
   });

@@ -1,3 +1,4 @@
+import { startNavigationProgress } from "@/components/navigation-progress";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -14,6 +15,7 @@ import { CollectionShell } from "./collection-shell";
 import { GlobalSearchModal } from "./global-search-modal";
 
 const push = vi.hoisted(() => vi.fn());
+vi.mock("@/components/navigation-progress", () => ({ startNavigationProgress: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }), usePathname: () => "/sites", useSearchParams: () => new URLSearchParams(),
 }));
@@ -26,15 +28,15 @@ vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialo
 const userId = "owner";
 const page = { ok: true as const, items: [], total: 0, page: 1, pageSize: 12 };
 const memo: Memo = {
-  id: "memo", userId, body: "test 随记", status: "note", tags: [], sourceUrl: null,
+  id: "memo", userId, title: null, body: "test 随记", status: "note", tags: [], sourceUrl: null,
   doneAt: null, pinnedAt: null, createdAt: "2026-12-14", updatedAt: "2026-12-14",
 };
-function bookmark(kind: "site" | "skill", id: string): Bookmark {
+function bookmark(kind: "site" | "skill" | "prompt", id: string): Bookmark {
   return { kind, id, title: "test " + id, url: "https://example.org/" + id,
     tags: [], meta: {}, createdAt: id, updatedAt: id, externalId: null, folderId: null,
     summary: null, note: null, siteName: null, faviconUrl: null, coverUrl: null };
 }
-function setup(current: "site" | "skill" | "memos") {
+function setup(current: "site" | "skill" | "prompt" | "memos") {
   const onSearch = vi.fn();
   const onClose = vi.fn();
   render(<GlobalSearchModal userId={userId} current={current} onSearch={onSearch} onClose={onClose} />);
@@ -71,11 +73,12 @@ it("opens from slash, command or control K, respects editable focus and closes w
   }
 });
 
-it("searches all three first-render datasets locally, caps groups and opens the selected list", async () => {
+it("searches all four first-render datasets locally, caps groups and opens the selected list", async () => {
   const seed = { userId, initialFetchedAt: Date.now() };
   const sites = Array.from({ length: 7 }, (_, i) => bookmark("site", String(i)));
   const skills = [bookmark("skill", "skill")];
   const notes = [memo];
+  renderHook(() => useCollectionDataset({ ...seed, initialDataset: [bookmark("prompt", "prompt")] }, "prompt"));
   renderHook(() => useCollectionDataset({ ...seed, initialDataset: sites }, "site"));
   renderHook(() => useCollectionDataset({ ...seed, initialDataset: skills }, "skill"));
   renderHook(() => useMemoDataset({ ...seed, initialDataset: notes }));
@@ -90,6 +93,7 @@ it("searches all three first-render datasets locally, caps groups and opens the 
   expect(links[0]).toHaveAttribute("target", "_blank");
   expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.getByText("查看全部 7 条")).toBeVisible();
+  expect(screen.getByText("test prompt")).toBeVisible();
   expect(screen.getByText(memo.body)).toBeVisible();
   expect(readBookmarks).not.toHaveBeenCalled();
   expect(readMemos).not.toHaveBeenCalled();
@@ -107,7 +111,7 @@ it("never reuses another user's cache and reads the requested scopes with the cu
   await user.click(screen.getByRole("tab", { name: "全部" }));
   expect(await screen.findByText("没有匹配的结果")).toBeVisible();
   expect(readMemos).toHaveBeenCalledWith({ q: "test", offset: 0 }, userId);
-  for (const kind of ["site", "skill"]) {
+  for (const kind of ["site", "skill", "prompt"]) {
     expect(readBookmarks).toHaveBeenCalledWith(expect.objectContaining({
       kind, q: "test", sort: kind === "site" ? "recent" : "updated", page: 1, pageSize: 12, expectedUserId: userId,
     }));
@@ -202,4 +206,36 @@ it("debounces typing for 220ms and applies the memo list without navigating away
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("shows prompt text and tags without linking to the internal URI", async () => {
+  const prompt = { ...bookmark("prompt", "writing"), note: "写一篇文章", tags: ["写作", "中文"], url: "prompt://private" };
+  vi.mocked(readBookmarks).mockResolvedValue({ ...page, items: [prompt], total: 1 });
+  const { user } = setup("skill");
+  await user.click(screen.getByRole("tab", { name: "Prompts" }));
+  await user.type(screen.getByRole("searchbox"), "test &");
+  expect(await screen.findByText("写一篇文章 · 写作 · 中文")).toBeVisible();
+  expect(screen.getByRole("dialog").innerHTML).not.toContain("prompt://");
+  await user.click(screen.getByRole("button", { name: /test writing/ }));
+  expect(startNavigationProgress).toHaveBeenCalledBefore(push);
+  expect(push).toHaveBeenCalledWith("/ai/prompts?q=test%20%26");
+});
+
+it("applies prompt searches locally on the prompt page", async () => {
+  const { user, onSearch } = setup("prompt");
+  expect(screen.getByRole("tab", { name: "Prompts" })).toHaveAttribute("aria-selected", "true");
+  await user.type(screen.getByRole("searchbox"), "test");
+  await user.click(screen.getByRole("button", { name: "在Prompts列表查看全部结果" }));
+  expect(onSearch).toHaveBeenCalledWith("test");
+  expect(startNavigationProgress).not.toHaveBeenCalled();
+  expect(push).not.toHaveBeenCalled();
+});
+
+it("prefers memo title over body in global search results", async () => {
+  const titled: Memo = { ...memo, title: "季度复盘摘要", body: "详细复盘正文内容", tags: ["复盘"] };
+  vi.mocked(readMemos).mockResolvedValue({ ok: true, items: [titled], total: 1 });
+  const { user } = setup("memos");
+  await user.type(screen.getByRole("searchbox"), "复盘");
+  expect(await screen.findByText("季度复盘摘要")).toBeVisible();
+  expect(screen.getByText("详细复盘正文内容 · 复盘")).toBeVisible();
 });

@@ -20,7 +20,6 @@ vi.mock("../actions", () => ({
   setActiveAiAccountAction: vi.fn(),
   testAiAccountAction: vi.fn(),
   updateAiModelAction: vi.fn(),
-  updateAiPromptAction: vi.fn(),
   updateProfileAction: vi.fn(),
 }));
 
@@ -101,7 +100,7 @@ describe("SettingsDialog", () => {
 
     await act(async () => resolve({ ok: true, value: savedAi }));
     expect(await screen.findByText("个人账户")).toBeInTheDocument();
-    expect(screen.getByLabelText("用户 Prompt")).toHaveValue("只写一句");
+    expect(screen.queryByLabelText(/Prompt/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "数据" }));
@@ -140,18 +139,23 @@ describe("SettingsDialog", () => {
   });
 
   it("AI 设置的写入不再触发整页刷新", async () => {
-    vi.mocked(readAiSettings).mockResolvedValue({ ok: true, value: savedAi });
-    vi.mocked(settingsActions.updateAiPromptAction).mockResolvedValue({ ok: true });
+    vi.mocked(readAiSettings).mockResolvedValue({
+      ok: true,
+      value: {
+        ...savedAi,
+        accounts: [{ ...savedAi.accounts[0], models: ["deepseek-chat", "deepseek-reasoner"] }],
+      },
+    });
+    vi.mocked(settingsActions.updateAiModelAction).mockResolvedValue({ ok: true });
     const user = userEvent.setup();
     render(<SettingsDialog userId="u" email="me@example.com" settings={settings} initialTab="ai" onClose={vi.fn()} />);
 
-    const prompt = await screen.findByLabelText("用户 Prompt");
-    await user.clear(prompt);
-    await user.type(prompt, "两句以内");
-    await user.click(screen.getByRole("button", { name: "保存 Prompt" }));
+    const select = await screen.findByLabelText("选择模型");
+    expect(screen.queryByLabelText(/Prompt/)).not.toBeInTheDocument();
+    await user.selectOptions(select, "deepseek-reasoner");
 
     await waitFor(() =>
-      expect(settingsActions.updateAiPromptAction).toHaveBeenCalledWith({ prompt: "两句以内" }),
+      expect(settingsActions.updateAiModelAction).toHaveBeenCalledWith({ id: "acc-1", model: "deepseek-reasoner" }),
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(navigation.refresh).not.toHaveBeenCalled();

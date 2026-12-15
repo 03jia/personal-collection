@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Memo } from "@/server/db/memos";
 import { MemoItem } from "./memo-item";
+import { MemoSyncStatus } from "./memo-sync-panel";
 
 const memo: Memo = {
   id: "22222222-2222-4222-8222-222222222222",
   userId: "11111111-1111-4111-8111-111111111111",
+  title: null,
   body: "周末整理资料\n保留正文换行",
   sourceUrl: "https://example.com/reading",
   tags: ["阅读", "临时信息"],
@@ -120,6 +122,18 @@ describe("MemoItem row", () => {
     expect(callbacks.onOpen).not.toHaveBeenCalled();
   });
 
+  it("displays memo title when present and falls back to body when null", () => {
+    const titled = { ...memo, title: "周末资料整理清单", body: "# 原始 Markdown 正文" };
+    renderMemo(titled);
+    const openBtn = screen.getByRole("button", { name: "查看随记全文：周末资料整理清单" });
+    expect(openBtn).toHaveTextContent("周末资料整理清单");
+    expect(openBtn).not.toHaveTextContent("# 原始 Markdown 正文");
+    expect(screen.getByRole("link", { name: "转成网站收藏" })).toHaveAttribute(
+      "href",
+      `/save?url=${encodeURIComponent(titled.sourceUrl!)}&title=${encodeURIComponent("周末资料整理清单")}`,
+    );
+  });
+
   it("identifies completed records in mixed views and can move them back", async () => {
     const done = { ...memo, status: "done" as const, doneAt: memo.createdAt, sourceUrl: null, tags: [] };
     const callbacks = renderMemo(done);
@@ -169,4 +183,45 @@ describe("MemoItem row", () => {
     await user.click(complete);
     expect(onStatus).not.toHaveBeenCalled();
   });
+});
+
+it("keeps compact rows in normal flow when a todo completes", async () => {
+  const callbacks = { onOpen: vi.fn(), onPin: vi.fn(), onStatus: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onTag: vi.fn() };
+  const { rerender } = render(<MemoItem memo={memo} {...callbacks} />);
+  const row = screen.getByRole("article");
+  await userEvent.setup().click(screen.getByRole("button", { name: "标记已完成" }));
+  expect(callbacks.onStatus).toHaveBeenCalledWith(memo.id, "done");
+  rerender(<MemoItem memo={{ ...memo, status: "done" }} {...callbacks} />);
+  expect(row).toHaveAttribute("data-done", "true");
+  expect(row.style.transform).toBe("");
+  expect(within(row).getByRole("button", { name: "转回待处理" })).toBeEnabled();
+});
+
+it("shows the cloud, three sync tones, and returns focus when the panel closes", async () => {
+  const user = userEvent.setup();
+  const props = { userId: memo.userId, records: [], ready: true, paused: false, syncingId: null, error: null, onRetry: vi.fn() };
+  const { rerender } = render(<MemoSyncStatus {...props} />);
+  const trigger = screen.getByRole("button", { name: "同步状态：已全部同步云端" });
+  const root = trigger.closest(".memo-sync");
+  expect(trigger.querySelector(".lucide-cloud")).not.toBeNull();
+  expect(trigger.querySelector(".memo-sync-dot")).not.toBeNull();
+  expect(root).toHaveAttribute("data-tone", "idle");
+  rerender(<MemoSyncStatus {...props} ready={false} />);
+  expect(root).toHaveAttribute("data-tone", "busy");
+  const records = [{ memo, attempts: 0, error: null, nextAttemptAt: 0 }];
+  rerender(<MemoSyncStatus {...props} records={records} />);
+  expect(trigger).toHaveTextContent("1");
+  expect(root).toHaveAttribute("data-tone", "busy");
+  await user.click(trigger);
+  const panel = screen.getByRole("group", { name: "本机与云端同步" });
+  expect(trigger).toHaveAttribute("aria-controls", panel.id);
+  await user.click(within(panel).getByRole("button", { name: "立即同步" }));
+  expect(props.onRetry).toHaveBeenCalledOnce();
+  await user.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(panel).not.toBeInTheDocument();
+  rerender(<MemoSyncStatus {...props} error="存储异常" />);
+  expect(root).toHaveAttribute("data-tone", "failed");
+  expect(screen.getByRole("status")).toHaveTextContent("本机存储需要检查");
 });

@@ -43,4 +43,33 @@ describe("local memo outbox", () => {
     vi.stubGlobal("indexedDB", undefined);
     await expect(addLocalMemo(userId, { body: "保留草稿", tags: [], status: "note" })).rejects.toThrow();
   });
+
+  it("persists optional title and reads legacy IndexedDB records without a title field as null", async () => {
+    const titled = await addLocalMemo(userId, { title: " 会议要点 ", body: "记录内容", tags: [], status: "note" });
+    expect(titled.title).toBe("会议要点");
+
+    const legacyId = "33333333-3333-4333-8333-333333333333";
+    const now = "2026-12-01T00:00:00.000Z";
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open("pc.memos.outbox.v1", 1);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction("pending", "readwrite");
+        tx.objectStore("pending").add({
+          memo: {
+            id: legacyId, userId, body: "旧版离线记录", tags: [], status: "inbox",
+            sourceUrl: null, pinnedAt: null, doneAt: null, createdAt: now, updatedAt: now,
+          },
+          attempts: 0, nextAttemptAt: 0, error: null,
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const restored = await listLocalMemos(userId);
+    expect(restored.find((row) => row.memo.id === legacyId)?.memo.title).toBeNull();
+    expect(restored.find((row) => row.memo.id === titled.id)?.memo.title).toBe("会议要点");
+  });
 });

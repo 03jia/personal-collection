@@ -119,6 +119,7 @@ export const memos = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title"),
     body: text("body").notNull(),
     sourceUrl: text("source_url"),
     tags: text("tags").array().notNull().default([]),

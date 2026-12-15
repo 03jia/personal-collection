@@ -26,16 +26,16 @@ describe("memo queries", () => {
 
   it("returns the canonical cloud memo after a response was lost, preserving cloud edits", async () => {
     const time = "2026-12-01T01:00:00.000Z";
-    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [[memoA, userB, "云端已编辑", null, [], "note", null, null, time, time]] });
-    const result = await syncMemo({ id: memoA, userId: userB, body: "旧的本机正文", sourceUrl: null, tags: [], status: "note", createdAt: new Date(time) });
-    expect(result).toMatchObject({ id: memoA, userId: userB, body: "云端已编辑" });
+    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [[memoA, userB, "云端标题", "云端已编辑", null, [], "note", null, null, time, time]] });
+    const result = await syncMemo({ id: memoA, userId: userB, title: "旧标题", body: "旧的本机正文", sourceUrl: null, tags: [], status: "note", createdAt: new Date(time) });
+    expect(result).toMatchObject({ id: memoA, userId: userB, title: "云端标题", body: "云端已编辑" });
   });
   it("sorts pinned notes before ordinary records in SQL, before applying pagination", async () => {
     await listMemos({ userId: userB, status: "note", q: "灵感", tag: "阅读", limit: 20, offset: 20 });
     const [query, params] = queryMock.mock.calls[0];
     expect(query.text).toContain('order by "memos"."pinned_at" desc nulls last, "memos"."created_at" desc, "memos"."id" desc limit');
     expect(query.text).toContain('"memos"."user_id" = $1');
-    expect(params).toEqual([userB, "note", "阅读", "%灵感%", "%灵感%", 20, 20]);
+    expect(params).toEqual([userB, "note", "阅读", "%灵感%", "%灵感%", "%灵感%", 20, 20]);
   });
 
   it("pins only a current user's note and preserves its first pin time on repeated requests", async () => {
@@ -52,7 +52,7 @@ describe("memo queries", () => {
 
   it("serializes pin timestamps and retains them when editing a note", async () => {
     const pin = "2026-12-01T01:00:00.000Z";
-    queryMock.mockResolvedValueOnce({ rows: [[memoA, userB, "灵感", null, [], "note", null, pin, pin, pin]] });
+    queryMock.mockResolvedValueOnce({ rows: [[memoA, userB, null, "灵感", null, [], "note", null, pin, pin, pin]] });
     expect(await setMemoPinned(userB, memoA, true)).toMatchObject({ pinnedAt: pin, status: "note" });
     await updateMemo(userB, memoA, { body: "补充灵感", sourceUrl: null, tags: [] });
     expect(queryMock.mock.calls[1][0].text).not.toContain('"pinned_at" =');
@@ -188,11 +188,12 @@ describe("memo queries", () => {
       expect(query.text).toContain('"memos"."user_id" = $1');
       expect(query.text).toContain('"memos"."status" = $2');
       expect(query.text).toContain('$3 = any("memos"."tags")');
-      expect(query.text).toContain('"memos"."body" ilike $4');
-      expect(query.text).toContain('"memos"."source_url" ilike $5');
-      expect(params.slice(0, 5)).toEqual([userB, "inbox", "待办", "%水费%", "%水费%"]);
+      expect(query.text).toContain('"memos"."title" ilike $4');
+      expect(query.text).toContain('"memos"."body" ilike $5');
+      expect(query.text).toContain('"memos"."source_url" ilike $6');
+      expect(params.slice(0, 6)).toEqual([userB, "inbox", "待办", "%水费%", "%水费%", "%水费%"]);
     }
-    expect(list[1].slice(5)).toEqual([20, 20]);
+    expect(list[1].slice(6)).toEqual([20, 20]);
   });
 
   it("does not add keyword conditions for whitespace and preserves existing wildcard semantics", async () => {
@@ -201,7 +202,7 @@ describe("memo queries", () => {
 
     expect(queryMock.mock.calls[0][0].text).not.toContain("ilike");
     expect(queryMock.mock.calls[0][1]).toEqual([userB, "done"]);
-    expect(queryMock.mock.calls[1][1]).toEqual([userB, "inbox", "%a_b%%", "%a_b%%"]);
+    expect(queryMock.mock.calls[1][1]).toEqual([userB, "inbox", "%a_b%%", "%a_b%%", "%a_b%%"]);
   });
 
   it("exports all statuses for the current user without a page limit", async () => {

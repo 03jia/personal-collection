@@ -54,7 +54,7 @@ describe("organizing saved Skills", () => {
       tags: ["开发"],
       note: "新备注",
     });
-    expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith("/skills");
+    expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith("/ai/skills");
   });
 
   it("projects the new and refreshed Skill without private fields", async () => {

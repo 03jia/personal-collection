@@ -24,7 +24,7 @@ describe("memos server page", () => {
 
   it("derives the first page and counts at the 2,000 record limit", async () => {
     const items = Array.from({ length: 2000 }, (_, index) => ({
-      id: String(index), body: "test", tags: ["tag"], userId: "user-a", status: "note" as const,
+      id: String(index), title: null, body: "test", tags: ["tag"], userId: "user-a", status: "note" as const,
       createdAt: todayRange.createdFrom, updatedAt: todayRange.createdFrom, sourceUrl: null, pinnedAt: null, doneAt: null,
     }));
     vi.mocked(listMemoDataset).mockResolvedValueOnce(items);

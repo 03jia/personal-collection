@@ -13,19 +13,15 @@ type Props = {
   keyInput: string;
   labelInput: string;
   savingKey: boolean;
-  prompt: string;
-  savingPrompt: boolean;
   setAdding: (value: boolean) => void;
   setKeyInput: (value: string) => void;
   setLabelInput: (value: string) => void;
-  setPrompt: (value: string) => void;
   setDeleteTarget: (account: PublicAiAccount) => void;
   handleActivate: (account: PublicAiAccount) => Promise<void>;
   handleTest: (account: PublicAiAccount) => Promise<void>;
   handleModelChange: (account: PublicAiAccount, model: string) => Promise<void>;
   handleRefreshModels: (account: PublicAiAccount) => Promise<void>;
   handleAddAccount: () => Promise<unknown>;
-  handleSavePrompt: () => Promise<unknown>;
 };
 
 export function SettingsAiTab({
@@ -36,19 +32,15 @@ export function SettingsAiTab({
   keyInput,
   labelInput,
   savingKey,
-  prompt,
-  savingPrompt,
   setAdding,
   setKeyInput,
   setLabelInput,
-  setPrompt,
   setDeleteTarget,
   handleActivate,
   handleTest,
   handleModelChange,
   handleRefreshModels,
   handleAddAccount,
-  handleSavePrompt,
 }: Props) {
   return (
     <div className="mt-5">
@@ -68,7 +60,7 @@ export function SettingsAiTab({
 
       {accounts.length === 0 && !adding && (
         <p className="rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted">
-          还没有添加账户，添加后即可生成备注。
+          还没有添加账户，添加后即可生成简介备注和提取标题。
         </p>
       )}
 
@@ -222,34 +214,6 @@ export function SettingsAiTab({
           </div>
         </div>
       )}
-
-      <div className="mt-5">
-        <label className={LABEL} htmlFor="settings-ai-prompt">
-          用户 Prompt
-        </label>
-        <textarea
-          id="settings-ai-prompt"
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          rows={4}
-          maxLength={2000}
-          placeholder="留空使用默认提示词：60 字以内、只提炼功能、信息不足时不编造。"
-          className={FIELD}
-        />
-        <div className="mt-1.5 flex items-center justify-between gap-3">
-          <p className="text-[11.5px] text-muted">
-            追加在内置系统提示词之后，输入结构固定；{prompt.length}/2000
-          </p>
-          <button
-            type="button"
-            onClick={() => void handleSavePrompt()}
-            disabled={savingPrompt}
-            className="btn btn-secondary btn-sm shrink-0 disabled:opacity-50"
-          >
-            {savingPrompt ? "保存中…" : "保存 Prompt"}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

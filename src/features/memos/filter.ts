@@ -47,7 +47,7 @@ export function filterMemos(items: Memo[], query: MemoQuery) {
     }
     const created = Date.parse(item.createdAt);
     if (created < from || created >= before) return false;
-    return !matches || matches(item.body) || matches(item.sourceUrl);
+    return !matches || matches(item.title) || matches(item.body) || matches(item.sourceUrl);
   }).sort((a, b) =>
     (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
     b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));

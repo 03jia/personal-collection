@@ -20,7 +20,7 @@ import {
   setActiveAccount,
   updateAiAccountModel,
 } from "@/server/db/ai-accounts";
-import { saveAiPrompt, saveProfile } from "@/server/db/user-settings";
+import { saveProfile } from "@/server/db/user-settings";
 import { findUserById, updatePasswordHash } from "@/server/db/users";
 import { deleteUserAuthTokens } from "@/server/db/auth-tokens";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
@@ -37,12 +37,14 @@ import {
   AiError,
   generateIntro,
   isInsufficientText,
+  sanitizeAiTitle,
   listDeepSeekModels,
   pickDefaultModel,
   testDeepSeekKey,
 } from "@/server/ai/deepseek";
 import { AiKeyConfigError, apiKeyHint, decryptApiKey, encryptApiKey } from "@/server/ai/key-crypto";
-import { buildIntroMessages, hasEnoughContent } from "@/server/ai/prompt";
+import { titleContentError } from "@/lib/title-content";
+import { buildIntroMessages, buildTitleMessages, hasEnoughContent } from "@/server/ai/prompt";
 import { guard, type Failure } from "@/features/collection/action-guard";
 
 type Result<T = null> = { ok: true; value?: T } | Failure;
@@ -57,10 +59,6 @@ const profileSchema = z.object({
 const aiAccountSchema = z.object({
   apiKey: z.string().trim().min(20).max(200),
   label: z.string().max(40).nullable().default(null),
-});
-
-const aiPromptSchema = z.object({
-  prompt: z.string().max(2000),
 });
 
 const changePasswordSchema = z.object({
@@ -93,7 +91,8 @@ async function consumeAiQuota(userId: string): Promise<Failure | null> {
 
 function revalidateSettings() {
   revalidatePath("/sites");
-  revalidatePath("/skills");
+  revalidatePath("/ai/skills");
+  revalidatePath("/ai/prompts");
 }
 
 const run = <T,>(fn: () => Promise<T>) =>
@@ -225,19 +224,8 @@ export async function testAiAccountAction(raw: unknown): Promise<Result> {
   });
 }
 
-export async function updateAiPromptAction(raw: unknown): Promise<Result> {
-  return run(async () => {
-    const user = await requireUser();
-    const parsed = aiPromptSchema.safeParse(raw);
-    if (!parsed.success) return { ok: false as const, message: "Prompt 最多 2000 个字符" };
-
-    await saveAiPrompt(user.id, parsed.data.prompt.trim() || null);
-    return { ok: true as const };
-  });
-}
-
 async function readyToGenerate(userId: string): Promise<
-  | { ok: true; apiKey: string; model: string; prompt: string | null }
+  | { ok: true; apiKey: string; model: string }
   | Failure
 > {
   const account = await resolveActiveAccount(userId);
@@ -252,8 +240,31 @@ async function readyToGenerate(userId: string): Promise<
     ok: true,
     apiKey: decryptApiKey(account.keyEncrypted),
     model: account.model,
-    prompt: account.prompt,
   };
+}
+
+const titleSchema = z.object({
+  kind: z.enum(["prompt", "memo"]),
+  content: z.string().max(20_000),
+});
+
+export async function generateTitleAction(raw: unknown): Promise<Result<string>> {
+  return run(async () => {
+    const user = await requireUser();
+    const parsed = titleSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, message: "标题提取参数不正确，正文最多 20000 个字符" };
+    const message = titleContentError(parsed.data.content);
+    if (message) return { ok: false as const, message };
+
+    const ready = await readyToGenerate(user.id);
+    if (!ready.ok) return ready;
+    const text = await generateIntro(ready.apiKey, ready.model, buildTitleMessages(parsed.data));
+    const title = sanitizeAiTitle(text);
+    if (!title || isInsufficientText(title)) {
+      return { ok: false as const, message: "正文信息不足，无法提取标题，请手动填写" };
+    }
+    return { ok: true as const, value: title };
+  });
 }
 
 const siteIntroSchema = z.union([
@@ -309,15 +320,12 @@ export async function generateSiteIntroAction(
     const text = await generateIntro(
       ready.apiKey,
       ready.model,
-      buildIntroMessages(
-        {
-          kind: "site",
-          title,
-          url: normalized,
-          content: body,
-        },
-        ready.prompt,
-      ),
+      buildIntroMessages({
+        kind: "site",
+        title,
+        url: normalized,
+        content: body,
+      }),
     );
     if (isInsufficientText(text)) {
       return { ok: false as const, message: "页面信息不足，无法可靠生成，请手动填写" };
@@ -376,16 +384,13 @@ export async function generateSkillIntroAction(raw: unknown): Promise<Result<str
     const text = await generateIntro(
       ready.apiKey,
       ready.model,
-      buildIntroMessages(
-        {
-          kind: "skill",
-          title,
-          url: detailUrl,
-          source: externalId,
-          content: body,
-        },
-        ready.prompt,
-      ),
+      buildIntroMessages({
+        kind: "skill",
+        title,
+        url: detailUrl,
+        source: externalId,
+        content: body,
+      }),
     );
     if (isInsufficientText(text)) {
       return { ok: false as const, message: "Skill 信息不足，无法可靠生成，请手动填写" };

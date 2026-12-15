@@ -19,6 +19,7 @@
 }
 
 .topbar-trail[data-kind="site"] { --kind-color: var(--kind-site); }
+.topbar-trail[data-kind="prompt"],
 .topbar-trail[data-kind="skill"] { --kind-color: var(--kind-skill); }
 .topbar-trail[data-kind="memos"] { --kind-color: var(--kind-memo); }
 
@@ -110,7 +111,9 @@
 }
 
 /* 顶栏统一搜索 */
-.global-search-trigger {
+.app-topbar-tools .global-search-trigger {
+  height: var(--tool-size);
+  border-radius: 999px;
   white-space: nowrap;
 }
 
@@ -158,7 +161,8 @@
 }
 
 .global-search-panel .segmented > button {
-  flex: 1;
+  flex: 1 1 auto;
+  font-size: 14px;
 }
 
 .global-search-results {
@@ -225,10 +229,16 @@
 }
 
 @media (width < 1024px) {
-  .btn.global-search-trigger {
-    height: 44px;
-    width: 44px;
+  .app-topbar-tools .global-search-trigger {
+    width: var(--tool-size);
     padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+  }
+
+  .app-topbar-tools .global-search-trigger:hover {
+    background: var(--subtle);
   }
 
   .global-search-trigger span,

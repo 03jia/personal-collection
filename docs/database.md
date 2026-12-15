@@ -278,6 +278,7 @@ create index auth_tokens_user_type_idx on auth_tokens (user_id, type);
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 随记 ID |
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
+| `title` | `text` | 可空，无默认值 | 选填短标题，应用层限制最多 120 字符、空白归一化为 null；`0011` 新增，旧记录默认 null |
 | `body` | `text` | NOT NULL | 非空纯文本，应用层限制最多 5000 字符 |
 | `source_url` | `text` | 可空 | 规范化 http(s) 来源，最多 2000 字符 |
 | `tags` | `text[]` | NOT NULL，默认 `{}` | 最多 8 个，每个 trim 后 1–20 字符 |
@@ -293,10 +294,10 @@ create index memos_user_status_created_idx on memos (user_id, status, created_at
 
 - 所有读取和统计带 `user_id`；更新、状态切换和删除同时匹配 `(id, user_id)`，命中 0 行视为不存在。
 - 列表先筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，每页 20 条；置顶笔记独立展示，其余按设备本地创建日期分组，翻页后同一天合组。`done_at` 不参与排序。状态取值扩展未改 schema；后续置顶由 `0010` 新增一列，不新增索引，不重写历史记录。
-- 列表与计数共用当前用户、可选状态、创建时间区间、关键词和标签条件：关键词 trim 后在 `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
+- 列表与计数共用当前用户、可选状态、创建时间区间、关键词和标签条件：关键词 trim 后在 `title` / `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
 - `exportMemos(userId)` 按用户读取全部状态的随记，不分页；仅 JSON 导出调用，HTML 不查询随记。阶段 B 未修改 schema、索引或迁移，0009 执行记录保持不变。
 - 省略状态时读取全部三种状态；今日使用 `created_at >= createdFrom AND created_at < createdBefore` 的设备本地日历半开区间，不在客户端筛首屏数据。`getMemoSummaryAction` 与 `/memos` 首屏的三种状态总数和今日数量都由 `countMemoTotals(userId, today)` 用一条 `count(*) filter` 查询返回（首屏的今日区间是 Asia/Shanghai 当天，摘要的今日区间由设备传入），不附加页面的关键词和标签；月历 `inbox` 分子只统计未完成待办，`total` 包含三种状态。
-- 创建必须显式传入 `note` / `inbox`；笔记与待办不互相转换。`updateMemo` 显式只更新正文、来源、标签和 updated_at，忽略多余属性，不写 status、done_at 或 pinned_at。`setMemoStatus(userId, id, status)` 的目标仅为 inbox/done，WHERE 同时匹配 `(id, user_id)` 与原 status 在 inbox/done 内，笔记不能被命中；完成时写入当前完成时间，重新打开/撤销完成时清空，保留正文、来源、标签与创建时间。没有新增字段、迁移或历史记录重写。
+- 创建必须显式传入 `note` / `inbox`；笔记与待办不互相转换。`updateMemo` 显式只更新标题、正文、来源、标签和 updated_at，忽略多余属性，不写 status、done_at 或 pinned_at。`setMemoStatus(userId, id, status)` 的目标仅为 inbox/done，WHERE 同时匹配 `(id, user_id)` 与原 status 在 inbox/done 内，笔记不能被命中；完成时写入当前完成时间，重新打开/撤销完成时清空，保留正文、来源、标签与创建时间。
 - `setMemoPinned(userId, id, pinned)` 只匹配 `(id, user_id, status=note)`，命中 0 行返回 null；置顶写 `coalesce(pinned_at, now())`，重复请求保留首次时间，取消写 null，均更新 updated_at。普通编辑保留 pinned_at，待办状态更新不能命中笔记；不依赖客户端类型限制，不改正文、来源、标签或 created_at。
 - `listMemoTags(userId)` 从当前用户全部随记展开 `tags`，按使用次数降序、名称升序返回；标签与收藏标签相互独立。
 - `listMemoDays({ userId, timeZone, createdFrom, createdBefore })` 在指定月半开时间范围内，以参数化 `created_at AT TIME ZONE timeZone` 的本地日期聚合每日 `inbox` / `total`，按日期升序返回；无记录日期由月历补零。不带页面状态、标签、关键词或分页条件，不读取正文，不新增表、索引或迁移。
@@ -419,6 +420,7 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0008_fixed_kate_bishop.sql` | 新增根级文件夹部分唯一索引 `folders_user_root_name_unique` |
 | `drizzle/0009_worried_garia.sql` | 创建 `memos`、用户外键和 `memos_user_status_created_idx`；2026-11-28 已在生产库执行并核验 |
 | `drizzle/0010_memo_pins.sql` | 仅 ADD COLUMN memos.pinned_at timestamptz，可空无默认值；2026-12-01 已经授权在当前应用连接的生产库执行并只读核验 |
+| `drizzle/0011_memo_title.sql` | 仅 ADD COLUMN memos.title text，可空无默认值；2026-12-15 已经授权在当前应用连接的库执行迁移 |
 
 `0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。`0000`–`0009` 的既有生产执行记录保持，本轮未重跑或全面复验。`0010` 缺列会使新代码的随记查询失败；当前应用连接库的迁移与只读查询核验已完成，其他环境仍须单独确认授权和迁移状态。新库部署时先确认目标数据库，再按文件名顺序运行，现有库不要重跑旧迁移。
 

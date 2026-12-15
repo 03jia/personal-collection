@@ -1,10 +1,23 @@
-import { render, screen, within } from "@testing-library/react";
+import { startNavigationProgress } from "@/components/navigation-progress";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { CollectionShell } from "./collection-shell";
 import type { ShellNavConfig } from "./shell-config";
 
-vi.mock("next/link", () => ({ default: ({ prefetch, ...props }: React.ComponentProps<"a"> & { prefetch?: boolean }) => <a {...props} data-prefetch={String(prefetch)} />, useLinkStatus: () => ({ pending: false }) }));
+vi.mock("@/components/navigation-progress", () => ({ startNavigationProgress: vi.fn() }));
+vi.mock("next/link", () => ({
+  default: ({ prefetch, onNavigate, ...props }: React.ComponentProps<"a"> & {
+    prefetch?: boolean;
+    onNavigate?: () => void;
+  }) => (
+    <a {...props} data-prefetch={String(prefetch)} onClick={event => {
+      event.preventDefault();
+      onNavigate?.();
+    }} />
+  ),
+  useLinkStatus: () => ({ pending: false }),
+}));
 vi.mock("next/navigation", () => ({ usePathname: () => "/sites", useSearchParams: () => new URLSearchParams("folder=design") }));
 vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialog: () => null }));
 vi.mock("@/features/sites/actions", () => ({ createFolderAction: vi.fn(), renameFolderAction: vi.fn(), deleteFolderAction: vi.fn() }));
@@ -71,7 +84,7 @@ it("replaces the sidebar with a bottom dock that keeps the active page's filters
   const dock = within(screen.getByRole("navigation", { name: "主导航" }));
   expect(dock.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
     "/sites?folder=design",
-    "/skills",
+    "/ai/skills",
     "/memos",
     "/me",
   ]);
@@ -172,4 +185,31 @@ it.each(["site", "skill"] as const)("navigates mobile %s folders and tags withou
   await user.click(trigger);
   await user.click(screen.getByRole("button", { name: "关闭切换视图" }));
   expect(trigger).toHaveFocus();
+});
+
+it.each(["skill", "prompt"] as const)("marks AI and the %s subpage as current", kind => {
+  renderShell({ sidebar: { ...site, kind } });
+  expect(screen.getByRole("link", { name: "AI" })).toHaveAttribute("aria-current", "page");
+  const links = within(screen.getByRole("navigation", { name: "AI 子模块" })).getAllByRole("link");
+  expect(links.map(link => link.getAttribute("href"))).toEqual(["/ai/skills", "/ai/prompts"]);
+  expect(links.filter(link => link.getAttribute("aria-current") === "page").map(link => link.textContent))
+    .toEqual([kind === "skill" ? "Skills" : "Prompts"]);
+});
+
+it.each([site, memos])("hides the AI switcher on $kind", sidebar => {
+  renderShell({ sidebar });
+  expect(screen.queryByRole("navigation", { name: "AI 子模块" })).toBeNull();
+});
+
+it.each(["mouseEnter", "pointerDown", "focus"] as const)("warms only the inactive AI link on %s", intent => {
+  renderShell({ sidebar: { ...site, kind: "skill" } });
+  const active = screen.getByRole("link", { name: "Skills" });
+  const target = screen.getByRole("link", { name: "Prompts" });
+  fireEvent[intent](active);
+  expect(target).toHaveAttribute("data-prefetch", "false");
+  fireEvent[intent](target);
+  expect(target).toHaveAttribute("data-prefetch", "true");
+  expect(active).toHaveAttribute("data-prefetch", "false");
+  fireEvent.click(target);
+  expect(startNavigationProgress).toHaveBeenCalled();
 });

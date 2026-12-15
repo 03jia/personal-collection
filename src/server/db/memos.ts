@@ -8,6 +8,7 @@ export type MemoStatus = "note" | "inbox" | "done";
 export type Memo = {
   id: string;
   userId: string;
+  title: string | null;
   body: string;
   sourceUrl: string | null;
   tags: string[];
@@ -57,7 +58,11 @@ function listConditions(input: Omit<ListMemosInput, "limit" | "offset">): SQL[] 
   const keyword = input.q?.trim();
   if (keyword) {
     const term = `%${keyword}%`;
-    const search = or(sql`${memos.body} ilike ${term}`, sql`${memos.sourceUrl} ilike ${term}`);
+    const search = or(
+      sql`${memos.title} ilike ${term}`,
+      sql`${memos.body} ilike ${term}`,
+      sql`${memos.sourceUrl} ilike ${term}`,
+    );
     if (search) conditions.push(search);
   }
   return conditions;
@@ -177,18 +182,20 @@ export async function renameMemoTag(userId: string, type: MemoTagType, from: str
 
 export async function createMemo(input: {
   userId: string;
+  title?: string | null;
   body: string;
   sourceUrl: string | null;
   tags: string[];
   status: "note" | "inbox";
 }): Promise<Memo> {
-  const rows = await getDb().insert(memos).values(input).returning();
+  const rows = await getDb().insert(memos).values({ ...input, title: input.title ?? null }).returning();
   return toMemo(rows[0]);
 }
 
 export async function syncMemo(input: {
   id: string;
   userId: string;
+  title?: string | null;
   body: string;
   sourceUrl: string | null;
   tags: string[];
@@ -196,7 +203,7 @@ export async function syncMemo(input: {
   createdAt: Date;
 }): Promise<Memo | null> {
   const db = getDb();
-  const inserted = await db.insert(memos).values(input)
+  const inserted = await db.insert(memos).values({ ...input, title: input.title ?? null })
     .onConflictDoNothing({ target: memos.id }).returning();
   if (inserted[0]) return toMemo(inserted[0]);
   // A lost response must not create a duplicate or overwrite later cloud edits.
@@ -208,11 +215,12 @@ export async function syncMemo(input: {
 export async function updateMemo(
   userId: string,
   id: string,
-  input: { body: string; sourceUrl: string | null; tags: string[] },
+  input: { title?: string | null; body: string; sourceUrl: string | null; tags: string[] },
 ): Promise<Memo | null> {
   const rows = await getDb()
     .update(memos)
     .set({
+      title: input.title ?? null,
       body: input.body,
       sourceUrl: input.sourceUrl,
       tags: input.tags,

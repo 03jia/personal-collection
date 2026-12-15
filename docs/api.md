@@ -980,20 +980,9 @@ testAiAccountAction(id: unknown): Promise<Result>
 - 先扣 `ai-user` 配额，再请求 DeepSeek。
 - 上游 401 返回 `API Key 无效，请在设置中更新`；402 返回 `DeepSeek 账户余额不足`。
 
-### 5.9 `updateAiPromptAction`
+### 5.9 内置系统 Prompt
 
-保存自定义 Prompt。
-
-```ts
-updateAiPromptAction(input: unknown): Promise<Result>
-```
-
-| 字段 | 规则 |
-| --- | --- |
-| `prompt` | 最多 2000 字符；trim 后空字符串存为 `null`，表示使用默认 Prompt |
-
-- 未设置时使用内置默认 Prompt；自定义 Prompt 会追加在内置 Prompt 之后，只作补充，不放宽格式、长度与防编造约束。
-- 错误：`Prompt 最多 2000 个字符`。
+简介备注与短标题提取均直接使用服务端内置系统 Prompt（`DEFAULT_AI_PROMPT` 与 `DEFAULT_TITLE_PROMPT`），设置页不再提供用户级自定义 Prompt。
 
 ### 5.10 `generateSiteIntroAction`
 
@@ -1026,7 +1015,7 @@ generateSiteIntroAction(
 | 抓取失败 | `无法读取页面内容：<原因>`，原因见下表 |
 | 正文不足 | `页面内容不足，无法生成，请手动填写或粘贴正文` |
 | 模型判定信息不足 | `页面信息不足，无法可靠生成，请手动填写` |
-| DeepSeek 超时、401、402、429、5xx | 见 §5.13 |
+| DeepSeek 超时、401、402、429、5xx | 见 §5.14 |
 
 抓取失败原因：
 
@@ -1063,13 +1052,36 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 - 正文截断 8000 字；模型回复“信息不足”时返回 `Skill 信息不足，无法可靠生成，请手动填写`。
 - 成功返回清洗后的单句文本，不写数据库。
 
-### 5.12 生成结果清洗
+### 5.12 `generateTitleAction`
 
-- 去掉代码围栏、成对引号与“介绍 / 简介 / 摘要 / 总结：”前缀，压缩空白，截断 200 字。
-- 结果为空时返回 `AI 没有返回有效内容，请稍后重试`。
-- 组件端把结果填入`备注`输入框；备注已有内容时先确认覆盖，用户点击保存后才持久化。
+根据提示词或随记正文提取短标题，返回值只用于填入标题输入框。
 
-### 5.13 DeepSeek 错误映射
+```ts
+generateTitleAction(input: unknown): Promise<Result<string>>
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `kind` | `"prompt"` 或 `"memo"` |
+| `content` | 最多 20000 字符，压缩空白后需至少 8 个非空白字符 |
+
+规则：
+
+- 先做参数与字数校验，未通过时直接返回提示，**不扣 `ai-user` 配额**；不触发网页抓取，也不扣 `fetch-user` 配额。
+- 依次检查当前账户与 `ai-user` 配额，复用当前账户与其选中的模型。
+- 始终使用内置专用标题提取 Prompt（`DEFAULT_TITLE_PROMPT`），不拼接用户自定义的简介备注 Prompt。
+- 正文截断 6000 字；返回结果经 `sanitizeAiTitle` 清洗（额外去除 `#`、编号、`标题：` 前缀与整段外层书名号/引号/加粗符号，截断 120 字符）。
+- 清洗后为空或以“信息不足”开头时返回 `正文信息不足，无法提取标题，请手动填写`。
+- 组件端把结果填入标题输入框；已有标题时先弹 `Confirm` 确认覆盖，用户点击保存后才持久化。
+
+### 5.13 生成结果清洗
+
+- 简介备注清洗（`sanitizeAiText`）：去掉代码围栏、成对引号与“介绍 / 简介 / 摘要 / 总结：”前缀，压缩空白，截断 200 字。
+- 标题清洗（`sanitizeAiTitle`）：在 `sanitizeAiText` 基础上额外去除 `#`、编号、`标题：` 前缀与整段外层成对符号，截断 120 字。
+- 结果为空时返回 `AI 没有返回有效内容，请稍后重试`（标题清洗后为空返回 `正文信息不足，无法提取标题，请手动填写`）。
+- 组件端把结果填入对应输入框；已有内容时先确认覆盖，用户点击保存后才持久化。
+
+### 5.14 DeepSeek 错误映射
 
 | 上游状态 / 情况 | `message` |
 | --- | --- |

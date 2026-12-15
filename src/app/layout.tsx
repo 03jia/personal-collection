@@ -1,3 +1,4 @@
+import { NavigationProgress } from "@/components/navigation-progress";
 import type { Metadata, Viewport } from "next";
 import { ThemedToaster } from "@/components/themed-toaster";
 import { MotionProvider } from "@/components/motion-provider";
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-dvh">
         <PwaProvider>
+          <NavigationProgress />
           <MotionProvider>{children}</MotionProvider>
           <ThemedToaster />
         </PwaProvider>

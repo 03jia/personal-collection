@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { MEMO_BODY_MAX } from "../schema";
+import { MEMO_BODY_MAX, MEMO_TITLE_MAX } from "../schema";
 
 const prefix = "pc.memos.draft.v1:";
 const resetKey = "pc.memos.draft-reset";
 const resetEvent = "pc:memo-drafts-cleared";
-const emptyDraft = { body: "", tags: [] as string[] };
+const emptyDraft = { title: "", body: "", tags: [] as string[] };
 const draftSchema = z.object({
+  title: z.string().max(MEMO_TITLE_MAX).optional().default(""),
   body: z.string().max(MEMO_BODY_MAX),
   tags: z.array(z.string().min(1).max(20).refine((tag) => tag === tag.trim())).max(8)
     .refine((tags) => new Set(tags).size === tags.length),
@@ -33,23 +34,27 @@ export function useMemoDraft(userId: string, entry: "note" | "todo") {
   const [ready, setReady] = useState(false);
   const [storageStatus, setStorageStatus] = useState<StorageStatus>(null);
   const current = useRef<Draft>(emptyDraft);
+  const loadedRaw = useRef<string | null>(null);
   const loadedKey = useRef<string | null>(null);
   const loggedOut = useRef(false);
 
   useEffect(() => {
     loggedOut.current = false;
     let restored = emptyDraft;
+    let restoredRaw: string | null = null;
     let status: StorageStatus = null;
     try {
       const raw = localStorage.getItem(key);
       if (raw !== null) {
         restored = draftSchema.parse(JSON.parse(raw));
-        if (restored.body || restored.tags.length) status = "restored";
+        restoredRaw = raw;
+        if (restored.title || restored.body || restored.tags.length) status = "restored";
       }
     } catch {
       status = "unavailable";
     }
     current.current = restored;
+    loadedRaw.current = restoredRaw;
     loadedKey.current = key;
     setDraft(restored);
     setStorageStatus(status);
@@ -58,6 +63,7 @@ export function useMemoDraft(userId: string, entry: "note" | "todo") {
     function reset() {
       loggedOut.current = true;
       current.current = emptyDraft;
+      loadedRaw.current = null;
       setDraft(emptyDraft);
       setStorageStatus(null);
     }
@@ -79,11 +85,14 @@ export function useMemoDraft(userId: string, entry: "note" | "todo") {
     setDraft(next);
     try {
       if (loggedOut.current) throw new Error("Draft storage ended on logout");
-      if (next.body || next.tags.length) {
-        localStorage.setItem(key, JSON.stringify(next));
+      if (next.title || next.body || next.tags.length) {
+        const serialized = JSON.stringify(next);
+        localStorage.setItem(key, serialized);
+        loadedRaw.current = serialized;
         setStorageStatus("saved");
       } else {
         localStorage.removeItem(key);
+        loadedRaw.current = null;
         setStorageStatus(null);
       }
     } catch {
@@ -94,17 +103,22 @@ export function useMemoDraft(userId: string, entry: "note" | "todo") {
   function clearDraft() {
     try {
       // A successful request must not erase a newer draft from another tab.
-      if (localStorage.getItem(key) === JSON.stringify(current.current)) localStorage.removeItem(key);
+      const stored = localStorage.getItem(key);
+      if (stored !== null && (stored === loadedRaw.current || stored === JSON.stringify(current.current))) {
+        localStorage.removeItem(key);
+      }
       setStorageStatus(null);
     } catch {
       setStorageStatus("unavailable");
     }
     current.current = emptyDraft;
+    loadedRaw.current = null;
     setDraft(emptyDraft);
   }
 
   return {
     ...draft, ready, storageStatus, clearDraft,
+    setTitle: (title: string) => update({ ...current.current, title }),
     setBody: (body: string) => update({ ...current.current, body }),
     setTags: (tags: string[]) => update({ ...current.current, tags }),
   };

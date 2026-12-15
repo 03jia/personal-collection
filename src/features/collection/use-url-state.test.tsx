@@ -40,7 +40,7 @@ vi.mock("./components/collection-shell", () => ({
 
 it.each(["site", "skill"] as const)("restores %s filters and results from history without GETs", async kind => {
   const user = userEvent.setup();
-  window.history.replaceState(null, "", kind === "site" ? "/sites?tag=red" : "/skills?tag=red");
+  window.history.replaceState(null, "", kind === "site" ? "/sites?tag=red" : "/ai/skills?tag=red");
   const initialDataset = ["red", "blue"].map(color => ({
     id: color, title: color + " title", kind, tags: [color], folderId: null, externalId: null,
     url: "https://example.com/" + color, summary: null, note: null, siteName: null,

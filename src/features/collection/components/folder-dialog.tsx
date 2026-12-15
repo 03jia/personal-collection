@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
@@ -30,13 +30,6 @@ export function FolderDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.focus();
-    input.select();
-  }, []);
-
   async function submit() {
     if (submittingRef.current) return;
     const value = name.trim();
@@ -60,6 +53,7 @@ export function FolderDialog({
   return (
     <Modal
       labelledBy={titleId}
+      initialFocus={inputRef}
       className="modal-backdrop"
       onEscape={() => {
         if (!submittingRef.current) onCancel();
@@ -99,6 +93,7 @@ export function FolderDialog({
         </label>
         <input
           ref={inputRef}
+          onFocus={event => { if (event.currentTarget.value === initialName) event.currentTarget.select(); }}
           id="folder-name"
           value={name}
           onChange={(event) => {

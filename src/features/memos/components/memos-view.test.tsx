@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { ComponentProps } from "react";
 import type { Memo } from "@/server/db/memos";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
+import { generateTitleAction } from "@/features/settings/actions";
 import { syncMemoAction, deleteMemoAction, renameMemoTagAction, setMemoPinnedAction, setMemoStatusAction, updateMemoAction } from "../actions";
 import { readMemoDataset, readMemos, readMemoSummary, readMemoDays } from "../reads";
 import { addLocalMemo } from "../local-outbox";
@@ -31,6 +32,7 @@ function setStaleMemoCache(key: string, entry: Parameters<typeof setMemoCache>[1
 
 vi.mock("@/features/collection/components/logout-button", () => ({ LogoutButton: () => null }));
 vi.mock("@/features/settings/components/settings-dialog", () => ({ SettingsDialog: () => null }));
+vi.mock("@/features/settings/actions", () => ({ generateTitleAction: vi.fn() }));
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } = await import("react");
   for (const name of ["pushState", "replaceState"] as const) {
@@ -70,11 +72,11 @@ vi.mock("motion/react-m", async importOriginal => {
   return {
     ...motion,
     article: (props: ComponentProps<typeof motion.article>) =>
-      <motion.article {...props} data-layout-id={props.layoutId} />,
+      <motion.article {...props} data-layout-id={props.layoutId} data-layout={props.layout} />,
   };
 });
 
-vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -94,6 +96,7 @@ async function setKeyword(q: string) {
 const memo: Memo = {
   id: "22222222-2222-4222-8222-222222222222",
   userId: "11111111-1111-4111-8111-111111111111",
+  title: null,
   body: "周一交水费",
   sourceUrl: null,
   tags: ["待办", "临时信息"],
@@ -275,6 +278,7 @@ describe("MemosView tags", () => {
     await user.click(dialog.getByRole("button", { name: "保存" }));
 
     expect(updateMemoAction).toHaveBeenCalledWith(memo.id, {
+      title: null,
       body: memo.body,
       sourceUrl: null,
       tags: ["临时信息", "阅读"],
@@ -1019,7 +1023,11 @@ describe("MemosView notes and actions", () => {
     const rows = document.querySelectorAll(".memo-compact-list .memo-compact-row");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent(note.body);
-    expect(rows[1]).toHaveAttribute("data-layout-id", `memo-${todo.id}`);
+    expect(rows[1]).toHaveTextContent(todo.body);
+    rows.forEach(row => {
+      expect(row).not.toHaveAttribute("data-layout-id");
+      expect(row).not.toHaveAttribute("data-layout");
+    });
     expect(screen.getByTitle(todo.body)).toHaveClass("truncate");
     expect(screen.queryByRole("button", { name: "筛选标签 缴费" })).toBeNull();
     expect(within(rows[1] as HTMLElement).getByText("+1")).toBeInTheDocument();
@@ -1212,7 +1220,7 @@ describe("MemosView notes and actions", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "编辑" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "保存" }));
-    expect(updateMemoAction).toHaveBeenCalledWith(note.id, { body: note.body, sourceUrl: note.sourceUrl, tags: note.tags });
+    expect(updateMemoAction).toHaveBeenCalledWith(note.id, { title: null, body: note.body, sourceUrl: note.sourceUrl, tags: note.tags });
     expect(setMemoStatusAction).not.toHaveBeenCalled();
     expect(await screen.findByText(note.body)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "置顶笔记" })).toHaveTextContent(note.body);
@@ -1230,7 +1238,7 @@ describe("MemosView notes and actions", () => {
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.queryByRole("checkbox", { name: "需要行动" })).not.toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "保存" }));
-    expect(updateMemoAction).toHaveBeenLastCalledWith(note.id, { body: note.body, sourceUrl: note.sourceUrl, tags: note.tags });
+    expect(updateMemoAction).toHaveBeenLastCalledWith(note.id, { title: null, body: note.body, sourceUrl: note.sourceUrl, tags: note.tags });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "转为笔记" })).not.toBeInTheDocument();
     expect(setMemoStatusAction).not.toHaveBeenCalled();
@@ -1474,7 +1482,7 @@ describe("local memo mutations", () => {
     vi.mocked(updateMemoAction).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
     await user.click(screen.getByRole("button", { name: "编辑" }));
     const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
-    const input = { body: "保留新正文", sourceUrl: "https://example.org/", tags: ["临时信息"] };
+    const input = { title: null, body: "保留新正文", sourceUrl: "https://example.org/", tags: ["临时信息"] };
     fireEvent.change(dialog.getByLabelText("正文"), { target: { value: input.body } });
     fireEvent.change(dialog.getByLabelText("来源链接"), { target: { value: input.sourceUrl } });
     await user.click(dialog.getByRole("button", { name: "移除标签 待办" }));
@@ -1563,5 +1571,62 @@ describe("local memo mutations", () => {
     vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: { ...memo, id: "new", body: "同步后" } });
     await captureTodo(user, "新待办");
     expect(await screen.findByText("同步后")).toBeVisible();
+  });
+
+  it("extracts and confirms optional title in MemoEditDialog and copies only body in MemoReaderDialog", async () => {
+    const titled: Memo = {
+      ...memo,
+      status: "note",
+      title: "初始标题",
+      body: "# 原始 Markdown 正文\n\n记录项目发布前的核心核对步骤",
+    };
+    window.history.replaceState(null, "", "/memos?view=note");
+    const user = local([titled]);
+
+    await user.click(screen.getByRole("button", { name: "查看随记全文：初始标题" }));
+    const reader = within(screen.getByRole("dialog"));
+    const titleHeading = reader.getByRole("heading", { level: 3, name: "初始标题" });
+    const readerTag = reader.getByRole("button", { name: "筛选标签 待办" });
+    const markdownHeading = reader.getByRole("heading", { level: 1, name: "原始 Markdown 正文" });
+    expect(titleHeading).toBeVisible();
+    expect(readerTag.compareDocumentPosition(markdownHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(reader.getByRole("button", { name: "复制原文" }));
+    expect(await navigator.clipboard.readText()).toBe(titled.body);
+
+    await user.click(reader.getByRole("button", { name: "编辑" }));
+    const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
+    const titleInput = dialog.getByLabelText("标题（可选）");
+    expect(titleInput).toHaveValue("初始标题");
+
+    await user.click(dialog.getByRole("button", { name: "AI 提取" }));
+    expect(screen.getByRole("dialog", { name: "覆盖当前标题" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "覆盖当前标题" })).toBeNull();
+    expect(titleInput).toHaveValue("初始标题");
+    expect(generateTitleAction).not.toHaveBeenCalled();
+
+    let finish!: (value: { ok: true; value: string }) => void;
+    vi.mocked(generateTitleAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await user.click(dialog.getByRole("button", { name: "AI 提取" }));
+    await user.click(within(screen.getByRole("dialog", { name: "覆盖当前标题" })).getByRole("button", { name: "覆盖" }));
+    expect(generateTitleAction).toHaveBeenCalledWith({ kind: "memo", content: titled.body });
+    expect(dialog.getByRole("button", { name: "提取中…" })).toBeDisabled();
+    expect(titleInput).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
+
+    await act(async () => finish({ ok: true, value: "发布前核心核对" }));
+    expect(titleInput).toHaveValue("发布前核心核对");
+    expect(toast.success).toHaveBeenCalledWith("已提取标题");
+
+    const updated = { ...titled, title: "发布前核心核对" };
+    vi.mocked(updateMemoAction).mockResolvedValueOnce({ ok: true, memo: updated });
+    await user.click(dialog.getByRole("button", { name: "保存" }));
+    expect(updateMemoAction).toHaveBeenLastCalledWith(titled.id, {
+      title: "发布前核心核对",
+      body: titled.body,
+      sourceUrl: null,
+      tags: titled.tags,
+    });
+    expect(screen.getByRole("button", { name: "查看随记全文：发布前核心核对" })).toBeVisible();
   });
 });

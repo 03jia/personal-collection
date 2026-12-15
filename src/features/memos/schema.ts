@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const MEMO_MEMORY_LIMIT = 2000;
 export const MEMO_PAGE_SIZE = 20;
+export const MEMO_TITLE_MAX = 120;
 export const MEMO_BODY_MAX = 5000;
 export const MEMO_SOURCE_MAX = 2000;
 export const MEMO_SEARCH_MAX = 120;
@@ -13,6 +14,13 @@ export type MemoViewFilter = MemoStatus | "all" | "today";
 export type MemoDateRange = { createdFrom: string; createdBefore: string };
 export type MemoTotals = { note: number; inbox: number; done: number; today?: number };
 export const memoStatusSchema = z.enum(memoStatuses);
+
+const titleSchema = z
+  .string()
+  .max(MEMO_TITLE_MAX)
+  .nullable()
+  .optional()
+  .transform((value) => value?.trim() || null);
 
 const bodySchema = z
   .string()
@@ -29,6 +37,7 @@ export const renameMemoTagSchema = z.object({
 });
 
 export const createMemoSchema = z.object({
+  title: titleSchema,
   body: bodySchema,
   sourceUrl: sourceUrlSchema,
   tags: tagsSchema,
@@ -42,6 +51,7 @@ export const syncMemoSchema = createMemoSchema.extend({
 });
 
 export const updateMemoSchema = z.object({
+  title: titleSchema,
   body: bodySchema,
   sourceUrl: sourceUrlSchema,
   tags: tagsSchema,

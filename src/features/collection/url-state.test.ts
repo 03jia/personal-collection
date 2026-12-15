@@ -208,3 +208,24 @@ describe("all list parameter", () => {
     expect(toCollectionQuery({ ...base, all: true }, [], "site")).toEqual(toCollectionQuery(base, [], "site"));
   });
 });
+
+describe("prompt URL state", () => {
+  it.each(["updated", "recent", "oldest", "title"])("round trips %s without other kinds' filters", sort => {
+    const state = parseCollectionUrlState({ sort, tab: "discover", partial: "1", all: "1" }, "prompt");
+    expect(state).toEqual({ folder: null, tag: null, q: "", sort });
+    const mixed = { ...state, tab: "discover" as const, partialOnly: true, all: true };
+    expect(serializeCollectionUrlState(mixed, "prompt")).toBe(sort === "updated" ? "" : `?sort=${sort}`);
+    expect(toCollectionQuery(mixed, folders, "prompt")).toEqual({
+      kind: "prompt", folderIds: null, unfiled: false, tag: null, q: "", sort,
+    });
+  });
+
+  it("defaults to updated and drops installs from URLs and queries", () => {
+    const state = parseCollectionUrlState({}, "prompt");
+    expect(state.sort).toBe("updated");
+    expect(parseCollectionUrlState({ sort: "installs" }, "prompt")).toEqual(state);
+    const invalid = { ...state, sort: "installs" as const };
+    expect(serializeCollectionUrlState(invalid, "prompt")).toBe("");
+    expect(toCollectionQuery(invalid, folders, "prompt").sort).toBe("updated");
+  });
+});

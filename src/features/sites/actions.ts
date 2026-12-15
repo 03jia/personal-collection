@@ -20,7 +20,7 @@ import {
   renameFolder,
 } from "@/server/db/folders";
 import { isHttpUrl, normalizeUrl } from "@/lib/validation";
-import type { CollectionKind } from "@/lib/kinds";
+import { isCollectionKind, type CollectionKind } from "@/lib/kinds";
 import { guard, isFolderNameTaken, type Failure } from "@/features/collection/action-guard";
 
 export type ActionResult<T = undefined> =
@@ -52,7 +52,8 @@ const saveSchema = z.object({
 
 function revalidateCollection(kind?: CollectionKind) {
   if (!kind || kind === "site") revalidatePath("/sites");
-  if (!kind || kind === "skill") revalidatePath("/skills");
+  if (!kind || kind === "skill") revalidatePath("/ai/skills");
+  if (!kind || kind === "prompt") revalidatePath("/ai/prompts");
 }
 
 const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "sites" });
@@ -133,7 +134,7 @@ export async function deleteBookmarksAction(
 ): Promise<ActionResult> {
   return run(async () => {
     const user = await requireUser();
-    if (kind !== "site" && kind !== "skill") {
+    if (!isCollectionKind(kind)) {
       return { ok: false as const, message: "收藏类型不正确" };
     }
     const parsed = z.array(z.string().uuid()).min(1).max(500).safeParse(ids);
@@ -152,7 +153,7 @@ export async function moveBookmarksAction(
 ): Promise<ActionResult<{ moved: number }>> {
   return run(async () => {
     const user = await requireUser();
-    if (kind !== "site" && kind !== "skill") {
+    if (!isCollectionKind(kind)) {
       return { ok: false as const, message: "收藏类型不正确" };
     }
     const parsed = z.array(z.string().uuid()).min(1).max(500).safeParse(ids);
@@ -174,7 +175,7 @@ export async function createFolderAction(
 ): Promise<ActionResult<{ id: string }>> {
   return run(async () => {
     const user = await requireUser();
-    if (kind !== "site" && kind !== "skill") {
+    if (!isCollectionKind(kind)) {
       return { ok: false as const, message: "收藏类型不正确" };
     }
     const parsed = z.string().trim().min(1).max(24).safeParse(rawName);

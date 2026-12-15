@@ -142,6 +142,50 @@ Next 客户端导航不保证重载整个文档。除官方导航文档外，已
 - [OWASP：日志中应排除或脱敏的数据](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude)
 - [OWASP：服务端输入校验与长度/范围限制](https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html)
 
+## 10. 2026-12-10 增量静态检查
+
+### 授权、基线与范围
+
+- 用户明确要求使用 `security-audit` 检查当前仓库；本轮只做本地源码、锁定依赖和公开安全公告的静态审查，不执行漏洞利用、线上探测、账号操作、数据库操作、压力测试或部署。
+- 当前基线为 `c81b4258368f1f1156a1bff13d5ce5a3a1913797`（`master`，2026-12-08 手机导航合并）。未读取 `.env*`、凭证、Cookie、生产日志或用户数据。
+- 重点覆盖相对 2026-12-01 记录新增的手机导航、个人中心、随记本机队列、PWA、文件夹预览与相关调用方；未变更且已有充分证据的认证、SSRF、AI Key 加密和导出边界只做差异核对。
+
+### 新发现
+
+| 编号 | 等级 | 问题 | 证据状态 | 状态 |
+| --- | --- | --- | --- | --- |
+| S01 | 高 | 锁定的 `undici 7.30.2` 低于 `7.30.4`，命中 HTTP/1.1 响应解析器可触发进程崩溃的公告 | 版本和调用路径源码确认；未向项目或外部站点发送恶意响应 | 待用户批准升级 |
+| S02 | 中 | 随记列表、汇总和日历 Action 未验证页面所属账号，Cookie 在其他标签页切换后旧页面可能展示新账号响应 | 代码路径确认；未做真实双账号/跨标签页复现 | 待修复与端到端验证 |
+
+### S01：undici HTTP/1.1 解析器 DoS
+
+- `package.json` / `package-lock.json` 及 `npm ls` 显示直接依赖与实际安装版本均为 `undici 7.30.2`；`cheerio`、`jsdom` 也复用该版本。
+- `src/features/sites/preview.ts` 通过 `Agent` 和 `fetch` 读取用户提交的站点；`src/features/skills/skills.ts`、`src/server/ai/deepseek.ts` 与邮件发送也使用外部 HTTP。项目没有使用 Undici cache interceptor，但站点预览会读取不受信任站点的响应体。
+- 2026-12-04 发布的 [GHSA-h5rf-4xrf-76mc](https://github.com/nodejs/undici/security/advisories/GHSA-h5rf-4xrf-76mc) 将 `>= 7.26.0, < 7.30.4` 标为受影响：恶意响应在连接关闭时可触发未处理 `AssertionError`，导致 Node 进程退出；修复版本为 `7.30.4`。同日的 TLS redirect 公告 [GHSA-fgj4-8x8v-fqhm](https://github.com/nodejs/undici/security/advisories/GHSA-fgj4-8x8v-fqhm) 说明 `fetch()` 不受该特定问题影响，项目手动跟随重定向也不构成该公告的直接复现条件。
+- **建议**：用户批准后将 `undici` 直接依赖和锁文件升级到至少 `7.30.4`，运行抓取、Skills、邮件/AI HTTP 错误映射及全量测试；不要用关闭响应读取或忽略异常来替代升级。
+- **边界**：没有构造恶意 HTTP 响应、没有对线上站点发请求，也没有证明生产进程已经崩溃。该结论来自锁定版本与官方公告的版本范围匹配。
+
+### S02：随记 Action 缺少页面账号绑定
+
+- `src/features/memos/components/memos-view.tsx:196` 调用 `listMemosAction({ ...query, offset })`，请求中没有页面的 `userId`；`src/features/memos/actions.ts:188-212` 只从当前 Cookie 的 `requireUser()` 取得账号并查询。
+- 同文件的 `refreshSummary()` 调用 `getMemoSummaryAction`（`:137-144`），日期组件调用 `listMemoDaysAction`；这两个 Action 也没有 `expectedUserId` 校验。`MemosView key={user.id}` 只能保护一次服务端路由树更新，不能保证一个保留 JavaScript 上下文的标签页在另一标签页切换 Cookie 后仍绑定原账号。
+- 触发条件是：页面 A 以账号甲打开，另一标签页退出并登录账号乙，页面 A 随后因筛选、焦点/网络恢复或日期刷新发起 Server Action。服务端会按乙查询，旧组件仍按甲的 `userId` 和缓存键接收并渲染响应。数据库查询本身仍带当前 Session 的 `userId`，因此这是旧页面的跨账号展示/缓存绑定问题，不是已证明的数据库 IDOR。
+- **建议**：为列表、汇总和日历 schema 增加 UUID `expectedUserId`，在任何数据库查询前与 `requireUser().id` 比较；客户端收到 `UNAUTHENTICATED` 时清空随记列表、标签、统计、日历请求和缓存并暂停本机同步，补充旧页面/新 Cookie 的回归测试与真实双账号跨标签页验证。上传 Action 已有同类 `expectedUserId` 检查，可复用其错误语义。
+- **边界**：本轮没有真实注册、登录、切换 Cookie、跨账号读取或数据库写入；风险成立依赖浏览器保留旧页面上下文，不能据此声称任意匿名用户能读取数据库。
+
+### 依赖公告复核与已有遗留
+
+- 当前 `next` 为 `15.5.29`。本轮读取的 Next 官方公告中，相关 `15.x` 受影响范围最高到 `15.5.28`，因此未发现当前锁定版本命中的 Next 公告；项目不直接依赖 `react-server-dom-*` 包，React 19.1.0 本身不在本轮 React RSC 公告的受影响包名中。Vite 为 `7.3.8`，已高于本轮读取的 `7.3.7` 修复版本，且仅用于开发测试。
+- `npm audit --offline --json` 返回 0 个漏洞；该结果只代表本机公告缓存，不能替代上述 2026-12-10 读取的公开 GitHub Advisory 数据。Undici S01 仍应按公告单独处理。
+- 历史 F7（非 Vercel 自托管主机书签读取边界）和 F8（`src/server/db/client.ts:24` 的 `rejectUnauthorized: false`）仍未改变，未在本轮擅自修复；它们需要部署/连接配置决定和单独授权。
+
+### 本轮验证与未覆盖
+
+- `npm run check`：通过，0 errors、2 个既有未使用导入/参数 warning。
+- `npm test -- --reporter=dot`：71 个测试文件、579 项测试全部通过。
+- `npm audit --offline --json`：本机缓存报告 0 vulnerabilities；未把它当作当前公告的完整证明。
+- 未运行 `npm run build`、真实浏览器、双账号跨标签页、线上 URL/端口探测、恶意响应、生产日志、数据库、迁移或压力测试。未修改产品源码、依赖、配置或数据库；本节和关联计划的记录尚未提交。
+
 ## 9. 2026-12-01 A01–A03 修复
 
 ### 授权与基线

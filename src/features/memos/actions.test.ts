@@ -49,6 +49,7 @@ const memoId = "22222222-2222-4222-8222-222222222222";
 const memo = {
   id: memoId,
   userId,
+  title: null,
   body: "测试",
   sourceUrl: null,
   tags: [],
@@ -81,7 +82,7 @@ describe("memos actions", () => {
     await expect(syncMemoAction({ clientId: memoId, expectedUserId: userId, createdAt: memo.createdAt,
       body: "本机记录", tags: ["本地"], status: "note" })).resolves.toEqual({ ok: true, memo });
     expect(syncMemoMock).toHaveBeenCalledWith({ id: memoId, userId, createdAt: new Date(memo.createdAt),
-      body: "本机记录", tags: ["本地"], status: "note", sourceUrl: null });
+      title: null, body: "本机记录", tags: ["本地"], status: "note", sourceUrl: null });
   });
 
   it("never uploads an old account's local queue into the current account", async () => {
@@ -147,7 +148,7 @@ describe("memos actions", () => {
 
   it.each(["note", "inbox", "done", "other"])("does not forward a stale edit status of %s to the database", async (status) => {
     await expect(updateMemoAction(memoId, { body: "保留原始内容", tags: [], status })).resolves.toMatchObject({ ok: true });
-    expect(updateMemoMock).toHaveBeenCalledWith(userId, memoId, { body: "保留原始内容", sourceUrl: null, tags: [] });
+    expect(updateMemoMock).toHaveBeenCalledWith(userId, memoId, { title: null, body: "保留原始内容", sourceUrl: null, tags: [] });
     expect(revalidatePathMock.mock.calls).toEqual([["/memos"]]);
   });
 
@@ -192,6 +193,7 @@ describe("memos actions", () => {
 
     expect(createMemoMock).toHaveBeenCalledWith({
       userId,
+      title: null,
       body: "周一交水费 #待办",
       sourceUrl: null,
       tags: ["临时信息"],
@@ -205,6 +207,7 @@ describe("memos actions", () => {
     expect(result).toEqual({ ok: true, memo });
     expect(createMemoMock).toHaveBeenCalledWith({
       userId,
+      title: null,
       body: "看这篇 https://www.example.com/a/",
       sourceUrl: "https://example.com/a",
       tags: [],
@@ -218,6 +221,7 @@ describe("memos actions", () => {
     await deleteMemoAction(memoId);
 
     expect(updateMemoMock).toHaveBeenCalledWith(userId, memoId, {
+      title: null,
       body: "改过",
       sourceUrl: null,
       tags: [],
@@ -265,5 +269,37 @@ describe("memos actions", () => {
     expect(revalidatePathMock).not.toHaveBeenCalled();
     await updateMemoAction(memoId, { body: "改过" });
     expect(revalidatePathMock.mock.calls).toEqual([["/memos"]]);
+  });
+
+  it("normalizes optional titles and rejects oversized titles on create, update and sync", async () => {
+    await createMemoAction({ title: "  周会纪要  ", body: "会议内容" });
+    expect(createMemoMock).toHaveBeenLastCalledWith(expect.objectContaining({ title: "周会纪要" }));
+
+    await createMemoAction({ title: "   ", body: "空白标题归一化" });
+    expect(createMemoMock).toHaveBeenLastCalledWith(expect.objectContaining({ title: null }));
+
+    await updateMemoAction(memoId, { title: " 更新标题 ", body: "正文" });
+    expect(updateMemoMock).toHaveBeenLastCalledWith(userId, memoId, expect.objectContaining({ title: "更新标题" }));
+
+    syncMemoMock.mockResolvedValue(memo);
+    await syncMemoAction({
+      clientId: memoId, expectedUserId: userId, createdAt: memo.createdAt,
+      title: " 离线标题 ", body: "正文", tags: [], status: "note",
+    });
+    expect(syncMemoMock).toHaveBeenLastCalledWith(expect.objectContaining({ title: "离线标题" }));
+
+    createMemoMock.mockClear();
+    updateMemoMock.mockClear();
+    syncMemoMock.mockClear();
+    const tooLong = "标".repeat(121);
+    await expect(createMemoAction({ title: tooLong, body: "正文" })).resolves.toMatchObject({ ok: false });
+    await expect(updateMemoAction(memoId, { title: tooLong, body: "正文" })).resolves.toMatchObject({ ok: false });
+    await expect(syncMemoAction({
+      clientId: memoId, expectedUserId: userId, createdAt: memo.createdAt,
+      title: tooLong, body: "正文", tags: [], status: "note",
+    })).resolves.toMatchObject({ ok: false });
+    expect(createMemoMock).not.toHaveBeenCalled();
+    expect(updateMemoMock).not.toHaveBeenCalled();
+    expect(syncMemoMock).not.toHaveBeenCalled();
   });
 });

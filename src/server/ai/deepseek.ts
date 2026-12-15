@@ -61,6 +61,40 @@ export function sanitizeAiText(raw: string): string {
   return text.replace(/\s+/g, " ").slice(0, 200);
 }
 
+const TITLE_PAIRS: [string, string][] = [
+  ["**", "**"],
+  ["*", "*"],
+  ["《", "》"],
+  ["「", "」"],
+];
+
+export function sanitizeAiTitle(raw: string): string {
+  let text = sanitizeAiText(raw);
+  while (text) {
+    const stripped = text
+      .replace(/^(?:#+\s*|标题\s*[：:]\s*|\d+、\s*|\d+[.)]\s+|["'“”‘’`]+)/u, "")
+      .replace(/["'“”‘’`]+$/u, "")
+      .trim();
+    if (stripped !== text) {
+      text = stripped;
+      continue;
+    }
+    const pair = TITLE_PAIRS.find(
+      ([open, close]) =>
+        text.length >= open.length + close.length &&
+        text.startsWith(open) &&
+        text.endsWith(close) &&
+        text.indexOf(close, open.length) === text.length - close.length,
+    );
+    if (pair) {
+      text = text.slice(pair[0].length, text.length - pair[1].length).trim();
+      continue;
+    }
+    break;
+  }
+  return text.slice(0, 120).trim();
+}
+
 export function isInsufficientText(text: string): boolean {
   return text.startsWith(INSUFFICIENT);
 }

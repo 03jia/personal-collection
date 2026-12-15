@@ -52,6 +52,7 @@ export function buildJsonExport(input: ExportInput): string {
       })),
       memos: input.memos.map((item) => ({
         id: item.id,
+        title: item.title,
         body: item.body,
         sourceUrl: item.sourceUrl,
         tags: item.tags,

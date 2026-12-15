@@ -1,5 +1,9 @@
 "use client";
 
+import { startNavigationProgress } from "@/components/navigation-progress";
+
+import Link from "next/link";
+import { collectionKindMeta } from "@/lib/kinds";
 import { Fragment, useState, useLayoutEffect, useRef } from "react";
 import type { Bookmark } from "@/server/db/bookmarks";
 import { FolderGroups } from "./use-collection-dataset";
@@ -36,7 +40,7 @@ function GlobalSearchTrigger({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", memos: "随记" } as const;
+const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", prompt: "全部 Prompts", memos: "随记" } as const;
 
 type ShellNavigation = ShellNavConfig & { userId: string; onFoldersChanged?: () => void };
 type Crumb = { id: string; name: string };
@@ -73,6 +77,7 @@ export function CollectionShell({
   useLayoutEffect(() => {
     if (!pending) previous.current = children;
   }, [children, pending]);
+  const dockKind = sidebar.kind === "skill" || sidebar.kind === "prompt" ? "ai" : sidebar.kind;
   const root = rootLabel ?? ROOT_LABELS[sidebar.kind];
   const current = path.at(-1);
   const ancestors = path.slice(0, -1);
@@ -99,6 +104,9 @@ export function CollectionShell({
       </Topbar>
       <main id="main" tabIndex={-1} className="min-w-0">
         <div className={contentClassName} aria-busy={pending || undefined} inert={pending || undefined}>
+          {(sidebar.kind === "skill" || sidebar.kind === "prompt") && (
+            <AiSwitcher key={sidebar.userId + sidebar.kind} active={sidebar.kind} />
+          )}
           <div className="path-bar" data-kind={sidebar.kind}>
             <span className="kind-dot" aria-hidden />
             {current && (
@@ -125,13 +133,33 @@ export function CollectionShell({
           {pending ? previous.current : children}
         </div>
       </main>
-      <AppDock userId={sidebar.userId} active={sidebar.kind} memosInbox={sidebar.memosInbox} primary={<PrimaryAction {...primary} placement="top" />} />
+      <AppDock userId={sidebar.userId} active={dockKind} memosInbox={sidebar.memosInbox} primary={<PrimaryAction {...primary} placement="top" />} />
       {searchOpen && <GlobalSearchModal key={sidebar.userId} userId={sidebar.userId} current={sidebar.kind}
         onSearch={onSearch} onClose={() => setSearchOpen(false)} />}
       {overlay}
     </div>
   );
   return <FolderGroups value={groups}>{shell}</FolderGroups>;
+}
+
+function AiSwitcher({ active }: { active: "skill" | "prompt" }) {
+  const [warmed, setWarmed] = useState(false);
+  return (
+    <nav className="segmented ai-switcher" aria-label="AI 子模块">
+      {(["skill", "prompt"] as const).map(kind => {
+        const current = active === kind;
+        const warm = current ? undefined : () => setWarmed(true);
+        return (
+          <Link key={kind} href={collectionKindMeta[kind].route}
+            prefetch={!current && warmed} onMouseEnter={warm} onPointerDown={warm} onFocus={warm}
+            onNavigate={current ? undefined : startNavigationProgress}
+            aria-current={current ? "page" : undefined} data-active={current}>
+            {collectionKindMeta[kind].label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
 }
 
 type NavProps = { sidebar: ShellNavigation; onRoot: () => void };
@@ -160,6 +188,7 @@ function MobileNavTrigger({ sidebar, onRoot }: NavProps) {
   return (
     <HoverMenu ariaLabel="切换视图" title={label} triggerClassName="mobile-nav-trigger"
       label={<>
+        <span className="kind-dot" data-kind={sidebar.kind} aria-hidden />
         <span className="truncate">{label}</span>
         {!sidebar.tag && !folder && count !== undefined && <span className="top-nav-count">{count}</span>}
       </>}>

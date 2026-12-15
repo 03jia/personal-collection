@@ -1,3 +1,5 @@
+import { startNavigationProgress } from "@/components/navigation-progress";
+import { usePathname } from "next/navigation";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDockPrefetch } from "./dock-prefetch";
@@ -7,23 +9,30 @@ import { setMemosInbox } from "@/features/memos/components/memos-inbox-store";
 import { clearMemoCache } from "@/features/memos/components/memo-cache";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 
+vi.mock("@/components/navigation-progress", () => ({ startNavigationProgress: vi.fn() }));
 vi.mock("next/link", () => ({
-  default: ({ prefetch, ...props }: React.ComponentProps<"a"> & { prefetch?: boolean }) => (
-    <a {...props} data-prefetch={String(prefetch)} />
+  default: ({ prefetch, onNavigate, ...props }: React.ComponentProps<"a"> & {
+    prefetch?: boolean;
+    onNavigate?: () => void;
+  }) => (
+    <a {...props} data-prefetch={String(prefetch)} onClick={event => {
+      event.preventDefault();
+      onNavigate?.();
+    }} />
   ),
 }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/memos",
+  usePathname: vi.fn(() => "/memos"),
   useSearchParams: () => new URLSearchParams("view=inbox&tag=%E7%A8%8D%E5%90%8E"),
 }));
 
 it("uses four real destinations and preserves the active page's filters", () => {
   render(<AppDock active="memos" memosInbox={3} />);
   const nav = within(screen.getByRole("navigation", { name: "主导航" }));
-  expect(nav.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual(["网站", "Skills", "随记", "我的"]);
+  expect(nav.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual(["网站", "AI", "随记", "我的"]);
   expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
     "/sites",
-    "/skills",
+    "/ai/skills",
     "/memos?view=inbox&tag=%E7%A8%8D%E5%90%8E",
     "/me",
   ]);
@@ -65,19 +74,19 @@ describe("Dock prefetch", () => {
     fireEvent[event](link("随记"));
     expect(enabled()).toEqual([]);
     tick(550);
-    fireEvent[event](link("Skills"));
-    expect(enabled()).toEqual(["skill"]);
+    fireEvent[event](link("AI"));
+    expect(enabled()).toEqual(["ai"]);
     tick(799);
-    expect(enabled()).toEqual(["skill"]);
+    expect(enabled()).toEqual(["ai"]);
     tick(1);
-    expect(enabled()).toEqual(["skill", "me"]);
+    expect(enabled()).toEqual(["ai", "me"]);
   });
 
   it.each([
-    ["site", ["me", "skill", "memos"]],
-    ["skill", ["me", "site", "memos"]],
-    ["memos", ["me", "site", "skill"]],
-    ["me", ["site", "memos", "skill"]],
+    ["site", ["me", "ai", "memos"]],
+    ["ai", ["me", "site", "memos"]],
+    ["memos", ["me", "site", "ai"]],
+    ["me", ["site", "memos", "ai"]],
   ] as const)("serializes warmup from %s", (active, order) => {
     render(<AppDock active={active} />);
     order.forEach((target, index) => {
@@ -152,7 +161,7 @@ describe("Dock prefetch", () => {
     expect(enabled()).toEqual(["me"]);
   });
 
-  it("allows intent on remount, clears only the invalidated domain and resets expired owners", () => {
+  it.each(["skill", "prompt"])("invalidates AI for %s changes and resets expired owners", domain => {
     const dock = <AppDock active="me" userId="a" />;
     const view = render(dock);
     tick(2200);
@@ -164,9 +173,9 @@ describe("Dock prefetch", () => {
     expect(enabled()).toEqual(["site"]);
     act(() => { messages.dispatchEvent(new Event("bsite")); });
     expect(enabled()).toEqual(["site"]);
-    act(() => { messages.dispatchEvent(new Event("askill")); });
+    act(() => { messages.dispatchEvent(new Event("a" + domain)); });
     tick(800);
-    expect(enabled()).toEqual(["site", "skill"]);
+    expect(enabled()).toEqual(["site", "ai"]);
     fireEvent(window, new CustomEvent(SESSION_EXPIRED_EVENT, { detail: "b" }));
     expect(enabled()).toHaveLength(2);
     fireEvent(window, new CustomEvent(SESSION_EXPIRED_EVENT, { detail: "a" }));
@@ -189,7 +198,7 @@ it.each([0, undefined])("does not invent a badge when inbox is %s", (memosInbox)
 it("separates navigation and the sole Skills action without a search box", () => {
   const { rerender, container } = render(<AppDock active="me" />);
   expect(container.querySelector(".dock-divider")).toBeNull();
-  rerender(<AppDock active="skill" primary={<button type="button">发现 Skill</button>} />);
+  rerender(<AppDock active="ai" primary={<button type="button">发现 Skill</button>} />);
   expect(container.querySelector(".dock-divider")).toBeInTheDocument();
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.getByRole("button", { name: "发现 Skill" })).toBeInTheDocument();
@@ -209,4 +218,18 @@ it("shares counts by account and clears overrides on expiry and cache reset", ()
   expect(screen.getByText("7")).toBeVisible();
   act(() => clearMemoCache());
   expect(screen.getByText("1")).toBeVisible();
+});
+
+it.each(["/ai/skills", "/ai/prompts"])("preserves %s and its query when AI is active", path => {
+  vi.mocked(usePathname).mockReturnValueOnce(path);
+  render(<AppDock active="ai" />);
+  expect(screen.getByRole("link", { name: "AI" })).toHaveAttribute("href", path + "?view=inbox&tag=%E7%A8%8D%E5%90%8E");
+});
+
+it("starts progress only when leaving the active Dock page", () => {
+  render(<AppDock active="memos" />);
+  fireEvent.click(screen.getByRole("link", { name: "随记" }));
+  expect(startNavigationProgress).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("link", { name: "AI" }));
+  expect(startNavigationProgress).toHaveBeenCalledOnce();
 });

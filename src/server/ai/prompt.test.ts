@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_AI_PROMPT,
+  DEFAULT_TITLE_PROMPT,
+  buildTitleMessages,
   MAX_SITE_CONTENT,
   buildIntroMessages,
   hasEnoughContent,
@@ -35,25 +37,6 @@ describe("prompt", () => {
     expect(messages[1].content).toContain("简介：先写测试再实现。");
   });
 
-  it("appends a custom prompt after the default constraints", () => {
-    const messages = buildIntroMessages(
-      {
-        kind: "skill",
-        title: "grill-me",
-        url: "https://skills.sh/grill-me",
-        source: "owner/repo",
-        content: "在项目开始前拷问用户，逼出需求边界。",
-      },
-      "自定义提示词",
-    );
-
-    expect(messages[0].content).toContain(DEFAULT_AI_PROMPT);
-    expect(messages[0].content).toContain("用户补充要求");
-    expect(messages[0].content).toContain("自定义提示词");
-    expect(messages[1].content).toContain("分类：Skill");
-    expect(messages[1].content).toContain("来源：owner/repo");
-  });
-
   it("truncates site content", () => {
     const messages = buildIntroMessages({
       kind: "site",
@@ -70,4 +53,12 @@ describe("prompt", () => {
     expect(hasEnoughContent("太短了")).toBe(false);
     expect(hasEnoughContent("足够长的内容。".repeat(20))).toBe(true);
   });
+});
+
+it.each(["prompt", "memo"] as const)("isolates the %s title prompt and bounds the body", kind => {
+  const input = { kind, content: "  原文\n  " + "字".repeat(6000), aiPrompt: "额外备注要求" };
+  const [system, user] = buildTitleMessages(input);
+  expect(system).toEqual({ role: "system", content: DEFAULT_TITLE_PROMPT });
+  expect(system.content).not.toContain(input.aiPrompt);
+  expect(user.content).toBe((kind === "prompt" ? "提示词" : "随记") + "正文：\n原文 " + "字".repeat(5997));
 });

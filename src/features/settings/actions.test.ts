@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
+  generateIntro: vi.fn(),
+  resolveActiveAccount: vi.fn(),
   consumeRateLimit: vi.fn(),
   consumeFetchQuota: vi.fn(),
   rateLimitMessage: vi.fn((seconds: number) => `请求过于频繁，请 ${seconds} 秒后再试`),
@@ -31,7 +33,7 @@ vi.mock("@/server/db/ai-accounts", () => ({
   getAccountCredentials: mocks.getAccountCredentials,
   listAccountModels: mocks.listAccountModels,
   listAiAccounts: vi.fn(),
-  resolveActiveAccount: vi.fn(),
+  resolveActiveAccount: mocks.resolveActiveAccount,
   setActiveAccount: vi.fn(),
   updateAiAccountModel: mocks.updateAiAccountModel,
 }));
@@ -47,10 +49,10 @@ vi.mock("@/server/db/users", () => ({
 vi.mock("@/server/db/auth-tokens", () => ({ deleteUserAuthTokens: vi.fn() }));
 vi.mock("@/server/db/bookmarks", () => ({ findBookmarkByExternalId: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/server/ai/deepseek", () => ({
+vi.mock("@/server/ai/deepseek", async importOriginal => ({
+  ...await importOriginal<typeof import("@/server/ai/deepseek")>(),
   AiError: class AiError extends Error {},
-  generateIntro: vi.fn(),
-  isInsufficientText: vi.fn(),
+  generateIntro: mocks.generateIntro,
   listDeepSeekModels: mocks.listDeepSeekModels,
   pickDefaultModel: mocks.pickDefaultModel,
   testDeepSeekKey: mocks.testDeepSeekKey,
@@ -64,6 +66,7 @@ vi.mock("@/server/ai/key-crypto", () => ({
 
 import {
   addAiAccountAction,
+  generateTitleAction,
   testAiAccountAction,
   updateAiModelAction,
 } from "./actions";
@@ -138,5 +141,58 @@ describe("AI account actions", () => {
     expect(mocks.requireUser).toHaveBeenCalledTimes(1);
     expect((await GET(request(accountId))).status).toBe(401);
     expect(mocks.getAiSettings).toHaveBeenCalledExactlyOnceWith(user.id);
+  });
+});
+
+describe("generateTitleAction", () => {
+  const input = { kind: "prompt", content: "请把会议记录整理为行动清单" };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireUser.mockResolvedValue(user);
+    mocks.resolveActiveAccount.mockResolvedValue({ model: "active-model", prompt: "特殊备注格式" });
+    mocks.consumeRateLimit.mockResolvedValue({ ok: true });
+    mocks.generateIntro.mockResolvedValue("## 标题：“会议行动清单”");
+  });
+
+  it("requires a session before resolving the account", async () => {
+    mocks.requireUser.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
+    expect(await generateTitleAction(input)).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
+    expect(mocks.resolveActiveAccount).not.toHaveBeenCalled();
+  });
+
+  it("rejects short and invalid input before charging quota", async () => {
+    for (const raw of [{ ...input, content: "一 二 三 四 五 六 七 " }, { ...input, kind: "site" },
+      { ...input, content: "字".repeat(20001) }]) {
+      expect(await generateTitleAction(raw)).toMatchObject({ ok: false });
+    }
+    expect(mocks.consumeRateLimit).not.toHaveBeenCalled();
+    expect(mocks.generateIntro).not.toHaveBeenCalled();
+  });
+
+  it("guides users without an account and enforces the shared quota", async () => {
+    mocks.resolveActiveAccount.mockResolvedValueOnce(null);
+    expect(await generateTitleAction(input)).toEqual({ ok: false, message: "请先在设置中添加 DeepSeek 账户" });
+    expect(mocks.consumeRateLimit).not.toHaveBeenCalled();
+    mocks.consumeRateLimit.mockResolvedValueOnce({ ok: false, retryAfterSeconds: 60 });
+    expect(await generateTitleAction(input)).toMatchObject({ ok: false, message: expect.stringContaining("请求过于频繁") });
+    expect(mocks.generateIntro).not.toHaveBeenCalled();
+  });
+
+  it.each(["memo", "prompt"])("uses only the active model and dedicated prompt for %s", async kind => {
+    expect(await generateTitleAction({ ...input, kind })).toEqual({ ok: true, value: "会议行动清单" });
+    expect(mocks.resolveActiveAccount).toHaveBeenCalledWith(user.id);
+    expect(mocks.consumeRateLimit).toHaveBeenCalledExactlyOnceWith({
+      bucket: "ai-user", key: user.id, limit: 30, windowSeconds: 3600,
+    });
+    expect(mocks.consumeFetchQuota).not.toHaveBeenCalled();
+    expect(mocks.generateIntro).toHaveBeenCalledWith(expect.any(String), "active-model", [
+      { role: "system", content: expect.not.stringContaining("特殊备注格式") },
+      { role: "user", content: expect.stringContaining(input.content) },
+    ]);
+  });
+
+  it.each(["## 标题：信息不足", "标题："])("does not return unusable output %s", async reply => {
+    mocks.generateIntro.mockResolvedValueOnce(reply);
+    expect(await generateTitleAction(input)).toEqual({ ok: false, message: "正文信息不足，无法提取标题，请手动填写" });
   });
 });

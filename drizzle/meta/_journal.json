@@ -78,6 +78,13 @@
       "when": 1796069547105,
       "tag": "0010_memo_pins",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797341400000,
+      "tag": "0011_memo_title",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { CloudIcon } from "@/components/icons";
 import { notifyFailure } from "@/lib/action-feedback";
 import { listLocalMemos, type LocalMemoRecord } from "../local-outbox";
 
@@ -19,7 +20,7 @@ export function MemoSyncStatus({ userId, records, ready, error, paused, syncingI
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const failed = Boolean(error) || paused || records.some((row) => row.error);
-  const tone = failed ? "failed" : !ready || records.length > 0 ? "busy" : "idle";
+  const tone = failed ? "failed" : !ready || syncingId !== null || records.length > 0 ? "busy" : "idle";
   const summary = !ready ? "正在读取本机记录…" : error ? "本机存储需要检查"
     : records.length ? `${records.length} 条仅保存在此设备${paused ? "，同步已暂停" : "，将自动同步"}` : "已全部同步云端";
 
@@ -69,14 +70,17 @@ export function MemoSyncStatus({ userId, records, ready, error, paused, syncingI
       <button
         ref={triggerRef}
         type="button"
-        className="memo-sync-trigger"
+        className="icon-button memo-sync-trigger"
         aria-label={`同步状态：${summary}`}
         title={summary}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="memo-sync-dot" aria-hidden />
+        <span className="memo-sync-cloud" aria-hidden>
+          <CloudIcon />
+          <span className="memo-sync-dot" />
+        </span>
         {records.length > 0 && <span className="memo-sync-count" aria-hidden>{records.length}</span>}
       </button>
       {open && (

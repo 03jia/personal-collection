@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearMemoDrafts, useMemoDraft } from "./use-memo-draft";
 
 const key = (user = "user-a", entry = "note") => `pc.memos.draft.v1:${user}:${entry}`;
-const saved = { body: "一闪而过的灵感\n第二行", tags: ["灵感"] };
+const saved = { title: "", body: "一闪而过的灵感\n第二行", tags: ["灵感"] };
 
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
@@ -36,10 +36,28 @@ describe("useMemoDraft", () => {
   it("retains a tags-only draft and removes a fully empty draft", () => {
     const { result } = renderHook(() => useMemoDraft("user-a", "note"));
     act(() => result.current.setTags(["阅读"]));
-    expect(JSON.parse(localStorage.getItem(key())!)).toEqual({ body: "", tags: ["阅读"] });
+    expect(JSON.parse(localStorage.getItem(key())!)).toEqual({ title: "", body: "", tags: ["阅读"] });
     act(() => result.current.setTags([]));
     expect(localStorage.getItem(key())).toBeNull();
     expect(result.current.storageStatus).toBeNull();
+  });
+
+  it("restores legacy drafts without a title field and clears them cleanly after save", () => {
+    localStorage.setItem(key(), JSON.stringify({ body: "旧版草稿", tags: ["历史"] }));
+    const { result } = renderHook(() => useMemoDraft("user-a", "note"));
+    expect(result.current).toMatchObject({ title: "", body: "旧版草稿", tags: ["历史"], ready: true, storageStatus: "restored" });
+    act(() => result.current.clearDraft());
+    expect(localStorage.getItem(key())).toBeNull();
+  });
+
+  it("persists and restores a title-only draft", () => {
+    const first = renderHook(() => useMemoDraft("user-a", "note"));
+    act(() => first.result.current.setTitle("待补全的标题"));
+    expect(JSON.parse(localStorage.getItem(key())!)).toEqual({ title: "待补全的标题", body: "", tags: [] });
+    first.unmount();
+
+    const next = renderHook(() => useMemoDraft("user-a", "note"));
+    expect(next.result.current).toMatchObject({ title: "待补全的标题", body: "", tags: [], storageStatus: "restored" });
   });
 
   it.each([
@@ -54,7 +72,7 @@ describe("useMemoDraft", () => {
     const { result } = renderHook(() => useMemoDraft("user-a", "note"));
     expect(result.current).toMatchObject({ body: "", tags: [], ready: true, storageStatus: "unavailable" });
     act(() => result.current.setBody("重新记录"));
-    expect(JSON.parse(localStorage.getItem(key())!)).toEqual({ body: "重新记录", tags: [] });
+    expect(JSON.parse(localStorage.getItem(key())!)).toEqual({ title: "", body: "重新记录", tags: [] });
   });
 
   it("keeps editing available when browser storage is blocked and reports no false success", () => {

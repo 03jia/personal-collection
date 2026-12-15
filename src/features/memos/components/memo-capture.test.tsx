@@ -1,15 +1,23 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { generateTitleAction } from "@/features/settings/actions";
+import { notifyFailure } from "@/lib/action-feedback";
 import type { Memo } from "@/server/db/memos";
 import type { ActionResult } from "../actions";
 import type { LocalMemoInput } from "../local-outbox";
 import { NoteCapture } from "./note-capture";
 import { TodoCapture } from "./todo-capture";
 
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+vi.mock("@/lib/action-feedback", () => ({ notifyFailure: vi.fn() }));
+vi.mock("@/features/settings/actions", () => ({ generateTitleAction: vi.fn() }));
+
 const memo: Memo = {
   id: "22222222-2222-4222-8222-222222222222",
   userId: "11111111-1111-4111-8111-111111111111",
+  title: null,
   body: "测试",
   sourceUrl: null,
   tags: [],
@@ -39,7 +47,7 @@ describe.each([
     expect(screen.getByRole("textbox", { name: inputName })).not.toHaveFocus();
     await user.type(screen.getByRole("textbox", { name: inputName }), "留下内容");
     await user.click(screen.getByRole("button", { name: saveName }));
-    expect(saveLocal).toHaveBeenLastCalledWith({ body: "留下内容", tags: [], status });
+    expect(saveLocal).toHaveBeenLastCalledWith({ title: null, body: "留下内容", tags: [], status });
   });
 
   it("restores this entry after remounting and clears its local draft only on successful save", async () => {
@@ -57,7 +65,7 @@ describe.each([
     const key = `pc.memos.draft.v1:${memo.userId}:${status === "note" ? "note" : "todo"}`;
     vi.mocked(saveLocal).mockResolvedValueOnce({ ok: false, message: "请重试" });
     await user.click(screen.getByRole("button", { name: saveName }));
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ body: "刷新前的记录", tags: ["恢复标签"] });
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ title: "", body: "刷新前的记录", tags: ["恢复标签"] });
     await user.click(screen.getByRole("button", { name: saveName }));
     expect(localStorage.getItem(key)).toBeNull();
     expect(screen.getByRole("textbox", { name: inputName })).toHaveValue("");
@@ -73,7 +81,7 @@ describe.each([
     expect(input).toHaveValue("失败也要保留");
     expect(input).not.toHaveFocus();
     await user.click(screen.getByRole("button", { name: saveName }));
-    expect(saveLocal).toHaveBeenLastCalledWith({ body: "失败也要保留", tags: [], status });
+    expect(saveLocal).toHaveBeenLastCalledWith({ title: null, body: "失败也要保留", tags: [], status });
     expect(input).toHaveValue("");
   });
 
@@ -89,7 +97,7 @@ describe.each([
     expect(saveLocal).not.toHaveBeenCalled();
     expect(input).toHaveValue("第一行\n第二行");
     await user.click(screen.getByRole("button", { name: saveName }));
-    expect(saveLocal).toHaveBeenCalledWith({ body: "第一行\n第二行", tags: [], status });
+    expect(saveLocal).toHaveBeenCalledWith({ title: null, body: "第一行\n第二行", tags: [], status });
   });
 
   it("saves using the visible button and disables it for an empty draft", async () => {
@@ -101,7 +109,7 @@ describe.each([
     await user.type(screen.getByRole("textbox", { name: inputName }), "用按钮记录");
     await user.click(save);
 
-    expect(saveLocal).toHaveBeenCalledWith({ body: "用按钮记录", tags: [], status });
+    expect(saveLocal).toHaveBeenCalledWith({ title: null, body: "用按钮记录", tags: [], status });
     expect(saveLocal).toHaveBeenCalledTimes(1);
     expect(save).toBeDisabled();
     expect(screen.getByRole("textbox", { name: inputName })).not.toHaveFocus();
@@ -180,7 +188,7 @@ describe.each([
     await user.type(bodyInput, "周一交水费");
     await user.click(screen.getByRole("button", { name: saveName }));
 
-    expect(action).toHaveBeenCalledWith({ body: "周一交水费", tags: ["临时信息", "待办"], status });
+    expect(action).toHaveBeenCalledWith({ title: null, body: "周一交水费", tags: ["临时信息", "待办"], status });
     expect(bodyInput).toHaveValue("");
     expect(bodyInput).not.toHaveFocus();
     expect(screen.queryByRole("button", { name: "移除标签 临时信息" })).not.toBeInTheDocument();
@@ -250,5 +258,45 @@ describe.each([
     rerender(<Capture userId={memo.userId} saveLocal={saveLocal} active />);
     expect(trigger).toHaveFocus();
     expect(screen.getByRole("textbox", { name: inputName })).not.toHaveFocus();
+  });
+
+  it("saves optional title, blocks short body and extracts title with overwrite confirmation", async () => {
+    const user = userEvent.setup();
+    render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
+    const titleInput = screen.getByRole("textbox", { name: "标题（可选）" });
+    const bodyInput = screen.getByRole("textbox", { name: inputName });
+    const extractBtn = screen.getByRole("button", { name: "AI 提取" });
+
+    await user.click(extractBtn);
+    expect(notifyFailure).toHaveBeenCalledWith({ message: expect.stringContaining("正文内容太短") });
+    expect(generateTitleAction).not.toHaveBeenCalled();
+
+    const body = "整理本周技术债与下周发布检查清单";
+    await user.type(bodyInput, body);
+    let finish!: (value: { ok: true; value: string }) => void;
+    vi.mocked(generateTitleAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await user.click(extractBtn);
+    expect(generateTitleAction).toHaveBeenCalledWith({ kind: "memo", content: body });
+    expect(screen.getByRole("button", { name: "提取中…" })).toBeDisabled();
+    expect(titleInput).toBeDisabled();
+    expect(screen.getByRole("button", { name: saveName })).toBeDisabled();
+
+    await act(async () => finish({ ok: true, value: "发布检查清单" }));
+    expect(titleInput).toHaveValue("发布检查清单");
+    expect(toast.success).toHaveBeenCalledWith("已提取标题");
+
+    vi.mocked(generateTitleAction).mockResolvedValueOnce({ ok: true, value: "覆盖后的标题" });
+    await user.click(screen.getByRole("button", { name: "AI 提取" }));
+    expect(screen.getByRole("dialog", { name: "覆盖当前标题" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(titleInput).toHaveValue("发布检查清单");
+    expect(generateTitleAction).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "AI 提取" }));
+    await user.click(screen.getByRole("button", { name: "覆盖" }));
+    expect(titleInput).toHaveValue("覆盖后的标题");
+
+    await user.click(screen.getByRole("button", { name: saveName }));
+    expect(saveLocal).toHaveBeenLastCalledWith({ title: "覆盖后的标题", body, tags: [], status });
   });
 });

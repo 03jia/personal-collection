@@ -1,13 +1,13 @@
 import { subscribeChanges } from "@/lib/cache-sync";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 
-export type DockDestination = "site" | "skill" | "memos" | "me";
+export type DockDestination = "site" | "ai" | "memos" | "me";
 
 const priority: Record<DockDestination, DockDestination[]> = {
-  site: ["me", "skill", "memos"],
-  skill: ["me", "site", "memos"],
-  memos: ["me", "site", "skill"],
-  me: ["site", "memos", "skill"],
+  site: ["me", "ai", "memos"],
+  ai: ["me", "site", "memos"],
+  memos: ["me", "site", "ai"],
+  me: ["site", "memos", "ai"],
 };
 
 const FRESH_MS = 30_000;
@@ -98,11 +98,12 @@ export function scheduleDockPrefetch(
     publish(new Set());
   }
 
-  const unsubscribe = userId ? (["site", "skill", "memos"] as const).map(domain =>
+  const unsubscribe = userId ? (["site", "skill", "prompt", "memos"] as const).map(domain =>
     subscribeChanges(userId, domain, () => {
-      recent.get(userId)?.delete(domain);
-      if (warmed.delete(domain)) publish(new Set(warmed));
-      if (domain !== active) schedule();
+      const target = domain === "skill" || domain === "prompt" ? "ai" : domain;
+      recent.get(userId)?.delete(target);
+      if (warmed.delete(target)) publish(new Set(warmed));
+      if (target !== active) schedule();
     }),
   ) : [];
   resets.add(reset);

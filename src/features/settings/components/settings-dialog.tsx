@@ -16,7 +16,6 @@ import {
   setActiveAiAccountAction,
   testAiAccountAction,
   updateAiModelAction,
-  updateAiPromptAction,
   updateProfileAction,
 } from "../actions";
 import type { Failure } from "@/features/collection/action-guard";
@@ -67,9 +66,6 @@ export function SettingsDialog({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PublicAiAccount | null>(null);
 
-  const [prompt, setPrompt] = useState("");
-  const [savingPrompt, setSavingPrompt] = useState(false);
-
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -93,7 +89,6 @@ export function SettingsDialog({
         setAccounts(loaded.accounts);
         setActiveId(loaded.activeId);
         setAdding(loaded.accounts.length === 0);
-        setPrompt(loaded.prompt ?? "");
         setAiStatus("ready");
       });
   }, [tab, aiStatus, userId]);
@@ -215,14 +210,6 @@ export function SettingsDialog({
     toast.success(`连接成功，${account.model} 可用`);
   }
 
-  async function handleSavePrompt() {
-    setSavingPrompt(true);
-    const result = await updateAiPromptAction({ prompt });
-    setSavingPrompt(false);
-    if (!result.ok) return notifyFailure(result);
-    toast.success("Prompt 已保存");
-  }
-
   return (
     <Modal labelledBy={titleId} className="modal-backdrop" onEscape={onClose}>
       <div className="modal-panel sheet-in max-w-[34rem]">
@@ -309,19 +296,15 @@ export function SettingsDialog({
             keyInput={keyInput}
             labelInput={labelInput}
             savingKey={savingKey}
-            prompt={prompt}
-            savingPrompt={savingPrompt}
             setAdding={setAdding}
             setKeyInput={setKeyInput}
             setLabelInput={setLabelInput}
-            setPrompt={setPrompt}
             setDeleteTarget={setDeleteTarget}
             handleActivate={handleActivate}
             handleTest={handleTest}
             handleModelChange={handleModelChange}
             handleRefreshModels={handleRefreshModels}
             handleAddAccount={handleAddAccount}
-            handleSavePrompt={handleSavePrompt}
           />
         ) : tab === "data" ? (
           <SettingsDataTab />

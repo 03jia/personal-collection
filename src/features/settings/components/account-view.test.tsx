@@ -7,7 +7,7 @@ import type { PublicSettings } from "../types";
 vi.mock("next/link", () => ({ default: "a" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/me", useSearchParams: () => new URLSearchParams() }));
 vi.mock("../reads", () => ({ readAiSettings: vi.fn(async () => ({ ok: true, value: { accounts: [], activeId: null, prompt: null } })) }));
-vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateAiPromptAction: vi.fn(), updateProfileAction: vi.fn() }));
+vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateProfileAction: vi.fn() }));
 vi.mock("@/features/auth/actions", () => ({ logoutAction: vi.fn() }));
 vi.mock("@/features/collection/components/collection-cache", () => ({ clearCollectionCache: vi.fn() }));
 vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: vi.fn(), subscribeMemoCache: vi.fn() }));

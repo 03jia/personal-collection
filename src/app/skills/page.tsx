@@ -1,23 +1,14 @@
-import { requirePageUser } from "@/features/auth/actions";
-import { loadCollectionPageData } from "@/features/collection/page-data";
-import { SkillsView } from "@/features/skills/components/skills-view";
-import { countPartialBookmarks, listExternalIds } from "@/server/db/bookmarks";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-export const maxDuration = 60;
-
-export default async function SkillsPage({
+export default async function LegacySkillsPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const user = await requirePageUser();
-  const params = await searchParams;
-  const data = await loadCollectionPageData(user.id, "skill", params);
-  const [savedExternalIds, partialCount]: [string[], number] = data.initialDataset ? [[], 0] : await Promise.all([
-    listExternalIds(user.id, "skill"),
-    countPartialBookmarks(user.id, "skill"),
-  ]);
-
-  return <SkillsView key={user.id} userId={user.id} email={user.email} savedExternalIds={savedExternalIds} partialCount={partialCount} {...data} />;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (value === undefined) continue;
+    for (const item of Array.isArray(value) ? value : [value]) query.append(key, item);
+  }
+  redirect("/ai/skills" + (query.size ? "?" + query.toString() : ""));
 }

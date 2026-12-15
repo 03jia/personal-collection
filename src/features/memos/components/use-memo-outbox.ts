@@ -64,7 +64,7 @@ export function useMemoOutbox(userId: string, onSynced: (memo: Memo) => void) {
           try {
             result = await Promise.race([
               syncMemoAction({ clientId: row.memo.id, expectedUserId: userId, createdAt: row.memo.createdAt,
-                body: row.memo.body, tags: row.memo.tags, status: row.memo.status, sourceUrl: row.memo.sourceUrl }),
+                title: row.memo.title, body: row.memo.body, tags: row.memo.tags, status: row.memo.status, sourceUrl: row.memo.sourceUrl }),
               new Promise<never>((_, reject) => { uploadTimer = setTimeout(() => reject(new Error("UPLOAD_TIMEOUT")), UPLOAD_TIMEOUT); }),
             ]);
           } catch {

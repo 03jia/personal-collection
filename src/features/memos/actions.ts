@@ -61,11 +61,11 @@ export async function syncMemoAction(input: unknown): Promise<ActionResult<{ mem
     const user = await requireUser();
     const parsed = syncMemoSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "本机记录格式不正确，请导出备份后检查正文、标签与记录时间" };
-    const { clientId, expectedUserId, createdAt, body, tags, status, sourceUrl } = parsed.data;
+    const { clientId, expectedUserId, createdAt, title, body, tags, status, sourceUrl } = parsed.data;
     if (expectedUserId !== user.id) {
       return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请重新登录原账号后同步" };
     }
-    const memo = await syncMemo({ id: clientId, userId: user.id, body, tags, status,
+    const memo = await syncMemo({ id: clientId, userId: user.id, title, body, tags, status,
       createdAt: new Date(createdAt), sourceUrl: normalizeMemoSource(sourceUrl === undefined ? extractFirstUrl(body) : sourceUrl) });
     if (!memo) return { ok: false as const, message: "记录编号冲突，请先导出本机备份后联系维护者" };
     revalidateMemoPaths();
@@ -88,6 +88,7 @@ export async function createMemoAction(
           : parsed.data.sourceUrl;
       const memo = await createMemo({
         userId: user.id,
+        title: parsed.data.title,
         body: parsed.data.body,
         sourceUrl: normalizeMemoSource(rawSource),
         tags: parsed.data.tags,
@@ -112,6 +113,7 @@ export async function updateMemoAction(
       if (!parsed.success) return { ok: false as const, message: "请检查正文与标签：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符" };
 
       const memo = await updateMemo(user.id, id, {
+        title: parsed.data.title,
         body: parsed.data.body,
         sourceUrl: normalizeMemoSource(parsed.data.sourceUrl),
         tags: parsed.data.tags,

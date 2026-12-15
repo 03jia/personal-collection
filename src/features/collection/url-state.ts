@@ -33,10 +33,16 @@ type ParamsInput =
 
 const SITE_SORTS: SortKey[] = ["recent", "oldest", "title"];
 const SKILL_SORTS: SortKey[] = ["updated", "recent", "installs", "title"];
+const PROMPT_SORTS: SortKey[] = ["updated", "recent", "oldest", "title"];
+const SORTS = { site: SITE_SORTS, skill: SKILL_SORTS, prompt: PROMPT_SORTS };
 const TABS = ["library", "discover"] as const;
 
 function defaultSort(kind: CollectionKind): SortKey {
   return kind === "site" ? "recent" : "updated";
+}
+
+function validSort(kind: CollectionKind, sort: string | undefined): SortKey {
+  return SORTS[kind].find(key => key === sort) ?? defaultSort(kind);
 }
 
 function read(params: ParamsInput, key: string): string | undefined {
@@ -59,9 +65,7 @@ export function parseCollectionUrlState(
 
   const q = (read(params, "q") ?? "").trim().slice(0, 120);
 
-  const sorts = kind === "site" ? SITE_SORTS : SKILL_SORTS;
-  const rawSort = read(params, "sort") as SortKey | undefined;
-  const sort = rawSort && sorts.includes(rawSort) ? rawSort : defaultSort(kind);
+  const sort = validSort(kind, read(params, "sort"));
 
   const state: CollectionUrlState = { folder, tag, q, sort };
 
@@ -90,7 +94,8 @@ export function serializeCollectionUrlState(
   }
   if (state.tag) params.set("tag", state.tag);
   if (state.q) params.set("q", state.q);
-  if (state.sort !== defaultSort(kind)) params.set("sort", state.sort);
+  const sort = validSort(kind, state.sort);
+  if (sort !== defaultSort(kind)) params.set("sort", sort);
   if (kind === "skill" && state.partialOnly) params.set("partial", "1");
   if (kind === "site" && state.all && !state.folder) params.set("all", "1");
 
@@ -118,7 +123,7 @@ export function toCollectionQuery(
     unfiled: state.folder === UNFILED,
     tag: state.tag,
     q,
-    sort: state.sort,
+    sort: validSort(kind, state.sort),
   };
 
   return kind === "skill"

@@ -10,7 +10,7 @@ const DB_NAME = "pc.memos.outbox.v1";
 const STORE = "pending";
 export const OUTBOX_CHANGE = "pc:memo-outbox-change";
 export const OUTBOX_STORAGE_KEY = "pc.memos.outbox-change";
-export type LocalMemoInput = { body: string; tags: string[]; status: "note" | "inbox" };
+export type LocalMemoInput = { title?: string | null; body: string; tags: string[]; status: "note" | "inbox" };
 export type LocalMemoRecord = {
   memo: Memo;
   attempts: number;
@@ -83,7 +83,7 @@ export async function addLocalMemo(userId: string, input: LocalMemoInput): Promi
   const now = new Date().toISOString();
   const source = extractFirstUrl(parsed.body);
   const normalizedSource = source ? normalizeUrl(source) : null;
-  const memo: Memo = { id: crypto.randomUUID(), userId, body: parsed.body, tags: parsed.tags,
+  const memo: Memo = { id: crypto.randomUUID(), userId, title: parsed.title, body: parsed.body, tags: parsed.tags,
     status: parsed.status, sourceUrl: normalizedSource && normalizedSource.length <= 2000 ? normalizedSource : null,
     pinnedAt: null, doneAt: null, createdAt: now, updatedAt: now };
   const record = recordSchema.parse({ memo, attempts: 0, nextAttemptAt: 0, error: null });

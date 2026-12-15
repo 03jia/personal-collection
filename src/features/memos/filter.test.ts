@@ -4,7 +4,7 @@ import { computeMemoDays, computeMemoTags, computeMemoTotals, filterMemos } from
 
 const range = { createdFrom: "2026-10-31T16:00:00.000Z", createdBefore: "2026-11-01T16:00:00.000Z" };
 const note: Memo = {
-  id: "a", userId: "u", body: "A🌱B 50%", status: "note", sourceUrl: null, tags: ["x"],
+  id: "a", userId: "u", title: null, body: "A🌱B 50%", status: "note", sourceUrl: null, tags: ["x"],
   createdAt: "2026-10-01T00:00:00.000Z", updatedAt: range.createdFrom, doneAt: null, pinnedAt: range.createdFrom,
 };
 const inbox: Memo = { ...note, id: "b", status: "inbox", createdAt: range.createdFrom, pinnedAt: null, body: "todo", sourceUrl: "https://Example.com" };
@@ -32,6 +32,8 @@ it("matches ILIKE wildcards, escapes, unicode and case across body or source", (
   expect(filterMemos(items, { q: "a%%%50" })).toEqual([note]);
   expect(filterMemos(items, { q: "\\%" })).toEqual([note]);
   expect(filterMemos(items, { q: "\\_" })).toEqual([]);
+  const titled = { ...note, id: "t", title: "周会行动清单", body: "不含关键字的正文" };
+  expect(filterMemos([...items, titled], { q: "行动清单" })).toEqual([titled]);
 });
 
 it("counts half-open days in device time and retains the earliest record outside the month", () => {

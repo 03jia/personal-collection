@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isSafeGithubRepository, isSafeSkillId, isSafeSkillUrl, isSafeSource } from "@/lib/skill-url";
 
-export const collectionKinds = ["site", "skill"] as const;
+export const collectionKinds = ["site", "skill", "prompt"] as const;
 
 export type CollectionKind = (typeof collectionKinds)[number];
 
@@ -21,8 +21,14 @@ export const collectionKindMeta: Record<
   skill: {
     label: "Skills",
     title: "Skills 收藏",
-    route: "/skills",
+    route: "/ai/skills",
     description: "从 skills.sh 发现技能，保存安装命令、仓库与 SKILL.md 快照。",
+  },
+  prompt: {
+    label: "Prompts",
+    title: "Prompts 收藏",
+    route: "/ai/prompts",
+    description: "沉淀常用 AI 提示词，支持 Markdown 预览与一键复制。",
   },
 };
 

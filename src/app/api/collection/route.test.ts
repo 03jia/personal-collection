@@ -54,7 +54,7 @@ describe("collection query account binding", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(["site", "skill"])("uses only the authenticated owner for %s list and ID queries", async (kind) => {
+  it.each(["site", "skill", "prompt"])("uses only the authenticated owner for %s list and ID queries", async (kind) => {
     const input = { ...query, kind, expectedUserId: userId, userId: "forged" };
     const page = await get({ ...input, mode: "page", page: 2 });
     expect(page.status).toBe(200);
@@ -93,14 +93,14 @@ describe("collection query account binding", () => {
     expect(mocks.getCollectionOverview).not.toHaveBeenCalled();
   });
 
-  it("returns the dataset with fresh overview and tags for the authenticated account", async () => {
+  it.each(["skill", "prompt"])("returns the %s dataset with fresh overview and tags for the authenticated account", async (kind) => {
     const tags = [{ name: "设计", count: 1 }];
     mocks.listTags.mockResolvedValueOnce(tags);
-    const response = await get({ mode: "dataset", kind: "skill", expectedUserId: userId, userId: "forged" });
+    const response = await get({ mode: "dataset", kind, expectedUserId: userId, userId: "forged" });
     await expect(response.json()).resolves.toEqual({ ok: true, items: [], ...overview, tags, fetchedAt: expect.any(Number) });
-    expect(mocks.getCollectionOverview).toHaveBeenCalledExactlyOnceWith(userId, "skill");
-    expect(mocks.listTags).toHaveBeenCalledExactlyOnceWith(userId, "skill");
-    expect(mocks.listCollectionDataset).toHaveBeenCalledExactlyOnceWith(userId, "skill");
+    expect(mocks.getCollectionOverview).toHaveBeenCalledExactlyOnceWith(userId, kind);
+    expect(mocks.listTags).toHaveBeenCalledExactlyOnceWith(userId, kind);
+    expect(mocks.listCollectionDataset).toHaveBeenCalledExactlyOnceWith(userId, kind);
   });
 
   it("reports overflow without attempting the full list if overview already exceeds the limit", async () => {

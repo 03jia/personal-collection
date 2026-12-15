@@ -1,11 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import * as m from "motion/react-m";
 import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, CloudCheckIcon, CloudOffIcon, CloudUploadIcon, HardDriveIcon, ListTodoIcon, NotebookPenIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
 import type { Memo } from "@/server/db/memos";
 import { formatRelativeTime } from "@/lib/format";
-import { spring } from "@/lib/motion";
 import { siteDomain, safeHttpUrl } from "@/lib/validation";
 
 export type SyncState = "pending" | "syncing" | "failed";
@@ -57,6 +55,7 @@ export function MemoItem({
 }) {
   const source = safeHttpUrl(memo.sourceUrl);
   const domain = siteDomain(source);
+  const displayTitle = memo.title?.trim() || memo.body;
   const isNote = memo.status === "note";
   const statusLabel = memo.status === "done" ? "转回待处理" : "标记已完成";
   const pinButton = isNote && (
@@ -68,14 +67,11 @@ export function MemoItem({
   );
 
   return (
-    <m.article
-      layout="position"
-      layoutId={`memo-${memo.id}`}
+    <article
       className="memo-item memo-compact-row"
       data-kind={memo.status === "note" ? "note" : "todo"}
       data-pinned={memo.status === "note" && memo.pinnedAt ? "true" : undefined}
       data-done={memo.status === "done" ? "true" : undefined}
-      transition={spring}
     >
       <header className="memo-item-header">
         {!isNote && <span className="memo-kind sr-only"><ListTodoIcon size={14} />待办</span>}
@@ -97,10 +93,10 @@ export function MemoItem({
         </div>
       </header>
       <div className="memo-content">
-        <button type="button" className="memo-body truncate" title={memo.body}
-          aria-haspopup="dialog" aria-label={`查看随记全文：${memo.body.slice(0, 40)}`}
+        <button type="button" className="memo-body truncate" title={memo.title?.trim() ? `${memo.title.trim()}\n${memo.body}` : memo.body}
+          aria-haspopup="dialog" aria-label={`查看随记全文：${displayTitle.slice(0, 40)}`}
           onClick={() => onOpen(memo)}>
-          <span className="memo-body-text">{memo.body}</span>
+          <span className="memo-body-text">{displayTitle}</span>
         </button>
         {source && (
             <a
@@ -146,7 +142,7 @@ export function MemoItem({
         </button>
         {source && (
           <Link
-            href={`/save?url=${encodeURIComponent(source)}&title=${encodeURIComponent(memo.body.slice(0, 60))}`}
+            href={`/save?url=${encodeURIComponent(source)}&title=${encodeURIComponent(displayTitle.slice(0, 60))}`}
             className="icon-button"
             aria-label="转成网站收藏"
             title="转成网站收藏"
@@ -158,6 +154,6 @@ export function MemoItem({
           <TrashIcon size={15} />
         </button>
       </div>
-    </m.article>
+    </article>
   );
 }

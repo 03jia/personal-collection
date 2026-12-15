@@ -1,9 +1,11 @@
 "use client";
 
+import { startNavigationProgress } from "@/components/navigation-progress";
+
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/modal";
-import { CloseIcon, GlobeIcon, NotebookPenIcon, SearchIcon, ToolCaseIcon } from "@/components/icons";
+import { CloseIcon, GlobeIcon, NotebookPenIcon, SearchIcon, SparklesIcon, ToolCaseIcon } from "@/components/icons";
 import { notifyFailure } from "@/lib/action-feedback";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 import { filterMemos } from "@/features/memos/filter";
@@ -13,13 +15,13 @@ import { filterCollection, sortCollection } from "../local-collection";
 import { readBookmarks } from "../reads";
 import { getCachedCollectionDataset } from "./use-collection-dataset";
 
-const kinds = ["site", "skill", "memos"] as const;
+const kinds = ["site", "skill", "prompt", "memos"] as const;
 type Kind = typeof kinds[number];
 type Scope = "all" | Kind;
 const scopes: Scope[] = ["all", ...kinds];
-const labels = { all: "全部", site: "网站", skill: "Skills", memos: "随记" };
-const icons = { site: GlobeIcon, skill: ToolCaseIcon, memos: NotebookPenIcon };
-const paths = { site: "/sites", skill: "/skills", memos: "/memos" };
+const labels = { all: "全部", site: "网站", skill: "Skills", prompt: "Prompts", memos: "随记" };
+const icons = { site: GlobeIcon, skill: ToolCaseIcon, prompt: SparklesIcon, memos: NotebookPenIcon };
+const paths = { site: "/sites", skill: "/ai/skills", prompt: "/ai/prompts", memos: "/memos" };
 type Row = { id: string; title: string; detail: string; url?: string };
 type Group = { kind: Kind; rows: Row[]; total: number };
 
@@ -30,19 +32,27 @@ async function findGroup(userId: string, kind: Kind, q: string, limit: number) {
     const result = local ? { ok: true as const, items: local, total: local.length } : await readMemos({ q, offset: 0 }, userId);
     if (!result.ok) return result;
     const rows = result.items.slice(0, limit).map(item => ({
-      id: item.id, title: item.body, detail: item.sourceUrl || item.tags.join(" · "),
+      id: item.id,
+      title: item.title || item.body,
+      detail: item.title
+        ? [item.body.slice(0, 120), item.sourceUrl, ...item.tags].filter(Boolean).join(" · ")
+        : item.sourceUrl || item.tags.join(" · "),
     }));
     return { ok: true as const, kind, rows, total: result.total };
   }
   const cached = getCachedCollectionDataset(userId, kind);
-  const sort = kind === "skill" ? "updated" : "recent";
+  const sort = kind === "site" ? "recent" : "updated";
   const query = { kind, q, sort, folderIds: null, unfiled: false, tag: null } as const;
   const local = cached && filterCollection(sortCollection(cached, sort), query);
   const result = local ? { ok: true as const, items: local, total: local.length }
     : await readBookmarks({ ...query, page: 1, pageSize: 12, expectedUserId: userId });
   if (!result.ok) return result;
   const rows = result.items.slice(0, limit).map(item => ({
-    id: item.id, title: item.title, detail: item.url, url: kind === "site" ? item.url : undefined,
+    id: item.id, title: item.title,
+    detail: kind === "prompt"
+      ? [item.note?.slice(0, 120), ...item.tags].filter(Boolean).join(" · ")
+      : item.url,
+    url: kind === "site" ? item.url : undefined,
   }));
   return { ok: true as const, kind, rows, total: result.total };
 }
@@ -110,7 +120,10 @@ export function GlobalSearchModal({ userId, current, onSearch, onClose }: {
   function showList(kind: Kind) {
     onClose();
     if (kind === current) onSearch(q);
-    else router.push(paths[kind] + "?q=" + encodeURIComponent(q) + (kind === "site" ? "&all=1" : ""));
+    else {
+      startNavigationProgress();
+      router.push(paths[kind] + "?q=" + encodeURIComponent(q) + (kind === "site" ? "&all=1" : ""));
+    }
   }
 
   function choose(next: Scope) {
@@ -129,7 +142,7 @@ export function GlobalSearchModal({ userId, current, onSearch, onClose }: {
         <div className="global-search-input">
           <SearchIcon size={19} />
           <input ref={field} type="search" aria-label="搜索关键词" maxLength={120} autoComplete="off"
-            placeholder="搜索网站、Skills 和随记" value={value} onChange={event => setValue(event.target.value)}
+            placeholder="搜索网站、Skills、Prompts 和随记" value={value} onChange={event => setValue(event.target.value)}
             aria-controls="search-results" aria-activedescendant={count ? "search-item-" + active : undefined}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229 || !count) return;

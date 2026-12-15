@@ -1,10 +1,12 @@
 "use client";
 
+import { startNavigationProgress } from "@/components/navigation-progress";
+
 import { useMemosInbox } from "@/features/memos/components/memos-inbox-store";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { GlobeIcon, NotebookPenIcon, ToolCaseIcon, UserIcon } from "@/components/icons";
+import { GlobeIcon, NotebookPenIcon, SparklesIcon, UserIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { scheduleDockPrefetch, type DockDestination } from "./dock-prefetch";
 
@@ -12,7 +14,7 @@ export type { DockDestination } from "./dock-prefetch";
 
 const destinations = [
   { key: "site", href: "/sites", label: "网站", Icon: GlobeIcon },
-  { key: "skill", href: "/skills", label: "Skills", Icon: ToolCaseIcon },
+  { key: "ai", href: "/ai/skills", label: "AI", Icon: SparklesIcon },
   { key: "memos", href: "/memos", label: "随记", Icon: NotebookPenIcon },
   { key: "me", href: "/me", label: "我的", Icon: UserIcon },
 ] as const;
@@ -69,6 +71,7 @@ function DockLinks({ active, userId, memosInbox }: {
             // 再次点击当前类型时保留完整筛选（沿用原手机底栏行为）。
             href={current ? `${pathname}${query ? `?${query}` : ""}` : href}
             prefetch={!current && warmed.has(key)}
+            onNavigate={current ? undefined : startNavigationProgress}
             onMouseEnter={intent}
             onPointerDown={intent}
             onFocus={intent}

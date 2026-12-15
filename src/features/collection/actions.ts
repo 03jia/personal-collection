@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { collectionKinds, type CollectionKind } from "@/lib/kinds";
+import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
 import { requireUser } from "@/server/auth/session";
 import { guard, type Failure } from "./action-guard";
 import type { SortKey } from "@/server/db/bookmarks";
@@ -15,7 +15,7 @@ const kindSchema = z.enum(collectionKinds);
 const tagSchema = z.string().trim().min(1).max(20);
 
 function revalidateCollection(kind: CollectionKind) {
-  revalidatePath(kind === "skill" ? "/skills" : "/sites");
+  revalidatePath(collectionKindMeta[kind].route);
 }
 
 export async function renameTagAction(

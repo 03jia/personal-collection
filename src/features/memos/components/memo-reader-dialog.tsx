@@ -50,15 +50,9 @@ export function MemoReaderDialog({
           </button>
         </header>
         <div className="memo-reader-body" tabIndex={0} role="region" aria-label="随记正文">
-          <MarkdownContent content={memo.body} />
-          {source && (
-            <a className="memo-source mt-5 inline-flex items-center gap-1 text-sm text-muted underline underline-offset-4"
-              href={source} target="_blank" rel="noopener noreferrer">
-              <span className="truncate">{siteDomain(source)}</span><ArrowUpRightIcon className="shrink-0" />
-            </a>
-          )}
+          {memo.title?.trim() && <h3 className="memo-reader-heading">{memo.title.trim()}</h3>}
           {memo.tags.length > 0 && (
-            <div className="memo-item-tags mt-4">
+            <div className="memo-item-tags mb-4">
               {memo.tags.map(tag => (
                 <button key={tag} type="button" className="chip" disabled={Boolean(syncState)}
                   aria-label={`筛选标签 ${tag}`} onClick={() => onTag(tag)}>
@@ -66,6 +60,13 @@ export function MemoReaderDialog({
                 </button>
               ))}
             </div>
+          )}
+          <MarkdownContent content={memo.body} />
+          {source && (
+            <a className="memo-source mt-5 inline-flex items-center gap-1 text-sm text-muted underline underline-offset-4"
+              href={source} target="_blank" rel="noopener noreferrer">
+              <span className="truncate">{siteDomain(source)}</span><ArrowUpRightIcon className="shrink-0" />
+            </a>
           )}
         </div>
         <footer className="memo-reader-footer">
