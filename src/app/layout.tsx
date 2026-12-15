@@ -10,15 +10,12 @@ export const metadata: Metadata = {
     template: "%s · 个人收藏夹",
   },
   description: "私人收藏夹：把值得回看的网站收在一处。",
-  manifest: "/manifest.webmanifest",
   icons: {
     icon: [
       { url: "/favicon.ico" },
       { url: "/icon.svg", type: "image/svg+xml" },
     ],
-    apple: { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
   },
-  appleWebApp: { capable: true, title: "随记", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
@@ -29,15 +26,30 @@ export const viewport: Viewport = {
   ],
 };
 
-const themeScript = `try{var t=localStorage.getItem("pc.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
+const themeScript = `(function(){
+  var t;
+  try { t = localStorage.getItem("pc.theme"); } catch(e) {}
+  try {
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.head.querySelectorAll('meta[name="theme-color"]').forEach(function(meta){
+      meta.content = dark ? "#16130f" : "#f2ede5";
+    });
+  } catch(e) {}
+})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN" suppressHydrationWarning>
       <head>
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="随记" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-screen">
+      <body className="min-h-dvh">
         <PwaProvider>
           <MotionProvider>{children}</MotionProvider>
           <ThemedToaster />

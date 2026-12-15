@@ -23,6 +23,8 @@ export function getPool(): Pool {
       connectionString: connectionString(),
       ssl: { rejectUnauthorized: false },
       max: 5,
+      connectionTimeoutMillis: 10_000,
+      idleTimeoutMillis: 30_000,
     });
   }
   return pool;

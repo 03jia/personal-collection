@@ -1,6 +1,6 @@
 export function CollectionSkeleton({ variant = "collection" }: { variant?: "collection" | "memos" }) {
   return (
-    <div className="app-bg app-shell min-h-screen animate-pulse" aria-busy="true" aria-label={variant === "memos" ? "正在加载随记" : "正在加载收藏"}>
+    <div className="app-bg app-shell min-h-dvh animate-pulse" aria-busy="true" aria-label={variant === "memos" ? "正在加载随记" : "正在加载收藏"}>
       <header className="topbar border-b border-border/80">
         <div className="topbar-inner app-topbar">
           <div className="hidden items-center gap-2.5 md:flex">

@@ -82,7 +82,7 @@ export function CollectionShell({
   const meta = `${total} ${sidebar.kind === "memos" ? "条随记" : "项收录"}`;
 
   const shell = (
-    <div className="app-bg app-shell min-h-screen">
+    <div className="app-bg app-shell min-h-dvh">
       <a href="#main" className="skip-link">跳到主要内容</a>
       <Topbar>
         <div className="topbar-inner app-topbar">

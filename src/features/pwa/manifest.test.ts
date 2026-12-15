@@ -1,12 +1,19 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import manifest from "@/app/manifest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import RootLayout, { metadata } from "@/app/layout";
+import { describe, expect, it, vi } from "vitest";
+import { GET } from "@/app/manifest.webmanifest/route";
 import nextConfig from "../../../next.config";
 
+vi.mock("@/app/globals.css", () => ({}));
+
 describe("PWA metadata", () => {
-  it("uses a stable identity and opens memos inside a standalone app", () => {
-    expect(manifest()).toMatchObject({
+  it("uses a stable identity and opens memos inside a standalone app", async () => {
+    const response = GET();
+    expect(response.headers.get("Content-Type")).toBe("application/manifest+json");
+    expect(await response.json()).toMatchObject({
       id: "/",
       name: "个人收藏夹",
       short_name: "随记",
@@ -17,8 +24,8 @@ describe("PWA metadata", () => {
     });
   });
 
-  it("ships actual PNGs with the advertised sizes and a separate maskable icon", () => {
-    const icons = manifest().icons!;
+  it("ships actual PNGs with the advertised sizes and a separate maskable icon", async () => {
+    const { icons } = await GET().json();
     expect(icons).toEqual(expect.arrayContaining([
       expect.objectContaining({ sizes: "192x192", purpose: "any" }),
       expect.objectContaining({ sizes: "512x512", purpose: "any" }),
@@ -47,7 +54,23 @@ describe("PWA metadata", () => {
   });
 
   it("keeps manifest and Apple metadata in the initial head for ordinary browsers", () => {
-    expect(nextConfig.htmlLimitedBots?.test("Mozilla/5.0 Chrome/143.0 Safari/537.36")).toBe(true);
-    expect(nextConfig.htmlLimitedBots?.test("Mozilla/5.0 Version/26.0 Mobile Safari/605.1.15")).toBe(true);
+    expect(nextConfig.htmlLimitedBots?.test("Mozilla/5.0 Chrome/143.0 Safari/537.36")).not.toBe(true);
+    expect(nextConfig.htmlLimitedBots?.test("Mozilla/5.0 Version/26.0 Mobile Safari/605.1.15")).not.toBe(true);
+    expect(metadata.manifest).toBeUndefined();
+    expect(metadata.appleWebApp).toBeUndefined();
+    expect(metadata.icons).not.toHaveProperty("apple");
+
+    const html = renderToStaticMarkup(createElement(RootLayout, null, null));
+    const head = html.split("</head>")[0];
+    for (const tag of [
+      '<link rel="manifest" href="/manifest.webmanifest"',
+      '<meta name="apple-mobile-web-app-capable" content="yes"',
+      '<meta name="apple-mobile-web-app-title" content="随记"',
+      '<meta name="apple-mobile-web-app-status-bar-style" content="default"',
+      '<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png"',
+    ]) {
+      expect(head).toContain(tag);
+      expect(html.split(tag)).toHaveLength(2);
+    }
   });
 });

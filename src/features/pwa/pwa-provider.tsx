@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 type InstallPrompt = Event & {
@@ -24,6 +25,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const [installed, setInstalled] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [message, setMessage] = useState("");
+  const pathname = usePathname();
   const prompting = useRef(false);
 
   useEffect(() => {
@@ -32,19 +34,32 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     const syncThemeColor = () => {
       const color = getComputedStyle(root).getPropertyValue("--bg").trim();
       if (!color) return;
-      document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
-        meta.content = color;
-      });
+      const tags = document.head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+      // 切页时 Next 可能重写 viewport 标签；自身写入也会触发观察器。
+      if (tags.length === 1 && !tags[0].hasAttribute("media") && tags[0].content === color) return;
+
+      const meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.content = color;
+      // React 卸载路由元数据时仍会通过 parentNode.removeChild 清理旧节点。
+      const detached = document.createDocumentFragment();
+      detached.append(...tags);
+      document.head.append(meta);
     };
     syncThemeColor();
     const observer = new MutationObserver(syncThemeColor);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["name", "content", "media"],
+    });
     media?.addEventListener("change", syncThemeColor);
     return () => {
       observer.disconnect();
       media?.removeEventListener("change", syncThemeColor);
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
