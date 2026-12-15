@@ -107,4 +107,20 @@ describe("CascadeMenu (phone)", () => {
     expect(enterDesign).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledTimes(1);
   });
+
+  it("does not auto-focus the next or previous level item on pointer click, but preserves keyboard focus", async () => {
+    const user = userEvent.setup();
+    setup(true);
+
+    await user.click(item(/^设计/));
+    expect(item("打开「设计」")).not.toHaveFocus();
+    expect(item(/^参考/)).not.toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "返回上一级" }));
+    expect(item(/^设计/)).not.toHaveFocus();
+
+    item(/^设计/).focus();
+    await user.keyboard("{Enter}");
+    expect(item("打开「设计」")).toHaveFocus();
+  });
 });

@@ -604,10 +604,15 @@ html[data-navigating="true"] .app-shell > main {
   transition: background-color 140ms ease;
 }
 
-.cascade-row:hover,
-.cascade-row:focus-within,
+.cascade-row:has(:focus-visible),
 .cascade-row.is-expanded {
   background: var(--subtle);
+}
+
+@media (hover: hover) {
+  .cascade-row:hover {
+    background: var(--subtle);
+  }
 }
 
 .cascade-item {

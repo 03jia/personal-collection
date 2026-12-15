@@ -136,9 +136,11 @@ export function CascadeMenu({
     onDone?.();
   }
 
-  function onItemClick(item: CascadeItem, depth: number) {
+  function onItemClick(event: React.MouseEvent<HTMLButtonElement>, item: CascadeItem, depth: number) {
+    const fromKeyboard = event.detail === 0;
     if (compact && item.submenu) {
-      pendingFocus.current = { depth: depth + 1 };
+      pendingFocus.current = fromKeyboard ? { depth: depth + 1 } : null;
+      if (!fromKeyboard) event.currentTarget.blur();
       expand(depth, item);
       return;
     }
@@ -147,9 +149,14 @@ export function CascadeMenu({
       return;
     }
     if (item.submenu) {
-      pendingFocus.current = { depth: depth + 1 };
-      if (pathRef.current[depth] === item.id) focusFirstMenuItem(columnAt(depth + 1));
-      else expand(depth, item);
+      if (fromKeyboard) {
+        pendingFocus.current = { depth: depth + 1 };
+        if (pathRef.current[depth] === item.id) focusFirstMenuItem(columnAt(depth + 1));
+        else expand(depth, item);
+      } else {
+        pendingFocus.current = null;
+        expand(depth, item);
+      }
     }
   }
 
@@ -223,7 +230,7 @@ export function CascadeMenu({
             {content}
           </a>
         ) : (
-          <button type="button" {...common} onClick={() => onItemClick(item, depth)}>
+          <button type="button" {...common} onClick={(event) => onItemClick(event, item, depth)}>
             {content}
           </button>
         )}
@@ -245,8 +252,10 @@ export function CascadeMenu({
               type="button"
               className="cascade-back"
               aria-label="返回上一级"
-              onClick={() => {
-                pendingFocus.current = { depth: depth - 1, id: parent.id };
+              onClick={(event) => {
+                const fromKeyboard = event.detail === 0;
+                pendingFocus.current = fromKeyboard ? { depth: depth - 1, id: parent.id } : null;
+                if (!fromKeyboard) event.currentTarget.blur();
                 collapseFrom(depth - 1);
               }}
             >
