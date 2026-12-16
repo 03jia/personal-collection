@@ -152,7 +152,7 @@ export function CollectionShell({
   return <FolderGroups value={groups}>{shell}</FolderGroups>;
 }
 
-function AiSwitcher({ active }: { active: "skill" | "prompt" }) {
+function AiSwitcher({ active, onReset }: { active: "skill" | "prompt"; onReset: () => void }) {
   const [warmed, setWarmed] = useState(false);
   return (
     <nav className="top-nav-ai" aria-label="AI 子模块">
@@ -162,6 +162,7 @@ function AiSwitcher({ active }: { active: "skill" | "prompt" }) {
         return (
           <Link key={kind} href={collectionKindMeta[kind].route}
             prefetch={!current && warmed} onMouseEnter={warm} onPointerDown={warm} onFocus={warm}
+            onClick={current ? (event) => { event.preventDefault(); onReset(); } : undefined}
             onNavigate={current ? undefined : startNavigationProgress}
             aria-current={current ? "page" : undefined} data-active={current}
             className={cn("top-nav-ai-link", current && "is-active")}>
@@ -222,9 +223,14 @@ function ShellNav({ sidebar, onRoot }: NavProps) {
   return (
     <nav aria-label="收藏导航" className="top-nav">
       <div className="top-nav-group">
-        {allChip}
-        {(sidebar.kind === "skill" || sidebar.kind === "prompt") && (
-          <AiSwitcher key={sidebar.userId + sidebar.kind} active={sidebar.kind} />
+        {sidebar.kind === "skill" || sidebar.kind === "prompt" ? (
+          <AiSwitcher
+            key={sidebar.userId + sidebar.kind}
+            active={sidebar.kind}
+            onReset={() => (sidebar.onAll ?? onRoot)()}
+          />
+        ) : (
+          allChip
         )}
       </div>
       <span className="top-nav-sep" aria-hidden />
