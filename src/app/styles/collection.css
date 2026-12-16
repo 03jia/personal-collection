@@ -609,7 +609,7 @@
     --detail-space: 16px;
   }
 
-  .site-detail-dialog :is(button, a.btn) {
+  .site-detail-dialog :is(button:not(.pc-tag), a.btn) {
     min-width: 44px;
     min-height: 44px;
   }

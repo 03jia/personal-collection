@@ -131,60 +131,66 @@ function mobileShell(sidebar: React.ComponentProps<typeof CollectionShell>["side
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
-  renderShell({ sidebar });
-  return screen.getByRole("button", { name: "切换视图" });
+  return renderShell({ sidebar });
 }
 
-it("keeps the brand and opens a single mobile sheet for memo views and tags", async () => {
+it("shows static module name in mobile topbar and memo navigation in the second-row capsule", async () => {
   const user = userEvent.setup();
-  const trigger = mobileShell({ ...memos, memoView: "done" });
+  const { rerender } = mobileShell({ ...memos, memoView: "done" });
   const home = screen.getByRole("link", { name: "收藏夹首页" });
   expect(home.querySelector("img")).toHaveClass("shrink-0");
   expect(home.querySelector(".brand-subtitle")).toHaveTextContent(/^1 条随记$/);
-  expect(trigger).toHaveTextContent("待办");
-  expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
-  expect(screen.queryByRole("navigation", { name: "随记导航" })).toBeNull();
-  await user.click(trigger);
-  expect(trigger).toHaveAttribute("aria-expanded", "true");
-  const sheet = within(screen.getByRole("dialog", { name: "切换视图" }));
-  expect(sheet.getByRole("button", { name: "待办" })).toHaveAttribute("aria-current", "page");
-  await user.click(sheet.getByRole("button", { name: "笔记" }));
-  expect(memos.onMemoView).toHaveBeenLastCalledWith("note");
-  expect(trigger).toHaveFocus();
-  await user.click(trigger);
-  await user.keyboard("{Escape}");
-  expect(trigger).toHaveFocus();
-  expect(trigger).toHaveAttribute("aria-expanded", "false");
-});
+  expect(document.querySelector(".mobile-page-name")).toHaveTextContent("随记");
+  expect(screen.queryByRole("button", { name: "切换视图" })).toBeNull();
 
-it("selects a memo tag directly in the mobile sheet", async () => {
-  const user = userEvent.setup();
-  const trigger = mobileShell(memos);
-  await user.click(trigger);
-  await user.click(screen.getByRole("button", { name: "筛选随记标签 灵感" }));
+  const bar = document.querySelector(".mobile-tag-bar")!;
+  expect(bar).not.toBeNull();
+  const nav = within(bar as HTMLElement);
+  expect(nav.getByRole("button", { name: "待办" })).toHaveAttribute("aria-current", "page");
+  await user.click(nav.getByRole("button", { name: "笔记" }));
+  expect(memos.onMemoView).toHaveBeenLastCalledWith("note");
+
+  // Switch to all view and open 标签 bottom sheet
+  rerender(
+    <CollectionShell sidebar={memos} path={[]} onRoot={vi.fn()} onSearch={vi.fn()} primary={{ label: "新增收藏", icon: null, onClick: vi.fn() }}>
+      内容
+    </CollectionShell>,
+  );
+  const tagTrigger = within(document.querySelector(".mobile-tag-bar") as HTMLElement).getByRole("button", { name: "标签" });
+  await user.click(tagTrigger);
+  const sheet = within(screen.getByRole("dialog", { name: "标签" }));
+  await user.click(sheet.getByRole("button", { name: "筛选随记标签 灵感" }));
   expect(memos.onMemoTag).toHaveBeenCalledWith("灵感", "note");
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(trigger).toHaveFocus();
 });
 
-it.each(["site", "skill"] as const)("navigates mobile %s folders and tags without a second sheet", async kind => {
+it.each([
+  ["site", "网站"],
+  ["skill", "Skills"],
+] as const)("shows %s title in mobile topbar and opens folder/tag sheets from the second-row capsule", async (kind, expectedTitle) => {
   const user = userEvent.setup();
-  const trigger = mobileShell({ ...site, kind, folder: "design" });
-  expect(trigger).toHaveTextContent("设计");
-  await user.click(trigger);
-  await user.click(screen.getByRole("menuitem", { name: /^设计/ }));
-  await user.click(screen.getByRole("menuitem", { name: "打开「设计」" }));
+  mobileShell({ ...site, kind, folder: "design" });
+  expect(document.querySelector(".mobile-page-name")).toHaveTextContent(expectedTitle);
+  expect(screen.queryByRole("button", { name: "切换视图" })).toBeNull();
+
+  const bar = within(document.querySelector(".mobile-tag-bar") as HTMLElement);
+  await user.click(bar.getByRole("button", { name: "文件夹" }));
+  const folderSheet = within(screen.getByRole("dialog", { name: "文件夹" }));
+  await user.click(folderSheet.getByRole("menuitem", { name: /^设计/ }));
+  await user.click(folderSheet.getByRole("menuitem", { name: "打开「设计」" }));
   expect(site.onFolder).toHaveBeenCalledWith("design");
-  expect(trigger).toHaveFocus();
-  await user.click(trigger);
-  await user.click(screen.getByRole("button", { name: "标签" }));
-  expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  await user.click(screen.getByRole("menuitem", { name: "筛选标签 阅读" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  const tagTrigger = bar.getByRole("button", { name: "标签" });
+  await user.click(tagTrigger);
+  const tagSheet = within(screen.getByRole("dialog", { name: "标签" }));
+  await user.click(tagSheet.getByRole("menuitem", { name: "筛选标签 阅读" }));
   expect(site.onTag).toHaveBeenCalledWith("阅读");
-  expect(trigger).toHaveFocus();
-  await user.click(trigger);
-  await user.click(screen.getByRole("button", { name: "关闭切换视图" }));
-  expect(trigger).toHaveFocus();
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.click(tagTrigger);
+  await user.click(screen.getByRole("button", { name: "关闭标签" }));
+  expect(tagTrigger).toHaveFocus();
 });
 
 it.each(["skill", "prompt"] as const)("marks AI and the %s subpage as current", kind => {

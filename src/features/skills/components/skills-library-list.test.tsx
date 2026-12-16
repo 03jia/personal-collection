@@ -65,7 +65,7 @@ describe("SkillsLibraryList cards", () => {
     const card = within(first);
     expect(card.getByText("mattpocock/skills")).toBeInTheDocument();
     expect(card.getByText("测试")).toBeInTheDocument();
-    expect(card.getByText("#工程")).toBeInTheDocument();
+    expect(first.querySelector(".pc-tag--meta")).toHaveTextContent("#工程");
     expect(card.getByText("测试驱动开发流程")).toBeInTheDocument();
     expect(card.getByText(/1\.2K 安装/)).toBeInTheDocument();
     expect(within(second).getByText("信息不完整")).toBeInTheDocument();

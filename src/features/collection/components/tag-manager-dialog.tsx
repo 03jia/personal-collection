@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Confirm } from "@/components/confirm";
+import { TagPill } from "@/components/tag-pill";
 import type { CollectionKind } from "@/lib/kinds";
 import { deleteTagAction, renameTagAction } from "@/features/collection/actions";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
@@ -155,12 +156,7 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
                       key={item.name}
                       className="flex items-center gap-2 border-b border-border/70 px-3 py-2.5 last:border-b-0"
                     >
-                      <span className="chip min-w-0">
-                        <span className="truncate">#{item.name}</span>
-                        <span className="font-mono text-[10px] tabular-nums opacity-55">
-                          {item.count}
-                        </span>
-                      </span>
+                      <TagPill variant="detail" label={item.name} count={item.count} />
                       <div className="ml-auto flex shrink-0 gap-1">
                         <button
                           type="button"

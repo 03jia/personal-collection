@@ -245,7 +245,12 @@
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+.skill-card-badges .pc-tag--meta {
+  max-width: 12rem;
 }
 
 .skill-badge {

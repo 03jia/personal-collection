@@ -4,12 +4,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   CheckIcon,
   CloseIcon,
+  CornerDownLeftIcon,
   PlusIcon,
   SearchIcon,
-  TagIcon,
+  TagPlusIcon,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
-import { CornerDownLeftIcon, TagPlusIcon } from "lucide-react";
 
 export type MemoTagSuggestion = { name: string; count: number };
 
@@ -79,15 +79,17 @@ export function MemoTagPicker({
       }}>
       <div className="memo-tag-picker-line">
         {tags.map((tag) => (
-          <span key={tag} className="memo-selected-tag" title={tag}>
-            <span>{tag}</span>
+          <span key={tag} className="pc-tag pc-tag--removable memo-selected-tag" title={tag}>
+            <span className="pc-tag-hash" aria-hidden>#</span>
+            <span className="pc-tag-label">{tag}</span>
             <button
               type="button"
+              className="pc-tag-remove"
               aria-label={`移除标签 ${tag}`}
               disabled={disabled}
               onClick={() => onChange(tags.filter((current) => current !== tag))}
             >
-              <CloseIcon size={12} />
+              <CloseIcon size={11} />
             </button>
           </span>
         ))}
@@ -191,7 +193,10 @@ export function MemoTagPicker({
                     ) : (
                       <PlusIcon size={14} />
                     )}
-                    <span className="memo-tag-name">{name}</span>
+                    <span className="memo-tag-name">
+                      <span className="pc-tag-hash mr-0.5" aria-hidden>#</span>
+                      {name}
+                    </span>
                     <span className="memo-tag-count">{count}</span>
                   </button>
                 ))}

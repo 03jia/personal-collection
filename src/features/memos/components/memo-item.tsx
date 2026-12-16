@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, CloudCheckIcon, CloudOffIcon, CloudUploadIcon, HardDriveIcon, ListTodoIcon, NotebookPenIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
+import { TagPill } from "@/components/tag-pill";
 import type { Memo } from "@/server/db/memos";
 import { formatRelativeTime } from "@/lib/format";
 import { siteDomain, safeHttpUrl } from "@/lib/validation";
@@ -111,21 +112,18 @@ export function MemoItem({
         )}
         {memo.tags.length > 0 && <div className="memo-item-tags">
           {memo.tags.slice(0, 2).map((tag) => (
-            <button
+            <TagPill
               key={tag}
-              type="button"
-              aria-label={`筛选标签 ${tag}`}
-              aria-pressed={activeTag === tag}
+              variant="meta"
+              label={tag}
+              active={activeTag === tag}
               disabled={Boolean(syncState)}
+              ariaLabel={`筛选标签 ${tag}`}
               onClick={() => onTag(tag)}
-              title={tag}
-              className={`chip text-[11px] ${activeTag === tag ? "chip-active" : ""}`}
-            >
-              <span className="truncate">{tag}</span>
-            </button>
+            />
           ))}
-          {memo.tags.length > 2 && <span className="hidden sm:inline">+{memo.tags.length - 2}</span>}
-          {memo.tags.length > 1 && <span className="sm:hidden">+{memo.tags.length - 1}</span>}
+          {memo.tags.length > 2 && <span className="pc-tag-overflow hidden sm:inline-flex">+{memo.tags.length - 2}</span>}
+          {memo.tags.length > 1 && <span className="pc-tag-overflow sm:hidden">+{memo.tags.length - 1}</span>}
         </div>}
       </div>
 

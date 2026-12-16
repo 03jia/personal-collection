@@ -31,7 +31,7 @@ export function PromptReaderDialog({ prompt, folderName, onClose, onEdit, onDele
           <button className="icon-button" type="button" aria-label="关闭" onClick={onClose}><CloseIcon size={18} /></button>
         </header>
         <div className="prompt-scroll" tabIndex={0} role="region" aria-label="提示词正文">
-          {prompt.tags.length > 0 && <div className="prompt-meta mb-4"><PromptTags tags={prompt.tags} onTag={onTag} /></div>}
+          {prompt.tags.length > 0 && <div className="prompt-meta mb-4"><PromptTags tags={prompt.tags} onTag={onTag} variant="detail" /></div>}
           <MarkdownContent content={prompt.note ?? ""} />
         </div>
         <footer>

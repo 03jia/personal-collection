@@ -9,6 +9,7 @@ import {
   ToolCaseIcon,
   TrashIcon,
 } from "@/components/icons";
+import { TagPill } from "@/components/tag-pill";
 import { formatCount, formatRelativeTime } from "@/lib/format";
 import { spring } from "@/lib/motion";
 import { isSafeGithubRepository } from "@/lib/skill-url";
@@ -180,10 +181,11 @@ function SkillCard({ item, color, ...props }: Props & { item: Bookmark; color: s
         </span>
         {detail?.partial && <span className="skill-badge is-partial">信息不完整</span>}
         {item.tags.slice(0, 2).map((tag) => (
-          <span key={tag} className="skill-badge" title={tag}>
-            <span className="truncate">#{tag}</span>
-          </span>
+          <TagPill key={tag} variant="meta" label={tag} />
         ))}
+        {item.tags.length > 2 && (
+          <span className="pc-tag-overflow">+{item.tags.length - 2}</span>
+        )}
       </div>
 
       <p className={cn("skill-card-summary line-clamp-2", !summary && "is-empty")}>

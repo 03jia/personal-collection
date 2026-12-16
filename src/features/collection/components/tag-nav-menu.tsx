@@ -1,6 +1,7 @@
 "use client";
 
 import { HoverMenu } from "@/components/hover-menu";
+import { TagPill } from "@/components/tag-pill";
 
 /** 顶部「标签 ▾」：全部标签与条数，点击筛选、再点取消；底部清除筛选与管理入口。 */
 export function TagNavMenu({ tags, current, active, onTag, onManage }: {
@@ -21,23 +22,21 @@ export function TagNavMenu({ tags, current, active, onTag, onManage }: {
               {tags.map((item) => {
                 const selected = current === item.name;
                 return (
-                  <button
+                  <TagPill
                     key={item.name}
-                    type="button"
+                    variant="filter"
+                    label={item.name}
+                    count={item.count}
+                    active={selected}
                     role="menuitem"
-                    aria-label={`筛选标签 ${item.name}`}
-                    aria-current={selected ? "true" : undefined}
-                    data-active={selected || undefined}
-                    title={item.name}
+                    ariaLabel={`筛选标签 ${item.name}`}
+                    ariaCurrent={selected ? "true" : undefined}
                     className="tag-menu-item"
                     onClick={() => {
                       onTag(selected ? null : item.name);
                       close();
                     }}
-                  >
-                    <span className="min-w-0 truncate">#{item.name}</span>
-                    <span className="tag-menu-count">{item.count}</span>
-                  </button>
+                  />
                 );
               })}
             </div>

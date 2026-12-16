@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { ArrowUpRightIcon, CheckIcon, CircleCheckBigIcon, CloseIcon, CopyIcon, ListTodoIcon, NotebookPenIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
 import { MarkdownContent } from "@/components/markdown-content";
 import { Modal } from "@/components/modal";
+import { TagPill } from "@/components/tag-pill";
 import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
 import { formatRelativeTime } from "@/lib/format";
@@ -54,10 +55,14 @@ export function MemoReaderDialog({
           {memo.tags.length > 0 && (
             <div className="memo-item-tags mb-4">
               {memo.tags.map(tag => (
-                <button key={tag} type="button" className="chip" disabled={Boolean(syncState)}
-                  aria-label={`筛选标签 ${tag}`} onClick={() => onTag(tag)}>
-                  <span className="truncate">{tag}</span>
-                </button>
+                <TagPill
+                  key={tag}
+                  variant="detail"
+                  label={tag}
+                  disabled={Boolean(syncState)}
+                  ariaLabel={`筛选标签 ${tag}`}
+                  onClick={() => onTag(tag)}
+                />
               ))}
             </div>
           )}

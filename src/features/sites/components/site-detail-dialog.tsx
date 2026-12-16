@@ -11,6 +11,7 @@ import {
   TrashIcon,
 } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { TagPill } from "@/components/tag-pill";
 import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
 import { formatCardDate } from "@/lib/format";
@@ -137,14 +138,13 @@ export function SiteDetailDialog({
           {item.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {item.tags.map((tag) => (
-                <button
+                <TagPill
                   key={tag}
-                  type="button"
-                  className="chip"
+                  variant="detail"
+                  label={tag}
+                  ariaLabel={`#${tag}`}
                   onClick={() => onTag(tag)}
-                >
-                  #{tag}
-                </button>
+                />
               ))}
             </div>
           )}

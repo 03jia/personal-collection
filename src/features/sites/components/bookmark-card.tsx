@@ -8,6 +8,7 @@ import {
   PenIcon,
   TrashIcon,
 } from "@/components/icons";
+import { TagPill } from "@/components/tag-pill";
 import { formatCardDate } from "@/lib/format";
 import { spring } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -130,13 +131,14 @@ export function FaviconPlate({ item, small = false }: { item: Bookmark; small?: 
 
 function Tags({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
+  const visible = tags.slice(0, 3);
+  const overflow = tags.length - visible.length;
   return (
-    <div className="mt-3 flex flex-wrap gap-1.5">
-      {tags.slice(0, 4).map((tag) => (
-        <span key={tag} className="tag">
-          {tag}
-        </span>
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      {visible.map((tag) => (
+        <TagPill key={tag} variant="meta" label={tag} />
       ))}
+      {overflow > 0 && <span className="pc-tag-overflow">+{overflow}</span>}
     </div>
   );
 }
@@ -355,10 +357,11 @@ export function BookmarkRow({ item, ...actions }: { item: Bookmark } & Actions) 
 
       <div className="hidden shrink-0 items-center gap-1.5 md:flex">
         {item.tags.slice(0, 3).map((tag) => (
-          <span key={tag} className="tag">
-            {tag}
-          </span>
+          <TagPill key={tag} variant="meta" label={tag} />
         ))}
+        {item.tags.length > 3 && (
+          <span className="pc-tag-overflow">+{item.tags.length - 3}</span>
+        )}
       </div>
 
       {!actions.selecting && (

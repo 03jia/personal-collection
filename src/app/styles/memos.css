@@ -363,23 +363,24 @@
   .memo-tag-option {
     display: flex;
     min-width: 0;
-    min-height: 36px;
+    min-height: 34px;
     align-items: center;
-    gap: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
-    padding: 8px 12px;
+    gap: 6px;
+    border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    padding: 5px 12px;
     text-align: left;
-    font-size: 12px;
-    color: var(--ink);
+    font-size: 12.5px;
+    color: var(--muted);
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
   }
 
   .memo-index-tag:hover,
   .memo-tag-option:hover:not(:disabled):not(.is-selected) {
-    border-color: color-mix(in srgb, var(--ink) 40%, var(--border));
+    border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
     background: var(--subtle);
+    color: var(--ink);
   }
 
   .memo-index-tag.is-selected,
@@ -424,51 +425,26 @@
     gap: 8px;
   }
 
-  .memo-tag-trigger,
-  .memo-selected-tag {
+  .memo-tag-trigger {
     display: inline-flex;
     max-width: 100%;
-    min-height: 32px;
+    height: 28px;
     align-items: center;
-    gap: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    padding: 4px 8px;
+    gap: 6px;
+    border: 1px dashed color-mix(in srgb, var(--border) 95%, transparent);
+    border-radius: 999px;
+    padding: 0 11px;
     font-size: 12px;
-  }
-
-  .memo-tag-trigger {
-    border-style: dashed;
     color: var(--muted);
+    transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
   }
 
   .memo-tag-trigger:hover:not(:disabled),
   .memo-tag-trigger.is-open {
-    border-color: var(--ink);
-    color: var(--ink);
-  }
-
-  .memo-selected-tag {
-    background: var(--subtle);
-    color: var(--ink);
-  }
-
-  .memo-selected-tag>span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .memo-selected-tag button {
-    display: grid;
-    min-width: 24px;
-    min-height: 24px;
-    flex-shrink: 0;
-    place-items: center;
-    border-radius: var(--radius-control);
-  }
-
-  .memo-selected-tag button:hover:not(:disabled) {
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
     background: var(--surface);
+    color: var(--ink);
   }
 
   .memo-tag-panel {
@@ -750,11 +726,9 @@
   }
 
   .memo-source,
-  .memo-item-tags .chip {
+  .memo-item-tags .pc-tag {
     max-width: 100%;
   }
-
-  .memo-item-tags .chip { padding-inline: 10px; }
 
   .memo-item-tags {
     min-width: 0;
@@ -800,7 +774,7 @@
   }
   .memo-compact-row .memo-source { grid-area: source; max-width: min(10vw, 6rem); }
   .memo-compact-row .memo-item-tags { grid-area: tags; flex-wrap: nowrap; }
-  .memo-compact-row .memo-item-tags .chip { max-width: min(9vw, 4.5rem); }
+  .memo-compact-row .memo-item-tags .pc-tag--meta { max-width: min(10vw, 5.5rem); }
   .memo-compact-row .memo-item-heading,
   .memo-compact-row .memo-status-button { grid-area: kind; }
   .memo-compact-row .memo-item-heading { gap: 0; }
@@ -1114,8 +1088,8 @@
 
     .memo-compact-row .memo-item-heading { padding-inline: 4px; }
     .memo-compact-row .memo-source { max-width: 20vw; justify-self: end; }
-    .memo-compact-row .memo-item-tags .chip { max-width: 20vw; }
-    .memo-compact-row .chip:nth-child(2) { display: none; }
+    .memo-compact-row .memo-item-tags .pc-tag--meta { max-width: 22vw; }
+    .memo-compact-row .memo-item-tags .pc-tag--meta:nth-child(2) { display: none; }
     .memo-compact-row .memo-item-meta { gap: 4px; font-size: 11px; }
     .memo-compact-row .memo-item-meta:has(.memo-sync-state) { flex-direction: column; gap: 0; }
     .memo-compact-row .memo-item-tags { gap: 4px; }
@@ -1170,7 +1144,6 @@
     .memo-tag-option,
     .memo-tag-create,
     .memo-tag-trigger,
-    .memo-selected-tag button,
     .memo-tag-panel-footer .btn,
     .memo-sync-popover .btn,
     .memo-sync-trigger,
@@ -1183,14 +1156,10 @@
       min-height: 44px;
     }
 
-    .memo-selected-tag button {
-      min-width: 44px;
-    }
-
     .memo-page .path-bar button,
     .memo-toolbar button,
-    .memo-reader :is(button, .memo-source),
-    .memo-item :is(button, a),
+    .memo-reader :is(button:not(.pc-tag), .memo-source),
+    .memo-item :is(button:not(.pc-tag), a),
     .memo-filter-summary button,
     .memo-page > .btn {
       min-height: 44px;
@@ -1212,16 +1181,12 @@
       inset: -8px 0;
     }
 
-    .memo-compact-row .memo-item-tags .chip {
+    .memo-compact-row .memo-item-tags .pc-tag--meta {
       position: relative;
-      height: 24px;
-      min-height: 24px;
       margin-block: 10px;
-      padding-inline: 8px;
-      font-size: 11px;
     }
 
-    .memo-compact-row .chip::after {
+    .memo-compact-row .memo-item-tags .pc-tag--meta::after {
       content: "";
       position: absolute;
       inset: -11px -1px;

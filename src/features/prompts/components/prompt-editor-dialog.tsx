@@ -6,6 +6,7 @@ import { Confirm } from "@/components/confirm";
 import { CloseIcon, SparklesIcon } from "@/components/icons";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { Modal } from "@/components/modal";
+import { TagInput } from "@/components/tag-input";
 import { createFolderAction } from "@/features/sites/actions";
 import { FolderDialog } from "@/features/collection/components/folder-dialog";
 import { FolderPicker } from "@/features/collection/components/folder-picker";
@@ -66,8 +67,6 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
     onClose();
   }
 
-  const choices = suggestions.filter(name => !tags.includes(name) && name.includes(draft.trim())).slice(0, 8);
-
   async function extractTitle() {
     if (generating || saving) return;
     setGenerating(true);
@@ -106,13 +105,6 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
     } catch {
       return { ok: false as const, message: "文件夹创建失败，请重试" };
     }
-  }
-
-  function addTag(name: string) {
-    const tag = name.trim();
-    if (!tag || tag.length > 20 || tags.length >= 8) return;
-    if (!tags.includes(tag)) setTags([...tags, tag]);
-    setDraft("");
   }
 
   async function submit(event: FormEvent) {
@@ -195,29 +187,16 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
           </div>
           <div>
             <label className="form-label" htmlFor="prompt-tag">标签</label>
-            {tags.length > 0 && <div className="prompt-meta mb-2">
-              {tags.map(tag => <button className="chip chip-active" key={tag} type="button"
-                aria-label={`移除标签 ${tag}`} onClick={() => setTags(tags.filter(name => name !== tag))}>
-                <span className="truncate">{tag}</span><CloseIcon />
-              </button>)}
-            </div>}
-            <div className="flex gap-2">
-              <input className="field min-w-0" id="prompt-tag" value={draft} maxLength={20} disabled={tags.length >= 8}
-                placeholder={tags.length >= 8 ? "已添加 8 个标签" : "按回车添加，最多 8 个"}
-                onChange={event => setDraft(event.target.value)}
-                onKeyDown={event => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                    event.preventDefault();
-                    addTag(draft);
-                  }
-                }} />
-              <button className="btn btn-secondary shrink-0" type="button" disabled={!draft.trim()} onClick={() => addTag(draft)}>添加</button>
-            </div>
-            {tags.length < 8 && choices.length > 0 && <div className="prompt-meta mt-2">
-              {choices.map(name => <button type="button" className="chip" key={name} onClick={() => addTag(name)}>
-                <span className="truncate">{name}</span>
-              </button>)}
-            </div>}
+            <TagInput
+              id="prompt-tag"
+              tags={tags}
+              onChange={setTags}
+              suggestions={suggestions}
+              disabled={saving}
+              showAddButton
+              placeholder="按回车添加，最多 8 个"
+              onDraftChange={setDraft}
+            />
           </div>
           </fieldset>
         </div>

@@ -2,7 +2,7 @@
 
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
-import { cn } from "@/lib/utils";
+import { TagPill } from "@/components/tag-pill";
 
 export function SidebarTagsDialog({
   title = "全部标签",
@@ -51,20 +51,17 @@ export function SidebarTagsDialog({
             </button>
           )}
           {tags.map((item) => (
-            <button
+            <TagPill
               key={item.name}
-              type="button"
+              variant="filter"
+              label={item.name}
+              count={item.count}
+              active={active === item.name}
               onClick={() => {
                 onSelect(active === item.name ? null : item.name);
                 onClose();
               }}
-              className={cn("chip max-w-full", active === item.name && "chip-active")}
-            >
-              <span className="truncate">{item.name}</span>
-              <span className="font-mono text-[10px] tabular-nums opacity-55">
-                {item.count}
-              </span>
-            </button>
+            />
           ))}
         </div>
       </div>

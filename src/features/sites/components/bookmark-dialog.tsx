@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
+import { TagInput } from "@/components/tag-input";
 import { notifyFailure } from "@/lib/action-feedback";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
@@ -92,12 +93,6 @@ export function BookmarkDialog({
       return;
     }
     onClose();
-  }
-
-  function addTag(raw: string) {
-    const value = raw.trim().slice(0, 20);
-    if (!value || tags.includes(value) || tags.length >= 8) return;
-    setTags([...tags, value]);
   }
 
   async function handleFetch() {
@@ -404,62 +399,16 @@ export function BookmarkDialog({
           <label className={LABEL} htmlFor="tags">
             标签 <span className="font-normal opacity-60">· 最多 8 个</span>
           </label>
-          <div className="flex flex-wrap gap-2">
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-bg px-2.5 font-mono text-[12px]"
-              >
-                {tag}
-                <button
-                  type="button"
-                  onClick={() => setTags(tags.filter((item) => item !== tag))}
-                  aria-label={`移除标签 ${tag}`}
-                  className="text-muted transition-colors hover:text-ink"
-                >
-                  <CloseIcon size={11} />
-                </button>
-              </span>
-            ))}
-          </div>
-          <input
+          <TagInput
             id="tags"
-            value={tagDraft}
-            onChange={(event) => setTagDraft(event.target.value)}
-            onKeyDown={(event) => {
-              // 中文输入法用回车确认候选词时也会触发 keydown，此时不该添加标签
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter" || event.key === ",") {
-                event.preventDefault();
-                addTag(tagDraft);
-                setTagDraft("");
-              }
-            }}
-            onBlur={() => {
-              addTag(tagDraft);
-              setTagDraft("");
-            }}
-            placeholder={tags.length >= 8 ? "已达上限" : "输入后回车"}
-            disabled={tags.length >= 8}
-            className={cn(FIELD, "mt-2")}
+            tags={tags}
+            onChange={setTags}
+            suggestions={tagSuggestions}
+            disabled={saving}
+            commitOnBlur
+            placeholder="输入后回车"
+            onDraftChange={setTagDraft}
           />
-          {tagSuggestions.length > 0 && tags.length < 8 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {tagSuggestions
-                .filter((tag) => !tags.includes(tag))
-                .slice(0, 8)
-                .map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => addTag(tag)}
-                    className="chip h-7 px-2.5 font-mono text-[11px]"
-                  >
-                    + {tag}
-                  </button>
-                ))}
-            </div>
-          )}
         </div>
 
         <div className="modal-actions mt-7 flex justify-end gap-2 border-t border-border pt-5">

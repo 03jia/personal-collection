@@ -226,6 +226,293 @@
   color: var(--bg);
 }
 
+/* ---------- Unified Tag System (.pc-tag) ---------- */
+
+.pc-tag {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-sans);
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.pc-tag:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pc-tag-hash {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  opacity: 0.45;
+}
+
+.pc-tag-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-tag-count {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.62;
+}
+
+.pc-tag-overflow {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 0.78;
+}
+
+.pc-tag--filter {
+  height: 28px;
+  gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  padding: 0 11px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  :is(button, a).pc-tag--filter:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
+    background: var(--subtle);
+    color: var(--ink);
+  }
+}
+
+:is(button, a).pc-tag--filter:focus-visible {
+  border-color: color-mix(in srgb, var(--ink) 32%, var(--border));
+  background: var(--subtle);
+  color: var(--ink);
+}
+
+.pc-tag--filter.is-active,
+.pc-tag--filter[data-active],
+.pc-tag--filter[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.pc-tag--filter.is-active .pc-tag-hash,
+.pc-tag--filter[data-active] .pc-tag-hash,
+.pc-tag--filter[aria-pressed="true"] .pc-tag-hash {
+  opacity: 0.6;
+}
+
+.pc-tag--filter.is-active .pc-tag-count,
+.pc-tag--filter[data-active] .pc-tag-count,
+.pc-tag--filter[aria-pressed="true"] .pc-tag-count {
+  opacity: 0.78;
+}
+
+.pc-tag--meta {
+  height: 22px;
+  gap: 3px;
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--subtle) 65%, transparent);
+  padding: 0 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  :is(button, a).pc-tag--meta:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
+    background: var(--subtle);
+    color: var(--ink);
+  }
+}
+
+:is(button, a).pc-tag--meta:focus-visible {
+  border-color: color-mix(in srgb, var(--ink) 32%, var(--border));
+  color: var(--ink);
+}
+
+.pc-tag--meta.is-active,
+.pc-tag--meta[data-active],
+.pc-tag--meta[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.pc-tag--meta.is-active .pc-tag-hash,
+.pc-tag--meta[data-active] .pc-tag-hash,
+.pc-tag--meta[aria-pressed="true"] .pc-tag-hash {
+  opacity: 0.6;
+}
+
+.pc-tag--detail {
+  height: 26px;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  :is(button, a).pc-tag--detail:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ink) 32%, var(--border));
+    color: var(--ink);
+  }
+}
+
+:is(button, a).pc-tag--detail:focus-visible {
+  border-color: color-mix(in srgb, var(--ink) 36%, var(--border));
+  color: var(--ink);
+}
+
+.pc-tag--detail.is-active,
+.pc-tag--detail[data-active],
+.pc-tag--detail[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.pc-tag--removable {
+  height: 26px;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  border-radius: 999px;
+  background: var(--subtle);
+  padding: 0 6px 0 9px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.pc-tag-remove {
+  position: relative;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--muted);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+@media (hover: hover) {
+  .pc-tag-remove:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+    color: var(--ink);
+  }
+}
+
+.pc-tag-remove:focus-visible {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink);
+}
+
+@media (pointer: coarse) {
+  .pc-tag-remove::after {
+    content: "";
+    position: absolute;
+    inset: -13px;
+  }
+}
+
+.pc-tag--suggestion {
+  height: 26px;
+  gap: 4px;
+  border: 1px dashed color-mix(in srgb, var(--border) 95%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  .pc-tag--suggestion:hover:not(:disabled) {
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
+    background: var(--surface);
+    color: var(--ink);
+  }
+}
+
+.pc-tag--suggestion:focus-visible {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--ink) 32%, var(--border));
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.pc-tag-input-box {
+  display: flex;
+  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface) 88%, var(--bg));
+  padding: 6px 10px;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+
+.pc-tag-input-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.pc-tag-input-field {
+  min-width: 6rem;
+  height: 28px;
+  flex: 1;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--ink);
+  outline: none;
+}
+
+.pc-tag-input-field::placeholder {
+  color: color-mix(in srgb, var(--muted) 56%, transparent);
+}
+
+.pc-tag-input-field:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+@media (max-width: 639px) {
+  .pc-tag-input-field {
+    font-size: 16px;
+  }
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

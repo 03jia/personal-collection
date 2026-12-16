@@ -165,7 +165,7 @@
   @media (max-width: 767px) {
     .prompts, .prompt-dialog { --prompt-space: 16px; }
     .prompt-check { width: 44px; min-height: 44px; margin: -6px 0 0 -10px; }
-    :is(.prompts, .prompt-dialog) :is(button, select, .selection-bar label) {
+    :is(.prompts, .prompt-dialog) :is(button:not(.pc-tag, .pc-tag-remove), select, .selection-bar label) {
       min-width: 44px;
       min-height: 44px;
     }

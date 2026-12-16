@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { TagPill } from "@/components/tag-pill";
 import { notifyFailure } from "@/lib/action-feedback";
 import type { MemoTagType } from "@/server/db/memos";
 import type { ActionResult } from "../actions";
@@ -61,7 +62,7 @@ export function MemoTagManagerDialog({ type, tags, onRename, onClose }: {
               </form>
             ) : (
               <div key={item.name} className="flex items-center gap-2 border-b border-border/70 px-3 py-2.5 last:border-b-0">
-                <span className="chip min-w-0" title={item.name}><span className="truncate">#{item.name}</span><span className="font-mono text-[10px] tabular-nums opacity-55">{item.count}</span></span>
+                <TagPill variant="detail" label={item.name} count={item.count} />
                 <button type="button" className="btn btn-ghost btn-sm ml-auto shrink-0" aria-label={`重命名标签 ${item.name}`} disabled={busy}
                   onClick={() => { setError(null); setMessage(""); setEditing({ from: item.name, value: item.name }); }}>重命名</button>
               </div>

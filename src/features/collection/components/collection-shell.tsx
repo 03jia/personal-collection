@@ -8,9 +8,7 @@ import { Fragment, useState, useLayoutEffect, useRef } from "react";
 import type { Bookmark } from "@/server/db/bookmarks";
 import { FolderGroups } from "./use-collection-dataset";
 import * as m from "motion/react-m";
-import { EmbeddedMenuContext, HoverMenu, type HoverMenuContext } from "@/components/hover-menu";
 import { useMediaQuery } from "@/components/use-media-query";
-import { UNFILED } from "@/features/collection/folders";
 import { Brand } from "@/components/brand";
 import { lazyDialog } from "@/components/lazy-dialog";
 import { useHotkey } from "@/components/use-hotkey";
@@ -23,6 +21,7 @@ import { springSnappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AppDock } from "./app-dock";
 import { FolderNavMenu } from "./folder-nav-menu";
+import { MobileTagBar } from "./mobile-tag-bar";
 import { TagNavMenu } from "./tag-nav-menu";
 import { MemoTagNavMenu } from "@/features/memos/components/memo-tag-nav-menu";
 import type { ShellNavConfig } from "./shell-config";
@@ -85,6 +84,7 @@ export function CollectionShell({
     ? sidebar.memoTotals.note + sidebar.memoTotals.inbox + sidebar.memoTotals.done
     : sidebar.stats.total;
   const meta = `${total} ${sidebar.kind === "memos" ? "条随记" : "项收录"}`;
+  const kindLabel = sidebar.kind === "memos" ? "随记" : collectionKindMeta[sidebar.kind].label;
 
   const shell = (
     <div className="app-bg app-shell min-h-dvh">
@@ -92,9 +92,17 @@ export function CollectionShell({
       <Topbar>
         <div className="topbar-inner app-topbar">
           <Brand href="/" subtitle={meta} className="app-brand min-w-0" />
-          {mobile
-            ? <MobileNavTrigger sidebar={sidebar} onRoot={onRoot} />
-            : <ShellNav sidebar={sidebar} onRoot={onRoot} />}
+          {mobile ? (
+            <div className="mobile-page-head">
+              <span className="mobile-page-name">
+                <span className="kind-dot" data-kind={sidebar.kind} aria-hidden />
+                <span className="truncate">{kindLabel}</span>
+              </span>
+              <span className="mobile-page-meta">{meta}</span>
+            </div>
+          ) : (
+            <ShellNav sidebar={sidebar} onRoot={onRoot} />
+          )}
           <div className="app-topbar-tools">
             {tools}
             <GlobalSearchTrigger onOpen={() => setSearchOpen(true)} />
@@ -103,10 +111,12 @@ export function CollectionShell({
         </div>
       </Topbar>
       <main id="main" tabIndex={-1} className="min-w-0">
+        {mobile && (
+          <MobileTagBar>
+            <ShellNav sidebar={sidebar} onRoot={onRoot} />
+          </MobileTagBar>
+        )}
         <div className={contentClassName} aria-busy={pending || undefined} inert={pending || undefined}>
-          {(sidebar.kind === "skill" || sidebar.kind === "prompt") && (
-            <AiSwitcher key={sidebar.userId + sidebar.kind} active={sidebar.kind} />
-          )}
           <div className="path-bar" data-kind={sidebar.kind}>
             <span className="kind-dot" aria-hidden />
             {current && (
@@ -145,7 +155,7 @@ export function CollectionShell({
 function AiSwitcher({ active }: { active: "skill" | "prompt" }) {
   const [warmed, setWarmed] = useState(false);
   return (
-    <nav className="segmented ai-switcher" aria-label="AI 子模块">
+    <nav className="top-nav-ai" aria-label="AI 子模块">
       {(["skill", "prompt"] as const).map(kind => {
         const current = active === kind;
         const warm = current ? undefined : () => setWarmed(true);
@@ -153,7 +163,8 @@ function AiSwitcher({ active }: { active: "skill" | "prompt" }) {
           <Link key={kind} href={collectionKindMeta[kind].route}
             prefetch={!current && warmed} onMouseEnter={warm} onPointerDown={warm} onFocus={warm}
             onNavigate={current ? undefined : startNavigationProgress}
-            aria-current={current ? "page" : undefined} data-active={current}>
+            aria-current={current ? "page" : undefined} data-active={current}
+            className={cn("top-nav-ai-link", current && "is-active")}>
             {collectionKindMeta[kind].label}
           </Link>
         );
@@ -176,42 +187,17 @@ function activeView(view: MemoViewFilter) {
   return view === "done" ? "inbox" : view;
 }
 
-function MobileNavTrigger({ sidebar, onRoot }: NavProps) {
-  const current = sidebar.kind === "memos"
-    ? memoViews(sidebar.memoTotals).find(item => item.view === activeView(sidebar.memoView))
-    : undefined;
-  const folder = sidebar.kind !== "memos" && sidebar.folder
-    ? sidebar.folder === UNFILED ? "未分类" : sidebar.folders.find(item => item.id === sidebar.folder)?.name
-    : undefined;
-  const label = sidebar.tag || folder || current?.label || (sidebar.kind === "memos" ? "今日记录" : "全部");
-  const count = sidebar.kind === "memos" ? current?.count : sidebar.stats.total;
-  return (
-    <HoverMenu ariaLabel="切换视图" title={label} triggerClassName="mobile-nav-trigger"
-      label={<>
-        <span className="kind-dot" data-kind={sidebar.kind} aria-hidden />
-        <span className="truncate">{label}</span>
-        {!sidebar.tag && !folder && count !== undefined && <span className="top-nav-count">{count}</span>}
-      </>}>
-      {sheet => (
-        <EmbeddedMenuContext value={sheet}>
-          <ShellNav sidebar={sidebar} onRoot={onRoot} sheet={sheet} />
-        </EmbeddedMenuContext>
-      )}
-    </HoverMenu>
-  );
-}
-
-function ShellNav({ sidebar, onRoot, sheet }: NavProps & { sheet?: HoverMenuContext }) {
-  const [section, setSection] = useState(sidebar.tag ? "标签" : "文件夹");
-  const className = sheet ? "mobile-nav-sheet" : "top-nav";
+function ShellNav({ sidebar, onRoot }: NavProps) {
   if (sidebar.kind === "memos") {
     return (
-      <nav aria-label="随记导航" className={className}>
-        {sheet && <h3>视图</h3>}
-        {memoViews(sidebar.memoTotals).map(({ view, label, count }) => (
-          <NavChip key={view} label={label} count={count} active={activeView(sidebar.memoView) === view}
-            onClick={() => { sidebar.onMemoView(view); sheet?.close(); }} />
-        ))}
+      <nav aria-label="随记导航" className="top-nav">
+        <div className="top-nav-group">
+          {memoViews(sidebar.memoTotals).map(({ view, label, count }) => (
+            <NavChip key={view} label={label} count={count} active={activeView(sidebar.memoView) === view}
+              onClick={() => sidebar.onMemoView(view)} />
+          ))}
+        </div>
+        <span className="top-nav-sep" aria-hidden />
         <MemoTagNavMenu
           tags={sidebar.memoTags}
           view={sidebar.memoView}
@@ -224,36 +210,45 @@ function ShellNav({ sidebar, onRoot, sheet }: NavProps & { sheet?: HoverMenuCont
     );
   }
 
+  const allChip = (
+    <NavChip
+      label="全部"
+      count={sidebar.stats.total}
+      active={sidebar.allActive ?? (!sidebar.folder && !sidebar.tag)}
+      onClick={() => (sidebar.onAll ?? onRoot)()}
+    />
+  );
+
   return (
-    <nav aria-label="收藏导航" className={className}>
-      <NavChip label="全部" count={sidebar.stats.total} active={sidebar.allActive ?? (!sidebar.folder && !sidebar.tag)} onClick={() => { (sidebar.onAll ?? onRoot)(); sheet?.close(); }} />
-      {sheet && (
-        <div className="segmented" role="group" aria-label="浏览方式">
-          {["文件夹", "标签"].map(name => (
-            <button key={name} type="button" aria-pressed={section === name} data-active={section === name}
-              onClick={() => setSection(name)}>{name}</button>
-          ))}
-        </div>
-      )}
-      {(!sheet || section === "文件夹") && <FolderNavMenu
-        kind={sidebar.kind}
-        userId={sidebar.userId}
-        folders={sidebar.folders}
-        current={sidebar.folder}
-        unfiledCount={sidebar.unfiledCount}
-        sort={sidebar.sort ?? (sidebar.kind === "site" ? "recent" : "updated")}
-        onChanged={sidebar.onFoldersChanged}
-        onFolder={sheet ? id => { sidebar.onFolder(id); sheet.close(); } : sidebar.onFolder}
-        onFolderCreated={sidebar.onFolderCreated}
-        onFolderDeleted={sidebar.onFolderDeleted}
-      />}
-      {(!sheet || section === "标签") && <TagNavMenu
-        tags={sidebar.tags}
-        current={sidebar.tag}
-        active={Boolean(sidebar.tag) && !sidebar.folder}
-        onTag={sidebar.onTag}
-        onManage={sidebar.onManageTags}
-      />}
+    <nav aria-label="收藏导航" className="top-nav">
+      <div className="top-nav-group">
+        {allChip}
+        {(sidebar.kind === "skill" || sidebar.kind === "prompt") && (
+          <AiSwitcher key={sidebar.userId + sidebar.kind} active={sidebar.kind} />
+        )}
+      </div>
+      <span className="top-nav-sep" aria-hidden />
+      <div className="top-nav-links">
+        <FolderNavMenu
+          kind={sidebar.kind}
+          userId={sidebar.userId}
+          folders={sidebar.folders}
+          current={sidebar.folder}
+          unfiledCount={sidebar.unfiledCount}
+          sort={sidebar.sort ?? (sidebar.kind === "site" ? "recent" : "updated")}
+          onChanged={sidebar.onFoldersChanged}
+          onFolder={sidebar.onFolder}
+          onFolderCreated={sidebar.onFolderCreated}
+          onFolderDeleted={sidebar.onFolderDeleted}
+        />
+        <TagNavMenu
+          tags={sidebar.tags}
+          current={sidebar.tag}
+          active={Boolean(sidebar.tag) && !sidebar.folder}
+          onTag={sidebar.onTag}
+          onManage={sidebar.onManageTags}
+        />
+      </div>
     </nav>
   );
 }

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { useDialogLayer } from "@/components/dialog-layer";
+import { TagInput } from "@/components/tag-input";
 import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
 import { formatCount } from "@/lib/format";
@@ -92,13 +93,6 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
   }
 
   useDialogLayer(panelRef, { onEscape: saving ? undefined : requestClose });
-
-  function addTag(raw: string) {
-    const value = raw.trim().slice(0, 20);
-    if (!value || tags.includes(value) || tags.length >= 8) return;
-    setTags([...tags, value]);
-    setTagDraft("");
-  }
 
   async function copyCommand() {
     if (!detail.installCommand) return toast.error("这个技能没有提供安装命令");
@@ -259,61 +253,19 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
               </div>
 
               <div className="flex flex-col gap-2">
-                <span className="form-label mb-0">标签</span>
-                <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-control border border-border bg-bg px-2.5 py-1.5">
-                  {tags.map((tag) => (
-                    <span key={tag} className="tag h-6 gap-1 bg-surface px-2 text-[11px]">
-                      {tag}
-                      <button
-                        type="button"
-                        aria-label={`移除标签 ${tag}`}
-                        onClick={() => setTags(tags.filter((item) => item !== tag))}
-                        className="text-muted hover:text-ink"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                  {tags.length < 8 && (
-                    <input
-                      value={tagDraft}
-                      onChange={(event) => setTagDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        // 中文输入法用回车确认候选词时也会触发 keydown，此时不该添加标签
-                        if (event.nativeEvent.isComposing) return;
-                        if (event.key === "Enter" || event.key === ",") {
-                          event.preventDefault();
-                          addTag(tagDraft);
-                        }
-                        if (event.key === "Backspace" && !tagDraft && tags.length > 0) {
-                          setTags(tags.slice(0, -1));
-                        }
-                      }}
-                      placeholder={tags.length < 8 ? "输入后按回车添加" : ""}
-                      className="h-6 min-w-[5rem] flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-muted/55"
-                    />
-                  )}
-                </div>
-                <p className="text-[11px] text-muted/70">
-                  输入后按回车添加，每个收藏最多 8 个标签。
-                </p>
-                {suggestions.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {suggestions
-                      .filter((item) => !tags.includes(item))
-                      .slice(0, 6)
-                      .map((item) => (
-                        <button
-                          key={item}
-                          type="button"
-                          onClick={() => addTag(item)}
-                          className="chip h-6 px-2 text-[11px]"
-                        >
-                          + {item}
-                        </button>
-                      ))}
-                  </div>
-                )}
+                <label htmlFor="skill-tags" className="form-label mb-0">
+                  标签
+                </label>
+                <TagInput
+                  id="skill-tags"
+                  tags={tags}
+                  onChange={setTags}
+                  suggestions={suggestions}
+                  disabled={saving}
+                  placeholder="输入后按回车添加"
+                  hint="输入后按回车添加，每个收藏最多 8 个标签。"
+                  onDraftChange={setTagDraft}
+                />
               </div>
             </div>
 

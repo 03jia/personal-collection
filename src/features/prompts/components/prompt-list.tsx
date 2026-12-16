@@ -2,6 +2,7 @@
 
 import { toast } from "sonner";
 import { CopyIcon, FolderIcon, PenIcon, TrashIcon } from "@/components/icons";
+import { TagPill, type TagPillVariant } from "@/components/tag-pill";
 import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
 import { formatRelativeTime } from "@/lib/format";
@@ -12,12 +13,33 @@ export async function copyPrompt(item: Bookmark) {
   else notifyFailure({ message: "复制失败，请手动打开复制" });
 }
 
-export function PromptTags({ tags, onTag }: { tags: string[]; onTag: (name: string) => void }) {
-  return tags.map(tag => (
-    <button key={tag} type="button" className="chip" aria-label={`筛选标签 ${tag}`} onClick={() => onTag(tag)}>
-      <span className="truncate">{tag}</span>
-    </button>
-  ));
+export function PromptTags({
+  tags,
+  onTag,
+  variant = "meta",
+  max,
+}: {
+  tags: string[];
+  onTag: (name: string) => void;
+  variant?: TagPillVariant;
+  max?: number;
+}) {
+  const visible = max !== undefined ? tags.slice(0, max) : tags;
+  const overflow = tags.length - visible.length;
+  return (
+    <>
+      {visible.map((tag) => (
+        <TagPill
+          key={tag}
+          variant={variant}
+          label={tag}
+          ariaLabel={`筛选标签 ${tag}`}
+          onClick={() => onTag(tag)}
+        />
+      ))}
+      {overflow > 0 && <span className="pc-tag-overflow">+{overflow}</span>}
+    </>
+  );
 }
 
 export function PromptList({ items, folders, selecting, selected, onToggle, onRead, onEdit, onDelete, onTag }: {
@@ -54,7 +76,7 @@ export function PromptList({ items, folders, selecting, selected, onToggle, onRe
                 <FolderIcon className="shrink-0" /><span className="truncate">{folder}</span>
               </span>}
               <time dateTime={item.updatedAt}>{formatRelativeTime(item.updatedAt)}</time>
-              <PromptTags tags={item.tags} onTag={onTag} />
+              <PromptTags tags={item.tags} onTag={onTag} variant="meta" max={3} />
             </div>
             <div className="prompt-actions">
               <button type="button" className="btn btn-secondary btn-sm" aria-label={`复制 ${item.title}`}
