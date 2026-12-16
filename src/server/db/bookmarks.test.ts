@@ -8,7 +8,7 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { listCollectionDataset, updateBookmark } from "./bookmarks";
+import { countBookmarksByKind, listCollectionDataset, updateBookmark } from "./bookmarks";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 const id = "22222222-2222-4222-8222-222222222222";
@@ -51,5 +51,24 @@ describe("collection list projection", () => {
     expect(text.split(" returning ")[1]).not.toContain('"user_id"');
     expect(text).toContain("skillMd");
     expect(params).toEqual(expect.arrayContaining([userId, "skill", id]));
+  });
+
+  it("counts bookmarks by kind under the user with zero defaults", async () => {
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        ["site", 12],
+        ["prompt", 4],
+        ["unknown", 99],
+      ],
+    });
+    await expect(countBookmarksByKind(userId)).resolves.toEqual({
+      site: 12,
+      skill: 0,
+      prompt: 4,
+    });
+    const [{ text }, params] = queryMock.mock.calls[0];
+    expect(text).toMatch(/where .*"user_id" = \$1/);
+    expect(text).toContain('group by "bookmarks"."kind"');
+    expect(params).toEqual([userId]);
   });
 });

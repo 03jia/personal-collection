@@ -7,9 +7,18 @@ import { clearMemoCache } from "@/features/memos/components/memo-cache";
 import { clearMemoDrafts } from "@/features/memos/components/use-memo-draft";
 import { countLocalMemos } from "@/features/memos/local-outbox";
 import { Confirm } from "@/components/confirm";
+import { cn } from "@/lib/utils";
 import { useRef, useState, type FormEvent } from "react";
 
-export function LogoutButton({ collapsed = false, variant = "icon" }: { collapsed?: boolean; variant?: "icon" | "text" }) {
+export function LogoutButton({
+  collapsed = false,
+  variant = "icon",
+  className,
+}: {
+  collapsed?: boolean;
+  variant?: "icon" | "text";
+  className?: string;
+}) {
   const formRef = useRef<HTMLFormElement>(null);
   const allowedRef = useRef(false);
   const checkingRef = useRef(false);
@@ -47,7 +56,11 @@ export function LogoutButton({ collapsed = false, variant = "icon" }: { collapse
         type="submit"
         aria-label="退出登录"
         title={collapsed ? "退出登录" : undefined}
-        className={variant === "text" ? "btn btn-secondary w-full min-h-11" : "icon-button"}
+        className={cn(
+          variant === "text" ? "btn btn-secondary min-h-11" : "icon-button",
+          !className && variant === "text" && "w-full",
+          className,
+        )}
       >
         <LogoutIcon size={15} />{variant === "text" && "退出登录"}
       </button>

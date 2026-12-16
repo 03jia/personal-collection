@@ -139,6 +139,7 @@ it("shows static module name in mobile topbar and memo navigation in the second-
   const { rerender } = mobileShell({ ...memos, memoView: "done" });
   const home = screen.getByRole("link", { name: "收藏夹首页" });
   expect(home.querySelector("img")).toHaveClass("shrink-0");
+  expect(home.querySelector(".brand-title")).toHaveTextContent("随记");
   expect(home.querySelector(".brand-subtitle")).toHaveTextContent(/^1 条随记$/);
   expect(document.querySelector(".mobile-page-name")).toHaveTextContent("随记");
   expect(screen.queryByRole("button", { name: "切换视图" })).toBeNull();

@@ -91,7 +91,7 @@ export function CollectionShell({
       <a href="#main" className="skip-link">跳到主要内容</a>
       <Topbar>
         <div className="topbar-inner app-topbar">
-          <Brand href="/" subtitle={meta} className="app-brand min-w-0" />
+          <Brand href="/" title={kindLabel} subtitle={meta} className="app-brand min-w-0" />
           {mobile ? (
             <div className="mobile-page-head">
               <span className="mobile-page-name">

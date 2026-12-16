@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { COLLECTION_MEMORY_LIMIT, type CollectionKind } from "@/lib/kinds";
+import { COLLECTION_MEMORY_LIMIT, isCollectionKind, type CollectionKind } from "@/lib/kinds";
 import { getDb } from "./client";
 import { bookmarks, folders } from "./schema";
 
@@ -162,6 +162,26 @@ export async function countBookmarks(
     .from(bookmarks)
     .where(and(...listConditions(input)));
   return rows[0]?.value ?? 0;
+}
+
+export async function countBookmarksByKind(
+  userId: string,
+): Promise<Record<CollectionKind, number>> {
+  const rows = await getDb()
+    .select({
+      kind: bookmarks.kind,
+      value: sql<number>`count(*)::int`,
+    })
+    .from(bookmarks)
+    .where(eq(bookmarks.userId, userId))
+    .groupBy(bookmarks.kind);
+  const counts: Record<CollectionKind, number> = { site: 0, skill: 0, prompt: 0 };
+  for (const row of rows) {
+    if (isCollectionKind(row.kind)) {
+      counts[row.kind] = Number(row.value) || 0;
+    }
+  }
+  return counts;
 }
 
 export async function listBookmarkIds(

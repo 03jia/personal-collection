@@ -105,14 +105,16 @@ export async function countMemos(
  */
 export async function countMemoTotals(
   userId: string,
-  today: { createdFrom: string; createdBefore: string },
+  today?: { createdFrom: string; createdBefore: string },
 ): Promise<Record<MemoStatus | "today", number>> {
   const rows = await getDb()
     .select({
       note: sql<number>`(count(*) filter (where ${memos.status} = 'note'))::int`,
       inbox: sql<number>`(count(*) filter (where ${memos.status} = 'inbox'))::int`,
       done: sql<number>`(count(*) filter (where ${memos.status} = 'done'))::int`,
-      today: sql<number>`(count(*) filter (where ${memos.createdAt} >= ${today.createdFrom} and ${memos.createdAt} < ${today.createdBefore}))::int`,
+      today: today
+        ? sql<number>`(count(*) filter (where ${memos.createdAt} >= ${today.createdFrom} and ${memos.createdAt} < ${today.createdBefore}))::int`
+        : sql<number>`0::int`,
     })
     .from(memos)
     .where(eq(memos.userId, userId));

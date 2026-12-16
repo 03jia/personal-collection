@@ -3,12 +3,14 @@ import { cn } from "@/lib/utils";
 
 export function Brand({
   href = "/",
+  title = "收藏夹",
   subtitle,
   className,
   onClick,
   compact = false,
 }: {
   href?: string | null;
+  title?: string;
   subtitle?: string;
   className?: string;
   onClick?: () => void;
@@ -26,8 +28,8 @@ export function Brand({
       />
       {!compact && (
         <span className="brand-text min-w-0">
-          <span className="block truncate text-[15px] font-semibold tracking-[-0.015em]">
-            收藏夹
+          <span className="brand-title block truncate text-[15px] font-semibold tracking-[-0.015em]">
+            {title}
           </span>
           {subtitle && (
             <span className="brand-subtitle truncate font-mono text-[10px] tracking-[0.12em] text-muted">
