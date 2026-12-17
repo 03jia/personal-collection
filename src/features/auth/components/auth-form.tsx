@@ -13,7 +13,17 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const FIELD = "field mt-2";
 const LABEL = "block text-[12.5px] font-medium tracking-[0.01em] text-muted";
-const SUBMIT = "btn btn-primary mt-7 h-11 w-full disabled:opacity-60";
+const SUBMIT = "btn btn-primary mt-6 w-full disabled:opacity-60";
+
+function BookplateNotches() {
+  return (
+    <div className="auth-notches" aria-hidden="true">
+      <span data-kind="site" />
+      <span data-kind="skill" />
+      <span data-kind="memo" />
+    </div>
+  );
+}
 
 export function AuthForm({ next, notice }: { next?: string | null; notice?: string | null }) {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -73,11 +83,11 @@ export function AuthForm({ next, notice }: { next?: string | null; notice?: stri
 
   if (mode === "register" && registerState.pendingEmail && !pendingDismissed) {
     return (
-      <div>
-        <h2 className="font-display text-[28px] font-medium leading-tight tracking-[-0.025em]">
-          去邮箱验证
-        </h2>
-        <p className="mt-3 text-[14px] leading-relaxed text-muted">
+      <div className="auth-bookplate">
+        <BookplateNotches />
+        <h1 className="auth-card-title font-display">去邮箱验证</h1>
+        <div className="auth-rule" aria-hidden="true" />
+        <p className="mt-4 text-[13.5px] leading-relaxed text-muted">
           账号已创建，验证邮件会发往{" "}
           <span className="break-all font-mono text-[12.5px] text-ink">
             {registerState.pendingEmail}
@@ -98,7 +108,7 @@ export function AuthForm({ next, notice }: { next?: string | null; notice?: stri
 
         <ResendVerificationForm email={registerState.pendingEmail} />
 
-        <p className="mt-9 border-t border-border pt-5 font-mono text-[10.5px] leading-[1.8] text-muted">
+        <p className="mt-6 border-t border-border pt-4 font-mono text-[10.5px] leading-[1.8] text-muted">
           未验证的账号不能登录。邮箱写错了请联系站点主人删除后重新注册。
           <br />
           <button
@@ -107,7 +117,7 @@ export function AuthForm({ next, notice }: { next?: string | null; notice?: stri
               setMode("login");
               setPendingDismissed(true);
             }}
-            className="underline decoration-border underline-offset-4 hover:text-ink"
+            className="auth-switch-btn mt-1"
           >
             返回登录
           </button>
@@ -118,158 +128,147 @@ export function AuthForm({ next, notice }: { next?: string | null; notice?: stri
 
   return (
     <div>
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-display text-[28px] font-medium leading-tight tracking-[-0.025em]">
+      <div className="auth-bookplate">
+        <BookplateNotches />
+        <h1 className="auth-card-title font-display">
           {mode === "login" ? "登录" : "创建账号"}
-        </h2>
-        <button
-          type="button"
-          onClick={switchMode}
-          className="text-[12.5px] text-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink hover:decoration-ink"
-        >
-          {mode === "login" ? "有邀请码？注册" : "已有账号？登录"}
-        </button>
-      </div>
-      <p className="mt-3 text-[14px] leading-relaxed text-muted">
-        {mode === "login" ? "用你的邮箱继续。" : "需要邀请码，注册后要验证邮箱。"}
-      </p>
+        </h1>
+        <div className="auth-rule" aria-hidden="true" />
 
-      {mode === "login" && notice && (
-        <p
-          role="status"
-          className="mt-4 rounded-control border border-border bg-bg/40 px-3.5 py-2.5 text-[13px] leading-relaxed text-muted"
-        >
-          {notice}
-        </p>
-      )}
-
-      <form
-        action={mode === "login" ? login : register}
-        onSubmit={handleSubmit}
-        noValidate
-        className="mt-8"
-      >
-        {next && <input type="hidden" name="next" value={next} />}
-
-        <label className={LABEL} htmlFor="email">
-          邮箱
-        </label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          maxLength={200}
-          pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"
-          placeholder="you@example.com"
-          value={email}
-          onChange={(event) => {
-            setEmail(event.target.value);
-            if (emailError && EMAIL_PATTERN.test(event.target.value.trim())) setEmailError(null);
-          }}
-          aria-invalid={emailError ? true : undefined}
-          aria-describedby={emailError ? "email-error" : undefined}
-          className={`${FIELD} ${emailError ? "border-accent" : ""}`}
-        />
-        {emailError && (
-          <p id="email-error" className="mt-1.5 text-[12px] text-accent">
-            {emailError}
+        {mode === "login" && notice && (
+          <p
+            role="status"
+            className="mt-5 rounded-control border border-border bg-bg/45 px-3.5 py-2.5 text-[13px] leading-relaxed text-muted"
+          >
+            {notice}
           </p>
         )}
 
-        <PasswordField
-          id="password"
-          label="密码"
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          minLength={mode === "login" ? 1 : 10}
-          placeholder={mode === "login" ? "••••••••" : "至少 10 位"}
-          value={password}
-          onChange={setPassword}
-          className="mt-4"
-        />
+        <form
+          action={mode === "login" ? login : register}
+          onSubmit={handleSubmit}
+          noValidate
+          className="mt-6"
+        >
+          {next && <input type="hidden" name="next" value={next} />}
 
-        {mode === "login" && (
-          <div className="mt-2 flex justify-end">
-            <Link
-              href="/forgot"
-              className="text-[12px] text-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink hover:decoration-ink"
-            >
-              忘记密码？
-            </Link>
-          </div>
-        )}
+          <label className={LABEL} htmlFor="email">
+            邮箱
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={200}
+            pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (emailError && EMAIL_PATTERN.test(event.target.value.trim())) setEmailError(null);
+            }}
+            aria-invalid={emailError ? true : undefined}
+            aria-describedby={emailError ? "email-error" : undefined}
+            className={`${FIELD} ${emailError ? "border-accent" : ""}`}
+          />
+          {emailError && (
+            <p id="email-error" className="mt-1.5 text-[12px] text-accent">
+              {emailError}
+            </p>
+          )}
 
-        {mode === "register" && (
-          <>
-            <PasswordField
-              id="confirmPassword"
-              label="确认密码"
-              autoComplete="new-password"
-              minLength={10}
-              placeholder="再次输入密码"
-              value={confirm}
-              onChange={(next) => {
-                setConfirm(next);
-                if (mismatch && next === password) setMismatch(false);
-              }}
-              error={mismatch ? "两次输入的密码不一致" : null}
-              className="mt-4"
-            />
-
-            <div className="mt-4">
-              <label className={LABEL} htmlFor="invite">
-                邀请码
-              </label>
-              <input
-                id="invite"
-                name="invite"
-                type="text"
-                required
-                autoComplete="off"
-                placeholder="向站点主人索取"
-                className={FIELD}
-              />
-            </div>
-          </>
-        )}
-
-        {(clientError || error) && (
-          <p role="alert" className="mt-4 rounded-control border border-accent/20 bg-accent/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-accent">
-            {clientError ?? error}
-            {unverified && (
-              <>
-                {" "}
-                <Link
-                  href="/verify"
-                  className="underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
-                >
-                  重新发送验证邮件
+          <PasswordField
+            id="password"
+            label="密码"
+            labelAside={
+              mode === "login" ? (
+                <Link href="/forgot" className="auth-forgot-link">
+                  忘记密码？
                 </Link>
-              </>
-            )}
-          </p>
-        )}
+              ) : undefined
+            }
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            minLength={mode === "login" ? 1 : 10}
+            placeholder={mode === "login" ? "••••••••" : "至少 10 位"}
+            value={password}
+            onChange={setPassword}
+            className="mt-4"
+          />
 
-        <button
-          type="submit"
-          disabled={mode === "login" ? loginPending : registerPending}
-          className={SUBMIT}
-        >
-          {mode === "login"
-            ? loginPending
-              ? "登录中…"
-              : "进入收藏夹"
-            : registerPending
-              ? "创建中…"
-              : "创建账号"}
+          {mode === "register" && (
+            <>
+              <PasswordField
+                id="confirmPassword"
+                label="确认密码"
+                autoComplete="new-password"
+                minLength={10}
+                placeholder="再次输入密码"
+                value={confirm}
+                onChange={(nextValue) => {
+                  setConfirm(nextValue);
+                  if (mismatch && nextValue === password) setMismatch(false);
+                }}
+                error={mismatch ? "两次输入的密码不一致" : null}
+                className="mt-4"
+              />
+
+              <div className="mt-4">
+                <label className={LABEL} htmlFor="invite">
+                  邀请码
+                </label>
+                <input
+                  id="invite"
+                  name="invite"
+                  type="text"
+                  required
+                  autoComplete="off"
+                  placeholder="向站点主人索取"
+                  className={FIELD}
+                />
+              </div>
+            </>
+          )}
+
+          {(clientError || error) && (
+            <p role="alert" className="mt-4 rounded-control border border-accent/20 bg-accent/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-accent">
+              {clientError ?? error}
+              {unverified && (
+                <>
+                  {" "}
+                  <Link
+                    href="/verify"
+                    className="underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+                  >
+                    重新发送验证邮件
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={mode === "login" ? loginPending : registerPending}
+            className={SUBMIT}
+          >
+            {mode === "login"
+              ? loginPending
+                ? "登录中…"
+                : "进入收藏夹"
+              : registerPending
+                ? "创建中…"
+                : "创建账号"}
+          </button>
+        </form>
+      </div>
+
+      <p className="auth-switch">
+        <span>{mode === "login" ? "有邀请码？" : "已有账号？"}</span>
+        <button type="button" onClick={switchMode} className="auth-switch-btn">
+          {mode === "login" ? "注册账号" : "返回登录"}
         </button>
-      </form>
-
-      <p className="mt-9 border-t border-border pt-5 font-mono text-[10.5px] leading-[1.8] text-muted">
-        会话保存在 httpOnly Cookie 中，30 天有效。
-        <br />
-        注册与修改密码都需要验证邮箱。
       </p>
     </div>
   );

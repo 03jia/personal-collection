@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { EyeIcon, EyeOffIcon } from "@/components/icons";
 
 const FIELD = "field mt-2";
@@ -9,6 +9,7 @@ const LABEL = "block text-[12.5px] font-medium tracking-[0.01em] text-muted";
 export function PasswordField({
   id,
   label,
+  labelAside,
   autoComplete,
   minLength,
   placeholder,
@@ -19,6 +20,7 @@ export function PasswordField({
 }: {
   id: string;
   label: string;
+  labelAside?: ReactNode;
   autoComplete: string;
   minLength?: number;
   placeholder: string;
@@ -31,9 +33,18 @@ export function PasswordField({
 
   return (
     <div className={className}>
-      <label className={LABEL} htmlFor={id}>
-        {label}
-      </label>
+      {labelAside ? (
+        <div className="flex items-center justify-between gap-2">
+          <label className={LABEL} htmlFor={id}>
+            {label}
+          </label>
+          {labelAside}
+        </div>
+      ) : (
+        <label className={LABEL} htmlFor={id}>
+          {label}
+        </label>
+      )}
       <div className="relative">
         <input
           id={id}
