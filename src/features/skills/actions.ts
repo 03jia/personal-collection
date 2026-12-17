@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/server/auth/session";
+import { requireWritableUser } from "@/server/auth/session";
 import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
 import {
   type Bookmark,
@@ -77,7 +77,7 @@ export async function saveSkillAction(
   input: unknown,
 ): Promise<{ ok: true; id: string; created: boolean; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "保存内容不完整" };
 
@@ -134,7 +134,7 @@ export async function saveSkillAction(
 
 export async function updateSavedSkillAction(id: string, input: unknown): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!z.string().uuid().safeParse(id).success) {
       return { ok: false as const, message: "条目不存在" };
     }
@@ -160,7 +160,7 @@ export async function updateSavedSkillAction(id: string, input: unknown): Promis
 
 export async function refreshSkillAction(id: string): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!z.string().uuid().safeParse(id).success) {
       return { ok: false as const, message: "条目不存在" };
     }
@@ -255,7 +255,7 @@ export async function refreshSkillsAction(
   ids: string[],
 ): Promise<{ ok: true; updated: number; failed: number } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = z.array(z.string().uuid()).max(REFRESH_MAX_ITEMS).safeParse(ids);
     if (!parsed.success) return { ok: false as const, message: "请选择要刷新的条目" };
 

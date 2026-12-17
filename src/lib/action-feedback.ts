@@ -8,6 +8,10 @@ export function loginHref(): string {
 }
 
 export function notifyFailure(result: { message: string; code?: string }): void {
+  if (result.code === "DEMO_READ_ONLY") {
+    toast.info(result.message);
+    return;
+  }
   if (result.code !== "UNAUTHENTICATED") {
     toast.error(result.message);
     return;

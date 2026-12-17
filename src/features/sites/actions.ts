@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/server/auth/session";
+import { requireWritableUser } from "@/server/auth/session";
 import {
   type Bookmark,
   listBookmarkProjection,
@@ -60,7 +60,7 @@ const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "sites" });
 
 export async function createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
 
@@ -102,7 +102,7 @@ export async function updateBookmarkAction(
   input: unknown,
 ): Promise<ActionResult<{ bookmark: Bookmark }>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "条目不存在" };
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
@@ -133,7 +133,7 @@ export async function deleteBookmarksAction(
   ids: string[],
 ): Promise<ActionResult> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!isCollectionKind(kind)) {
       return { ok: false as const, message: "收藏类型不正确" };
     }
@@ -152,7 +152,7 @@ export async function moveBookmarksAction(
   folderId: string | null,
 ): Promise<ActionResult<{ moved: number }>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!isCollectionKind(kind)) {
       return { ok: false as const, message: "收藏类型不正确" };
     }
@@ -174,7 +174,7 @@ export async function createFolderAction(
   parentId: string | null,
 ): Promise<ActionResult<{ id: string }>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!isCollectionKind(kind)) {
       return { ok: false as const, message: "收藏类型不正确" };
     }
@@ -192,7 +192,7 @@ export async function createFolderAction(
 
 export async function renameFolderAction(id: string, rawName: string): Promise<ActionResult> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "文件夹不存在" };
     const parsed = z.string().trim().min(1).max(24).safeParse(rawName);
     if (!parsed.success) return { ok: false as const, message: "文件夹名称需为 1–24 个字符" };
@@ -205,7 +205,7 @@ export async function renameFolderAction(id: string, rawName: string): Promise<A
 
 export async function deleteFolderAction(id: string): Promise<ActionResult> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "文件夹不存在" };
     await deleteFolder(user.id, id);
     revalidateCollection();
@@ -234,7 +234,7 @@ export async function importBookmarksAction(
   rawEntries: unknown,
 ): Promise<ActionResult<{ created: number; skipped: number; foldersCreated: number }>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = z.array(importEntrySchema).min(1).max(200).safeParse(rawEntries);
     if (!parsed.success) return { ok: false as const, message: "导入内容不完整" };
 

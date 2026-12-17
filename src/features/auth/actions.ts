@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { DEMO_SESSION_DAYS, getDemoUserEmail, isDemoEmail } from "@/server/auth/demo";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import {
   createSession,
@@ -64,6 +65,8 @@ const LOGIN_FAILURE_DELAY_MS = 300;
 const SEND_EMAIL_LIMIT = 3;
 const SEND_IP_LIMIT = 10;
 const SEND_WINDOW_SECONDS = 3600;
+const DEMO_ENTER_IP_LIMIT = 30;
+const DEMO_ENTER_WINDOW_SECONDS = 600;
 
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 60 * 60 * 1000;
@@ -262,6 +265,10 @@ export async function resendVerificationAction(
   });
   if (!emailLimit.ok) return { error: rateLimitMessage(emailLimit.retryAfterSeconds) };
 
+  if (isDemoEmail(email)) {
+    return { error: null, notice: "如果该邮箱有待验证的账号，验证邮件已重新发送。", devLink: null };
+  }
+
   const user = await findUserByEmail(email);
   let devLink: string | null = null;
   if (user && !user.emailVerifiedAt) {
@@ -299,7 +306,11 @@ export async function requestPasswordResetAction(
   });
   if (!emailLimit.ok) return { error: rateLimitMessage(emailLimit.retryAfterSeconds) };
 
-  // 无论邮箱是否存在都返回同一提示，避免账号探测。
+  // 无论邮箱是否存在都返回同一提示，避免账号探测；演示账号同样静默跳过不发信不写 token。
+  if (isDemoEmail(email)) {
+    return { error: null, notice: "如果该邮箱已注册，重置链接已发送。", devLink: null };
+  }
+
   const user = await findUserByEmail(email);
   let devLink: string | null = null;
   if (user) {
@@ -350,6 +361,30 @@ export async function resetPasswordAction(
   await deleteUserSessions(userId);
   revalidatePath("/", "layout");
   redirect("/login?reset=1");
+}
+
+export async function enterDemoAction(next?: string | null): Promise<void> {
+  const target = safeNextPath(next) ?? "/sites";
+  const current = await getSessionUser();
+  if (current) redirect(target);
+
+  const demoEmail = getDemoUserEmail();
+  if (!demoEmail) redirect("/login");
+
+  const ipLimit = await consumeRateLimit({
+    bucket: "demo-enter-ip",
+    key: await clientIp(),
+    limit: DEMO_ENTER_IP_LIMIT,
+    windowSeconds: DEMO_ENTER_WINDOW_SECONDS,
+  });
+  if (!ipLimit.ok) redirect("/login");
+
+  const demoUser = await findUserByEmail(demoEmail);
+  if (!demoUser || !demoUser.emailVerifiedAt) redirect("/login");
+
+  await createSession(demoUser.id, { days: DEMO_SESSION_DAYS });
+  revalidatePath("/", "layout");
+  redirect(target);
 }
 
 export async function logoutAction(): Promise<void> {

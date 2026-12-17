@@ -19,5 +19,5 @@ export default async function SkillsPage({
     countPartialBookmarks(user.id, "skill"),
   ]);
 
-  return <SkillsView key={user.id} userId={user.id} email={user.email} savedExternalIds={savedExternalIds} partialCount={partialCount} {...data} />;
+  return <SkillsView key={user.id} userId={user.id} email={user.email} isDemo={Boolean(user.isDemo)} savedExternalIds={savedExternalIds} partialCount={partialCount} {...data} />;
 }

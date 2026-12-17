@@ -11,7 +11,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
-vi.mock("@/server/auth/session", () => ({ requireUser: mocks.requireUser }));
+vi.mock("@/server/auth/session", async () => {
+  const { assertWritableUser } = await import("@/server/auth/demo");
+  return {
+    requireUser: mocks.requireUser,
+    requireWritableUser: async () => assertWritableUser(await mocks.requireUser()),
+  };
+});
 vi.mock("@/server/auth/rate-limit", () => ({ consumeFetchQuota: async () => true }));
 vi.mock("./skills", async (importOriginal) => ({
   ...await importOriginal<typeof import("./skills")>(),

@@ -1065,4 +1065,104 @@ html[data-navigating="true"] .app-shell > main {
   }
 }
 
+/* ---------- Read-only Demo Mode Banner ---------- */
+
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in srgb, var(--border) 94%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, var(--subtle));
+  padding: 4px 12px;
+  box-shadow: var(--inner-highlight);
+}
+
+.demo-banner-main {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.demo-banner-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--kind-memo);
+}
+
+.demo-banner-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.demo-banner-text-full {
+  display: none;
+}
+
+.demo-banner-text-short {
+  display: inline;
+}
+
+@media (min-width: 640px) {
+  .demo-banner-text-full {
+    display: inline;
+  }
+
+  .demo-banner-text-short {
+    display: none;
+  }
+}
+
+.demo-banner-form {
+  flex-shrink: 0;
+}
+
+.demo-banner-exit {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border) 94%, transparent);
+  background: var(--surface);
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+@media (min-width: 768px) {
+  .demo-banner {
+    padding: 5px 14px;
+  }
+
+  .demo-banner-exit {
+    min-height: 32px;
+  }
+}
+
+@media (hover: hover) {
+  .demo-banner-exit:hover {
+    border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
+    background: var(--subtle);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-banner-exit {
+    transition: none;
+  }
+}
+
 }

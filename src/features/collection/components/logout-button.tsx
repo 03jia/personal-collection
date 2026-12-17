@@ -14,10 +14,12 @@ export function LogoutButton({
   collapsed = false,
   variant = "icon",
   className,
+  skipLocalCheck = false,
 }: {
   collapsed?: boolean;
   variant?: "icon" | "text";
   className?: string;
+  skipLocalCheck?: boolean;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const allowedRef = useRef(false);
@@ -29,7 +31,7 @@ export function LogoutButton({
     formRef.current?.requestSubmit();
   }
   async function check(event: FormEvent<HTMLFormElement>) {
-    if (allowedRef.current) {
+    if (skipLocalCheck || allowedRef.current) {
       allowedRef.current = false;
       clearCollectionCache();
       clearMemoCache();

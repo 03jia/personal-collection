@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
+import { getDemoUserEmail } from "@/server/auth/demo";
 import { getSessionUser } from "@/server/auth/session";
 import { AuthForm } from "@/features/auth/components/auth-form";
 import { safeNextPath } from "@/features/auth/next-path";
@@ -16,6 +17,7 @@ export default async function LoginPage({
   const next = safeNextPath(params.next);
   const notice = params.reset === "1" ? "密码已重置，请用新密码登录。" : null;
   if (await getSessionUser()) redirect(next ?? "/sites");
+  const demoEnabled = Boolean(getDemoUserEmail());
 
   return (
     <main className="login-shell">
@@ -26,7 +28,7 @@ export default async function LoginPage({
 
         <div className="login-auth-stage">
           <div className="enter enter-1 w-full max-w-[25rem]">
-            <AuthForm next={next} notice={notice} />
+            <AuthForm next={next} notice={notice} demoEnabled={demoEnabled} />
           </div>
         </div>
       </section>

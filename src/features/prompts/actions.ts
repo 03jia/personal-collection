@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { guard, type Failure } from "@/features/collection/action-guard";
 import { collectionKindMeta } from "@/lib/kinds";
-import { requireUser } from "@/server/auth/session";
+import { requireWritableUser } from "@/server/auth/session";
 import {
   type Bookmark,
   createBookmark,
@@ -38,7 +38,7 @@ export async function createPromptAction(
   input: unknown,
 ): Promise<{ ok: true; id: string; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const fields = await promptFields(user.id, input);
     if (!fields.ok) return fields;
 
@@ -64,7 +64,7 @@ export async function updatePromptAction(
   input: unknown,
 ): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "条目不存在" };
     const fields = await promptFields(user.id, input);
     if (!fields.ok) return fields;

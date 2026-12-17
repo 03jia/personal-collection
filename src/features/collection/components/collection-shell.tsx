@@ -20,6 +20,7 @@ import type { MemoViewFilter } from "@/features/memos/schema";
 import { springSnappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AppDock } from "./app-dock";
+import { DemoBanner } from "@/features/auth/components/demo-banner";
 import { FolderNavMenu } from "./folder-nav-menu";
 import { MobileTagBar } from "./mobile-tag-bar";
 import { TagNavMenu } from "./tag-nav-menu";
@@ -50,7 +51,7 @@ type Crumb = { id: string; name: string };
  */
 export function CollectionShell({
   sidebar, path, onRoot, onPathFolder, count, onSearch, primary, tools, overlay, children,
-  groups, pending, rootLabel, contentClassName = "page-content",
+  groups, pending, rootLabel, contentClassName = "page-content", isDemo = false,
 }: {
   groups?: ReadonlyMap<string, Bookmark[]>;
   pending?: boolean;
@@ -68,6 +69,7 @@ export function CollectionShell({
   children: React.ReactNode;
   rootLabel?: string;
   contentClassName?: string;
+  isDemo?: boolean;
 }) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -117,6 +119,7 @@ export function CollectionShell({
           </MobileTagBar>
         )}
         <div className={contentClassName} aria-busy={pending || undefined} inert={pending || undefined}>
+          {isDemo && <DemoBanner />}
           <div className="path-bar" data-kind={sidebar.kind}>
             <span className="kind-dot" aria-hidden />
             {current && (

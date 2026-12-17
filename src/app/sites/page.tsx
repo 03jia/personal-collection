@@ -19,6 +19,7 @@ export default async function SitesPage({
       userId={user.id}
       kind="site"
       email={user.email}
+      isDemo={Boolean(user.isDemo)}
       {...data}
     />
   );

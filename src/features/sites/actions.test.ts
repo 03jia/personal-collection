@@ -8,12 +8,20 @@ const {
   revalidatePathMock,
 } = vi.hoisted(() => ({
   importBookmarksMock: vi.fn(),
-  requireUserMock: vi.fn(async () => ({ id: "user-1" })),
+  requireUserMock: vi.fn(
+    async (): Promise<{ id: string; email?: string; isDemo?: boolean }> => ({ id: "user-1" }),
+  ),
   revalidatePathMock: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
-vi.mock("@/server/auth/session", () => ({ requireUser: requireUserMock }));
+vi.mock("@/server/auth/session", async () => {
+  const { assertWritableUser } = await import("@/server/auth/demo");
+  return {
+    requireUser: requireUserMock,
+    requireWritableUser: async () => assertWritableUser(await requireUserMock()),
+  };
+});
 vi.mock("@/server/db/bookmarks", async (importOriginal) => ({
   listBookmarkProjection: (await importOriginal<typeof import("@/server/db/bookmarks")>()).listBookmarkProjection,
   createBookmark: vi.fn(async () => ({ id: "b", userId: "owner", meta: { skillMd: "private", partial: true } })),
@@ -86,4 +94,15 @@ describe("importBookmarksAction", () => {
     expect(importBookmarksMock).toHaveBeenCalledTimes(2);
     expect(revalidatePathMock).toHaveBeenCalledExactlyOnceWith("/sites");
   });
+});
+
+it("blocks demo accounts from site writes with a friendly read-only message", async () => {
+  requireUserMock.mockResolvedValueOnce({ id: "demo-1", email: "demo@example.com", isDemo: true });
+  const result = await createFolderAction("site", "新文件夹", null);
+  expect(result).toEqual({
+    ok: false,
+    code: "DEMO_READ_ONLY",
+    message: "演示模式仅支持浏览，无法保存修改",
+  });
+  expect(createFolder).not.toHaveBeenCalled();
 });

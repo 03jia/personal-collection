@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   RedirectSentinel,
@@ -17,6 +17,7 @@ const {
   deleteUserSessionsMock,
   revalidatePathMock,
   destroySessionMock,
+  getSessionUserMock,
 } = vi.hoisted(() => {
   // Next 的 redirect() 会抛出一个特殊错误来中断执行；测试里照样抛出，
   // 这样能在拦截后立刻停止，而不是继续跑到后面的写库逻辑。
@@ -46,6 +47,7 @@ const {
   deleteUserSessionsMock: vi.fn(async () => {}),
   revalidatePathMock: vi.fn(),
   destroySessionMock: vi.fn(async () => {}),
+  getSessionUserMock: vi.fn(async (): Promise<{ id: string; email: string; isDemo?: boolean } | null> => null),
   };
 });
 
@@ -88,13 +90,16 @@ vi.mock("@/server/auth/session", () => ({
   createSession: createSessionMock,
   deleteUserSessions: deleteUserSessionsMock,
   destroySession: destroySessionMock,
-  getSessionUser: vi.fn(async () => null),
+  getSessionUser: getSessionUserMock,
 }));
 
 import {
+  enterDemoAction as runEnterDemo,
   loginAction as runLogin,
   logoutAction as runLogout,
   registerAction as runRegister,
+  requestPasswordResetAction as runRequestReset,
+  resendVerificationAction as runResendVerify,
   resetPasswordAction as runReset,
   verifyEmailAction as runVerify,
   type AuthState,
@@ -510,5 +515,67 @@ describe("session changes clear the client router cache", () => {
     await settle(() => runLogout());
     expect(destroySessionMock).toHaveBeenCalledTimes(1);
     expectLayoutRevalidatedBeforeRedirect();
+  });
+});
+
+describe("demo mode auth actions", () => {
+  const originalEnv = process.env.DEMO_USER_EMAIL;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.DEMO_USER_EMAIL = "demo@example.com";
+    getSessionUserMock.mockResolvedValue(null);
+    rateLimitMock.mockResolvedValue({ ok: true });
+    findUserByEmailMock.mockResolvedValue({
+      id: "demo-1",
+      email: "demo@example.com",
+      passwordHash: "hashed",
+      emailVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+  });
+
+  afterEach(() => {
+    if (originalEnv === undefined) delete process.env.DEMO_USER_EMAIL;
+    else process.env.DEMO_USER_EMAIL = originalEnv;
+  });
+
+  it("silently skips password reset and verification resend for the demo email", async () => {
+    const resetResult = await runRequestReset({ error: null }, form({ email: "DEMO@example.com" }));
+    expect(resetResult).toEqual({
+      error: null,
+      notice: "如果该邮箱已注册，重置链接已发送。",
+      devLink: null,
+    });
+
+    const verifyResult = await runResendVerify({ error: null }, form({ email: "demo@example.com" }));
+    expect(verifyResult).toEqual({
+      error: null,
+      notice: "如果该邮箱有待验证的账号，验证邮件已重新发送。",
+      devLink: null,
+    });
+
+    expect(findUserByEmailMock).not.toHaveBeenCalled();
+    expect(issueAuthTokenMock).not.toHaveBeenCalled();
+    expect(sendMailMock).not.toHaveBeenCalled();
+  });
+
+  it("creates a 1-day demo session and redirects in enterDemoAction", async () => {
+    await settle(() => runEnterDemo("/memos"));
+    expect(createSessionMock).toHaveBeenCalledWith("demo-1", { days: 1 });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
+    expect(redirectMock).toHaveBeenCalledWith("/memos");
+  });
+
+  it("redirects enterDemoAction to /login when unconfigured and preserves existing sessions", async () => {
+    delete process.env.DEMO_USER_EMAIL;
+    await settle(() => runEnterDemo("/sites"));
+    expect(redirectMock).toHaveBeenCalledWith("/login");
+    expect(createSessionMock).not.toHaveBeenCalled();
+
+    redirectMock.mockClear();
+    getSessionUserMock.mockResolvedValueOnce({ id: "owner-1", email: "owner@example.com" });
+    await settle(() => runEnterDemo("/ai/prompts"));
+    expect(redirectMock).toHaveBeenCalledWith("/ai/prompts");
+    expect(createSessionMock).not.toHaveBeenCalled();
   });
 });

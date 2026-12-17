@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/server/auth/session";
+import { requireWritableUser } from "@/server/auth/session";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import {
   consumeFetchQuota,
@@ -104,7 +104,7 @@ const run = <T,>(fn: () => Promise<T>) =>
 
 export async function updateProfileAction(raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = profileSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
 
@@ -122,7 +122,7 @@ export async function updateProfileAction(raw: unknown): Promise<Result> {
 
 export async function addAiAccountAction(raw: unknown): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = aiAccountSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "API Key 格式不正确" };
 
@@ -146,7 +146,7 @@ export async function addAiAccountAction(raw: unknown): Promise<Result<string>> 
 
 export async function deleteAiAccountAction(raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -160,7 +160,7 @@ export async function deleteAiAccountAction(raw: unknown): Promise<Result> {
 
 export async function setActiveAiAccountAction(raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -174,7 +174,7 @@ export async function setActiveAiAccountAction(raw: unknown): Promise<Result> {
 
 export async function updateAiModelAction(raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = modelSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "模型不可用" };
 
@@ -192,7 +192,7 @@ export async function updateAiModelAction(raw: unknown): Promise<Result> {
 
 export async function refreshAiModelsAction(raw: unknown): Promise<Result<string[]>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -210,7 +210,7 @@ export async function refreshAiModelsAction(raw: unknown): Promise<Result<string
 
 export async function testAiAccountAction(raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -250,7 +250,7 @@ const titleSchema = z.object({
 
 export async function generateTitleAction(raw: unknown): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = titleSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "标题提取参数不正确，正文最多 20000 个字符" };
     const message = titleContentError(parsed.data.content);
@@ -279,7 +279,7 @@ export async function generateSiteIntroAction(
   input: unknown,
 ): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = siteIntroSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "链接格式不正确" };
     const rawUrl = typeof parsed.data === "string" ? parsed.data : parsed.data.url;
@@ -337,7 +337,7 @@ export async function generateSiteIntroAction(
 
 export async function generateSkillIntroAction(raw: unknown): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = skillTargetSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "技能标识不合法" };
     if (!isSafeSource(parsed.data.source) || !isSafeSkillId(parsed.data.skillId)) {
@@ -402,7 +402,7 @@ export async function generateSkillIntroAction(raw: unknown): Promise<Result<str
 
 export async function changePasswordAction(raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = changePasswordSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "新密码至少 10 位" };
     if (parsed.data.password !== parsed.data.confirmPassword) {

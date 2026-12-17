@@ -47,6 +47,7 @@ type Props = {
   stats: { total: number; thisWeek: number };
   savedExternalIds: string[];
   partialCount: number;
+  isDemo?: boolean;
 };
 
 type TabKey = "discover" | "library";
@@ -223,6 +224,7 @@ export function SkillsView(props: Props) {
 
   return (
     <CollectionShell
+      isDemo={props.isDemo}
       groups={groups}
       pending={loading}
       sidebar={{

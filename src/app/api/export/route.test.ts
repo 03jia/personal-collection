@@ -67,4 +67,21 @@ describe("GET /api/export", () => {
     expect(mocks.exportCollection).not.toHaveBeenCalled();
     expect(mocks.exportMemos).not.toHaveBeenCalled();
   });
+
+  it("forbids demo accounts from exporting backups", async () => {
+    mocks.getSessionUser.mockResolvedValue({
+      id: "demo-1",
+      email: "demo@example.com",
+      isDemo: true,
+    });
+
+    const response = await GET(new Request("http://localhost/api/export"));
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("private, no-store, max-age=0");
+    await expect(response.json()).resolves.toEqual({
+      error: "演示模式仅支持浏览，无法保存修改",
+    });
+    expect(mocks.exportCollection).not.toHaveBeenCalled();
+    expect(mocks.exportMemos).not.toHaveBeenCalled();
+  });
 });

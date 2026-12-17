@@ -120,4 +120,23 @@ describe("memo outbox synchronizer", () => {
     expect((await result.current.enqueue(input)).ok).toBe(false);
     expect(await listLocalMemos(userId)).toHaveLength(1);
   });
+
+  it("blocks local outbox writes and background sync in read-only demo mode", async () => {
+    const { result } = renderHook(() => useMemoOutbox(userId, vi.fn(), { readOnly: true }));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+
+    let response: Awaited<ReturnType<typeof result.current.enqueue>> | undefined;
+    await act(async () => {
+      response = await result.current.enqueue(input);
+    });
+
+    expect(response).toEqual({
+      ok: false,
+      code: "DEMO_READ_ONLY",
+      message: "演示模式仅支持浏览，无法保存修改",
+    });
+    expect(result.current.records).toEqual([]);
+    expect(await listLocalMemos(userId)).toEqual([]);
+    expect(syncMemoAction).not.toHaveBeenCalled();
+  });
 });

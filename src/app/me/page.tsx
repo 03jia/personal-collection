@@ -28,6 +28,7 @@ export default async function MePage() {
       settings={settings}
       memosInbox={memoTotals.inbox}
       stats={stats}
+      isDemo={Boolean(user.isDemo)}
     />
   );
 }

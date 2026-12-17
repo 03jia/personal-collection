@@ -4,7 +4,14 @@ import { deleteTag, renameTag } from "@/server/db/tags";
 import { deleteTagAction, renameTagAction } from "./actions";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/server/auth/session", () => ({ requireUser: async () => ({ id: "owner" }) }));
+vi.mock("@/server/auth/session", async () => {
+  const { assertWritableUser } = await import("@/server/auth/demo");
+  const requireUser = async () => ({ id: "owner" });
+  return {
+    requireUser,
+    requireWritableUser: async () => assertWritableUser(await requireUser()),
+  };
+});
 vi.mock("@/server/db/tags", () => ({
   renameTag: vi.fn(async () => 1),
   deleteTag: vi.fn(async () => 1),

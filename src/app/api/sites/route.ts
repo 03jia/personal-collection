@@ -10,6 +10,7 @@ import { fetchSitePreview, PreviewError } from "@/features/sites/preview";
 import { META_BATCH_SIZE, type ImportMetaResult } from "@/features/sites/reads";
 import { readInput, readResponse } from "@/lib/read-api";
 import { normalizeUrl } from "@/lib/validation";
+import { DEMO_READONLY_MESSAGE } from "@/server/auth/demo";
 import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
 import { requireUser } from "@/server/auth/session";
 import { findExistingUrls } from "@/server/db/bookmarks";
@@ -101,15 +102,18 @@ export async function GET(request: Request) {
 
     switch (parsed.data.op) {
       case "preview":
-        return previewSite(user.id, parsed.data.url);
+        return user.isDemo ? fail(DEMO_READONLY_MESSAGE) : previewSite(user.id, parsed.data.url);
       case "existing":
         return checkExistingUrls(user.id, parsed.data.urls);
       case "importMeta":
-        return fetchImportMeta(user.id, parsed.data.urls);
+        return user.isDemo ? fail(DEMO_READONLY_MESSAGE) : fetchImportMeta(user.id, parsed.data.urls);
       case "localSources":
-        return { ok: true as const, sources: process.env.VERCEL ? [] : listLocalBookmarkSources() };
+        return {
+          ok: true as const,
+          sources: process.env.VERCEL || user.isDemo ? [] : listLocalBookmarkSources(),
+        };
       case "localBookmarks":
-        return readLocalBookmarkFile(parsed.data.id);
+        return user.isDemo ? fail(DEMO_READONLY_MESSAGE) : readLocalBookmarkFile(parsed.data.id);
     }
   }, { scope: "sites/read" });
 

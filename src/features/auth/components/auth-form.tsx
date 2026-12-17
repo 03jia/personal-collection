@@ -25,7 +25,15 @@ function BookplateNotches() {
   );
 }
 
-export function AuthForm({ next, notice }: { next?: string | null; notice?: string | null }) {
+export function AuthForm({
+  next,
+  notice,
+  demoEnabled = false,
+}: {
+  next?: string | null;
+  notice?: string | null;
+  demoEnabled?: boolean;
+}) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loginState, login, loginPending] = useActionState(loginAction, initial);
   const [registerState, register, registerPending] = useActionState(registerAction, initial);
@@ -270,6 +278,17 @@ export function AuthForm({ next, notice }: { next?: string | null; notice?: stri
           {mode === "login" ? "注册账号" : "返回登录"}
         </button>
       </p>
+
+      {demoEnabled && (
+        <div className="auth-demo-wrap">
+          <a
+            href={next ? `/demo?next=${encodeURIComponent(next)}` : "/demo"}
+            className="auth-demo-link"
+          >
+            免登录体验演示 →
+          </a>
+        </div>
+      )}
     </div>
   );
 }

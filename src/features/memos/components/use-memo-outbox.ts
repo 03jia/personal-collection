@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Memo } from "@/server/db/memos";
 import { notifyFailure } from "@/lib/action-feedback";
+import { DEMO_READONLY_MESSAGE } from "@/lib/demo";
 import { syncMemoAction, type ActionResult } from "../actions";
 import { addLocalMemo, listLocalMemos, recordSyncFailure, removeLocalMemo, OUTBOX_CHANGE, OUTBOX_STORAGE_KEY,
   type LocalMemoInput, type LocalMemoRecord } from "../local-outbox";
@@ -11,7 +12,12 @@ const STORAGE_ERROR = "本机记录暂时无法读写，请保留当前输入，
 const UPLOAD_TIMEOUT = 15000;
 export const syncRetryDelay = (attempts: number) => Math.min(60000, 2000 * 2 ** Math.min(attempts - 1, 5));
 
-export function useMemoOutbox(userId: string, onSynced: (memo: Memo) => void) {
+export function useMemoOutbox(
+  userId: string,
+  onSynced: (memo: Memo) => void,
+  options?: { readOnly?: boolean },
+) {
+  const readOnly = Boolean(options?.readOnly);
   const [records, setRecords] = useState<LocalMemoRecord[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +29,15 @@ export function useMemoOutbox(userId: string, onSynced: (memo: Memo) => void) {
     wake: (id?: string) => void } | null>(null);
 
   useEffect(() => {
+    if (readOnly) {
+      controllerRef.current = null;
+      setRecords([]);
+      setReady(true);
+      setError(null);
+      setPaused(false);
+      setSyncingId(null);
+      return;
+    }
     let alive = true;
     let stopped = false;
     let running = false;
@@ -148,9 +163,12 @@ export function useMemoOutbox(userId: string, onSynced: (memo: Memo) => void) {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pc:memo-drafts-cleared", stop);
     };
-  }, [userId]);
+  }, [userId, readOnly]);
 
   const enqueue = useCallback(async (input: LocalMemoInput): Promise<ActionResult<{ memo: Memo }>> => {
+    if (readOnly) {
+      return { ok: false, code: "DEMO_READ_ONLY", message: DEMO_READONLY_MESSAGE };
+    }
     const controller = controllerRef.current;
     if (!controller?.active() || controller.userId !== userId) return { ok: false, message: "账号状态已变化，请刷新页面后重试" };
     try {
@@ -161,8 +179,11 @@ export function useMemoOutbox(userId: string, onSynced: (memo: Memo) => void) {
       controller.wake();
       return { ok: true, memo };
     } catch { return { ok: false, message: STORAGE_ERROR }; }
-  }, [userId]);
+  }, [userId, readOnly]);
 
-  const retry = useCallback((id?: string) => controllerRef.current?.wake(id), []);
+  const retry = useCallback((id?: string) => {
+    if (readOnly) return;
+    controllerRef.current?.wake(id);
+  }, [readOnly]);
   return { records: records.filter((row) => row.memo.userId === userId), ready, error, paused, syncingId, enqueue, retry };
 }

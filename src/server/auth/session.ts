@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { and, eq, gt, isNotNull, lt } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { sessions, users } from "@/server/db/schema";
+import { assertWritableUser, isDemoEmail } from "./demo";
 
 const COOKIE_NAME = "collection_session";
 const SESSION_DAYS = 30;
@@ -11,9 +12,13 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession(userId: string): Promise<void> {
+export async function createSession(
+  userId: string,
+  options?: { days?: number },
+): Promise<void> {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  const days = options?.days ?? SESSION_DAYS;
+  const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
   const db = getDb();
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
@@ -38,7 +43,7 @@ export async function destroySession(): Promise<void> {
   store.delete(COOKIE_NAME);
 }
 
-export type SessionUser = { id: string; email: string };
+export type SessionUser = { id: string; email: string; isDemo?: boolean };
 
 export async function getSessionUser(): Promise<SessionUser | null> {
   const token = (await cookies()).get(COOKIE_NAME)?.value;
@@ -57,13 +62,18 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     )
     .limit(1);
 
-  return rows[0] ?? null;
+  const row = rows[0];
+  return row ? { ...row, isDemo: isDemoEmail(row.email) } : null;
 }
 
 export async function requireUser(): Promise<SessionUser> {
   const user = await getSessionUser();
   if (!user) throw new Error("UNAUTHENTICATED");
   return user;
+}
+
+export async function requireWritableUser(): Promise<SessionUser> {
+  return assertWritableUser(await requireUser());
 }
 
 /** 重置密码后让该账号在所有设备上的 Session 失效。 */

@@ -79,4 +79,18 @@ describe("AuthForm", () => {
     await user.click(screen.getByRole("button", { name: "创建账号" }));
     expect(screen.getByText("两次输入的密码不一致")).toBeInTheDocument();
   });
+
+  it("conditionally renders the /demo link only when demoEnabled is true", () => {
+    const { rerender } = render(<AuthForm next="/memos" demoEnabled={false} />);
+    expect(screen.queryByRole("link", { name: /免登录体验演示/ })).not.toBeInTheDocument();
+
+    rerender(<AuthForm demoEnabled />);
+    expect(screen.getByRole("link", { name: /免登录体验演示/ })).toHaveAttribute("href", "/demo");
+
+    rerender(<AuthForm next="/memos?status=inbox" demoEnabled />);
+    expect(screen.getByRole("link", { name: /免登录体验演示/ })).toHaveAttribute(
+      "href",
+      "/demo?next=%2Fmemos%3Fstatus%3Dinbox",
+    );
+  });
 });

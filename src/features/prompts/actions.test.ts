@@ -10,7 +10,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/server/auth/session", () => ({ requireUser: mocks.requireUser }));
+vi.mock("@/server/auth/session", async () => {
+  const { assertWritableUser } = await import("@/server/auth/demo");
+  return {
+    requireUser: mocks.requireUser,
+    requireWritableUser: async () => assertWritableUser(await mocks.requireUser()),
+  };
+});
 vi.mock("@/server/db/folders", () => ({ folderBelongsTo: mocks.folderBelongsTo }));
 vi.mock("@/server/db/bookmarks", async (importOriginal) => ({
   listBookmarkProjection: (await importOriginal<typeof import("@/server/db/bookmarks")>()).listBookmarkProjection,

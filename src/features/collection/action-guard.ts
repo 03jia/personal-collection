@@ -1,4 +1,6 @@
-export type FailureCode = "UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN";
+import { DEMO_READONLY_MESSAGE, isDemoReadOnlyError } from "@/server/auth/demo";
+
+export type FailureCode = "UNAUTHENTICATED" | "DEMO_READ_ONLY" | "FOLDER_NAME_TAKEN" | "UNKNOWN";
 
 export type Failure = { ok: false; message: string; code?: FailureCode };
 
@@ -23,6 +25,9 @@ export async function guard<T>(run: () => Promise<T>, options: Options): Promise
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHENTICATED") {
       return { ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" };
+    }
+    if (isDemoReadOnlyError(error)) {
+      return { ok: false, code: "DEMO_READ_ONLY", message: DEMO_READONLY_MESSAGE };
     }
     if (isFolderNameTaken(error)) {
       return { ok: false, code: "FOLDER_NAME_TAKEN", message: "已存在同名文件夹" };

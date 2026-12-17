@@ -81,6 +81,7 @@ export function MemosView({
   initialTotal = initialState.view === "inbox" ? initialInboxTotal : initialState.view === "done" ? initialDoneTotal : initialState.view === "note" ? initialNoteTotal : initialInboxTotal + initialDoneTotal + initialNoteTotal,
   initialReady = true,
   initialToday,
+  isDemo = false,
 }: {
   userId: string;
   email: string;
@@ -97,6 +98,7 @@ export function MemosView({
   initialReady?: boolean;
   /** 服务端按 Asia/Shanghai 算出的“今日”区间和计数；与设备当天一致时，挂载时不再请求汇总。 */
   initialToday?: { range: MemoDateRange; total: number };
+  isDemo?: boolean;
 }) {
   const { dataset, patch, refresh, expired: sessionExpired, fresh } = useMemoDataset({ userId, initialDataset, initialFetchedAt });
   const local = dataset !== undefined;
@@ -419,7 +421,7 @@ export function MemosView({
     finishWrite(memo);
   }
 
-  const outbox = useMemoOutbox(userId, handleSaved);
+  const outbox = useMemoOutbox(userId, handleSaved, { readOnly: isDemo });
 
   async function handleStatus(memo: Memo, nextStatus: "inbox" | "done") {
     if (memo.status === "note" || memo.status === nextStatus || pendingStatusesRef.current.has(memo.id) || pendingPinsRef.current.has(memo.id)) return;
@@ -637,12 +639,14 @@ export function MemosView({
 
   async function renameTag(from: string, to: string) {
     if (!managingTags) return { ok: false as const, message: "请重新打开标签管理后重试" };
-    try {
-      const pending = await listLocalMemos(userId);
-      if (pending.some((row) => (row.memo.status === "note" ? "note" : "todo") === managingTags)) {
-        return { ok: false as const, message: `还有待同步${managingTags === "note" ? "笔记" : "待办"}，请先完成云端同步后重试` };
-      }
-    } catch { return { ok: false as const, message: "本机队列暂时无法读取，请保留输入，恢复后重试" }; }
+    if (!isDemo) {
+      try {
+        const pending = await listLocalMemos(userId);
+        if (pending.some((row) => (row.memo.status === "note" ? "note" : "todo") === managingTags)) {
+          return { ok: false as const, message: `还有待同步${managingTags === "note" ? "笔记" : "待办"}，请先完成云端同步后重试` };
+        }
+      } catch { return { ok: false as const, message: "本机队列暂时无法读取，请保留输入，恢复后重试" }; }
+    }
     const result = await renameMemoTagAction({ type: managingTags, from, to });
     if (!result.ok) return result;
     broadcastChange(userId, "memos");
@@ -666,6 +670,7 @@ export function MemosView({
 
   return (
     <CollectionShell
+      isDemo={isDemo}
       sidebar={{
         kind: "memos", userId, email, settings, tags: [], memoTags: tagSuggestions, memoTagType: tagType,
         tag: tag ?? null, memosInbox: totals.inbox, memoTotals: totals, memoView: view,

@@ -11,5 +11,5 @@ export default async function PromptsPage({
 }) {
   const user = await requirePageUser();
   const data = await loadCollectionPageData(user.id, "prompt", await searchParams);
-  return <PromptsView key={user.id} userId={user.id} email={user.email} {...data} />;
+  return <PromptsView key={user.id} userId={user.id} email={user.email} isDemo={Boolean(user.isDemo)} {...data} />;
 }

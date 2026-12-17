@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { toastError } = vi.hoisted(() => ({
+const { toastError, toastInfo } = vi.hoisted(() => ({
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
-  toast: { error: toastError },
+  toast: { error: toastError, info: toastInfo },
 }));
 
 import { loginHref, notifyFailure } from "./action-feedback";
@@ -13,6 +14,7 @@ import { loginHref, notifyFailure } from "./action-feedback";
 describe("action feedback", () => {
   beforeEach(() => {
     toastError.mockReset();
+    toastInfo.mockReset();
     window.history.replaceState({}, "", "/sites?folder=design");
   });
 
@@ -38,6 +40,13 @@ describe("action feedback", () => {
     notifyFailure({ message: "已存在同名文件夹", code: "FOLDER_NAME_TAKEN" });
 
     expect(toastError).toHaveBeenCalledWith("已存在同名文件夹");
+  });
+
+  it("uses an info toast for demo read-only responses", () => {
+    notifyFailure({ message: "演示模式仅支持浏览，无法保存修改", code: "DEMO_READ_ONLY" });
+
+    expect(toastInfo).toHaveBeenCalledWith("演示模式仅支持浏览，无法保存修改");
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("keeps the current path and query in the login link", () => {

@@ -155,4 +155,41 @@ describe("GET /api/sites", () => {
     expect(await (await GET(request({ op: "localBookmarks", id }))).json())
       .toEqual({ ok: false, message: "读取本机书签失败，请改用导出的 HTML 文件" });
   });
+
+  it("blocks external preview, batch import metadata, and local bookmark reads for demo accounts", async () => {
+    mocks.requireUser.mockResolvedValue({
+      id: "demo-1",
+      email: "demo@example.com",
+      isDemo: true,
+    });
+
+    const previewRes = await GET(request({ op: "preview", url: "https://example.com/" }));
+    expect(await previewRes.json()).toEqual({
+      ok: false,
+      message: "演示模式仅支持浏览，无法保存修改",
+    });
+
+    const importMetaRes = await GET(request({
+      op: "importMeta",
+      urls: ["https://example.com/a", "https://example.com/b"],
+    }));
+    expect(await importMetaRes.json()).toEqual({
+      ok: false,
+      message: "演示模式仅支持浏览，无法保存修改",
+    });
+
+    const localSourcesRes = await GET(request({ op: "localSources" }));
+    expect(await localSourcesRes.json()).toEqual({ ok: true, sources: [] });
+
+    const localBookmarksRes = await GET(request({ op: "localBookmarks", id: "Chrome|Default" }));
+    expect(await localBookmarksRes.json()).toEqual({
+      ok: false,
+      message: "演示模式仅支持浏览，无法保存修改",
+    });
+
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.quota).not.toHaveBeenCalled();
+    expect(mocks.sources).not.toHaveBeenCalled();
+    expect(mocks.localFile).not.toHaveBeenCalled();
+  });
 });

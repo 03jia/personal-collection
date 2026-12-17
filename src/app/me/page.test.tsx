@@ -38,6 +38,7 @@ it("authenticates /me before reading the current user's public snapshot and libr
     email: "test@example.com",
     settings,
     memosInbox: 3,
+    isDemo: false,
     stats: {
       sites: 12,
       skills: 5,

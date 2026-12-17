@@ -27,6 +27,7 @@ export default async function MemosPage({ searchParams }: {
         key={user.id}
         userId={user.id}
         email={user.email}
+        isDemo={Boolean(user.isDemo)}
         settings={settings}
         initialDataset={dataset}
         initialFetchedAt={Date.now()}
@@ -60,6 +61,7 @@ export default async function MemosPage({ searchParams }: {
       key={user.id}
       userId={user.id}
       email={user.email}
+      isDemo={Boolean(user.isDemo)}
       settings={settings}
       initialFetchedAt={Date.now()}
       initialItems={items}

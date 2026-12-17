@@ -11,7 +11,11 @@ const {
   deleteMemoMock,
   renameMemoTagMock,
 } = vi.hoisted(() => ({
-  requireUserMock: vi.fn(async () => ({ id: "11111111-1111-4111-8111-111111111111" })),
+  requireUserMock: vi.fn(
+    async (): Promise<{ id: string; email?: string; isDemo?: boolean }> => ({
+      id: "11111111-1111-4111-8111-111111111111",
+    }),
+  ),
   revalidatePathMock: vi.fn(),
   createMemoMock: vi.fn(),
   syncMemoMock: vi.fn(),
@@ -23,7 +27,13 @@ const {
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
-vi.mock("@/server/auth/session", () => ({ requireUser: requireUserMock }));
+vi.mock("@/server/auth/session", async () => {
+  const { assertWritableUser } = await import("@/server/auth/demo");
+  return {
+    requireUser: requireUserMock,
+    requireWritableUser: async () => assertWritableUser(await requireUserMock()),
+  };
+});
 vi.mock("@/server/db/memos", () => ({
   createMemo: createMemoMock,
   syncMemo: syncMemoMock,
@@ -301,5 +311,15 @@ describe("memos actions", () => {
     expect(createMemoMock).not.toHaveBeenCalled();
     expect(updateMemoMock).not.toHaveBeenCalled();
     expect(syncMemoMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks demo accounts from creating memos", async () => {
+    requireUserMock.mockResolvedValueOnce({ id: userId, email: "demo@example.com", isDemo: true });
+    await expect(createMemoAction({ body: "演示写操作" })).resolves.toEqual({
+      ok: false,
+      code: "DEMO_READ_ONLY",
+      message: "演示模式仅支持浏览，无法保存修改",
+    });
+    expect(createMemoMock).not.toHaveBeenCalled();
   });
 });

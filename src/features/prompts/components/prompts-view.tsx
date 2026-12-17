@@ -38,6 +38,7 @@ type Props = {
   stats: { total: number; thisWeek: number };
   unfiledCount: number;
   memosInbox: number;
+  isDemo?: boolean;
 };
 
 export function PromptsView(props: Props) {
@@ -128,6 +129,7 @@ export function PromptsView(props: Props) {
   const filtered = Boolean(folder || tag || q);
   return (
     <CollectionShell
+      isDemo={props.isDemo}
       sidebar={{
         kind: "prompt", userId, email, settings, memosInbox, folders, tags, stats, unfiledCount, folder, tag, sort,
         onFolder: chooseFolder, onFoldersChanged: () => void saved(),

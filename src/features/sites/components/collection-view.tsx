@@ -68,6 +68,7 @@ type Props = {
   unfiledCount: number;
   memosInbox?: number;
   stats: { total: number; thisWeek: number };
+  isDemo?: boolean;
 };
 
 const SITE_URL_FALLBACK: CollectionUrlState = {
@@ -285,6 +286,7 @@ export function CollectionView(props: Props) {
 
   return (
     <CollectionShell
+      isDemo={props.isDemo}
       groups={groups}
       pending={loading}
       sidebar={{

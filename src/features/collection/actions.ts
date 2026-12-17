@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { collectionKindMeta, collectionKinds, type CollectionKind } from "@/lib/kinds";
-import { requireUser } from "@/server/auth/session";
+import { requireWritableUser } from "@/server/auth/session";
 import { guard, type Failure } from "./action-guard";
 import type { SortKey } from "@/server/db/bookmarks";
 import { deleteTag, renameTag } from "@/server/db/tags";
@@ -24,7 +24,7 @@ export async function renameTagAction(
   to: string,
 ): Promise<{ ok: true; updated: number } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsedKind = kindSchema.safeParse(kind);
     const parsedFrom = tagSchema.safeParse(from);
     const parsedTo = tagSchema.safeParse(to);
@@ -49,7 +49,7 @@ export async function deleteTagAction(
   name: string,
 ): Promise<{ ok: true; updated: number } | Failure> {
   return run(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsedKind = kindSchema.safeParse(kind);
     const parsedName = tagSchema.safeParse(name);
     if (!parsedKind.success || !parsedName.success) {

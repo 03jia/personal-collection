@@ -1,6 +1,8 @@
+import { NextResponse } from "next/server";
 import { redirect } from "next/navigation";
 import { exportCollection } from "@/server/db/bookmarks";
 import { exportMemos } from "@/server/db/memos";
+import { DEMO_READONLY_MESSAGE } from "@/server/auth/demo";
 import { getSessionUser } from "@/server/auth/session";
 import {
   buildBookmarksHtml,
@@ -15,6 +17,12 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const user = await getSessionUser();
   if (!user) redirect("/login");
+  if (user.isDemo) {
+    return NextResponse.json(
+      { error: DEMO_READONLY_MESSAGE },
+      { status: 403, headers: { "cache-control": "private, no-store, max-age=0" } },
+    );
+  }
 
   const format: ExportFormat =
     new URL(request.url).searchParams.get("format") === "html" ? "html" : "json";

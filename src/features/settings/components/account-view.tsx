@@ -12,6 +12,7 @@ import {
 import { Brand } from "@/components/brand";
 import { lazyDialog } from "@/components/lazy-dialog";
 import { Topbar } from "@/components/topbar";
+import { DemoBanner } from "@/features/auth/components/demo-banner";
 import { AppDock } from "@/features/collection/components/app-dock";
 import { LogoutButton } from "@/features/collection/components/logout-button";
 import { PwaInstallSection } from "@/features/pwa/pwa-install-section";
@@ -70,12 +71,14 @@ export function AccountView({
   settings,
   memosInbox,
   stats,
+  isDemo = false,
 }: {
   userId: string;
   email: string;
   settings: PublicSettings;
   memosInbox: number;
   stats?: AccountStats;
+  isDemo?: boolean;
 }) {
   const [theme, setTheme] = useState<ThemePreference>("system");
   const [tab, setTab] = useState<(typeof settingsCards)[number]["key"] | null>(null);
@@ -110,6 +113,7 @@ export function AccountView({
         </div>
       </Topbar>
       <main id="main" className="account-page page-content mx-auto w-full max-w-3xl">
+        {isDemo && <DemoBanner />}
         <h1 className="font-display text-4xl">我的</h1>
 
         <section className="account-card account-profile-card mt-5" aria-label="个人资料">
@@ -215,10 +219,12 @@ export function AccountView({
           <div className="account-session-info">
             <h2 className="account-session-title">当前设备会话</h2>
             <p className="account-session-desc">
-              退出前会自动检查未同步随记；本机待同步记录会保留。
+              {isDemo
+                ? "当前为只读演示会话，退出后将返回登录页。"
+                : "退出前会自动检查未同步随记；本机待同步记录会保留。"}
             </p>
           </div>
-          <LogoutButton variant="text" className="account-logout-btn" />
+          <LogoutButton variant="text" className="account-logout-btn" skipLocalCheck={isDemo} />
         </section>
 
         {tab && (

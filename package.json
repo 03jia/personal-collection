@@ -13,6 +13,7 @@
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
     "user:reset": "node --env-file=.env.local scripts/user.mjs reset",
     "user:delete": "node --env-file=.env.local scripts/user.mjs delete",
+    "demo:seed": "node --env-file=.env.local scripts/seed-demo.mjs",
     "test": "vitest run"
   },
   "dependencies": {

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/server/auth/session";
+import { requireWritableUser } from "@/server/auth/session";
 import {
   createMemo,
   syncMemo,
@@ -45,7 +45,7 @@ function notFound(): Failure {
 
 export async function renameMemoTagAction(input: unknown): Promise<ActionResult<{ updated: number }>> {
   return guard(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = renameMemoTagSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "请检查标签类型与名称：名称为 1–20 个字符" };
     const { type, from, to } = parsed.data;
@@ -58,7 +58,7 @@ export async function renameMemoTagAction(input: unknown): Promise<ActionResult<
 
 export async function syncMemoAction(input: unknown): Promise<ActionResult<{ memo: Memo }>> {
   return guard(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     const parsed = syncMemoSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "本机记录格式不正确，请导出备份后检查正文、标签与记录时间" };
     const { clientId, expectedUserId, createdAt, title, body, tags, status, sourceUrl } = parsed.data;
@@ -78,7 +78,7 @@ export async function createMemoAction(
 ): Promise<ActionResult<{ memo: Memo }>> {
   return guard(
     async () => {
-      const user = await requireUser();
+      const user = await requireWritableUser();
       const parsed = createMemoSchema.safeParse(input);
       if (!parsed.success) return { ok: false as const, message: "请检查正文、标签与记录类型：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符" };
 
@@ -107,7 +107,7 @@ export async function updateMemoAction(
 ): Promise<ActionResult<{ memo: Memo }>> {
   return guard(
     async () => {
-      const user = await requireUser();
+      const user = await requireWritableUser();
       if (!idSchema.safeParse(id).success) return notFound();
       const parsed = updateMemoSchema.safeParse(input);
       if (!parsed.success) return { ok: false as const, message: "请检查正文与标签：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符" };
@@ -132,7 +132,7 @@ export async function setMemoStatusAction(
 ): Promise<ActionResult<{ memo: Memo }>> {
   return guard(
     async () => {
-      const user = await requireUser();
+      const user = await requireWritableUser();
       if (!idSchema.safeParse(id).success) return notFound();
       const parsed = z.enum(["inbox", "done"]).safeParse(status);
       if (!parsed.success) return { ok: false as const, message: "随记状态不正确" };
@@ -148,7 +148,7 @@ export async function setMemoStatusAction(
 export async function deleteMemoAction(id: string): Promise<ActionResult> {
   return guard(
     async () => {
-      const user = await requireUser();
+      const user = await requireWritableUser();
       if (!idSchema.safeParse(id).success) return notFound();
       if (!(await deleteMemo(user.id, id))) return notFound();
       revalidateMemoPaths();
@@ -160,7 +160,7 @@ export async function deleteMemoAction(id: string): Promise<ActionResult> {
 
 export async function setMemoPinnedAction(id: string, pinned: unknown): Promise<ActionResult<{ memo: Memo }>> {
   return guard(async () => {
-    const user = await requireUser();
+    const user = await requireWritableUser();
     if (!idSchema.safeParse(id).success) return notFound();
     const parsed = z.boolean().safeParse(pinned);
     if (!parsed.success) return { ok: false as const, message: "置顶状态不正确" };

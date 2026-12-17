@@ -20,7 +20,13 @@ const mocks = vi.hoisted(() => ({
   getAiSettings: vi.fn(),
 }));
 
-vi.mock("@/server/auth/session", () => ({ requireUser: mocks.requireUser }));
+vi.mock("@/server/auth/session", async () => {
+  const { assertWritableUser } = await import("@/server/auth/demo");
+  return {
+    requireUser: mocks.requireUser,
+    requireWritableUser: async () => assertWritableUser(await mocks.requireUser()),
+  };
+});
 vi.mock("@/server/auth/rate-limit", () => ({
   consumeRateLimit: mocks.consumeRateLimit,
   consumeFetchQuota: mocks.consumeFetchQuota,
@@ -194,5 +200,16 @@ describe("generateTitleAction", () => {
   it.each(["## 标题：信息不足", "标题："])("does not return unusable output %s", async reply => {
     mocks.generateIntro.mockResolvedValueOnce(reply);
     expect(await generateTitleAction(input)).toEqual({ ok: false, message: "正文信息不足，无法提取标题，请手动填写" });
+  });
+
+  it("blocks demo accounts from AI and settings write actions", async () => {
+    mocks.requireUser.mockResolvedValueOnce({ id: user.id, email: "demo@example.com", isDemo: true });
+    expect(await generateTitleAction(input)).toEqual({
+      ok: false,
+      code: "DEMO_READ_ONLY",
+      message: "演示模式仅支持浏览，无法保存修改",
+    });
+    expect(mocks.resolveActiveAccount).not.toHaveBeenCalled();
+    expect(mocks.generateIntro).not.toHaveBeenCalled();
   });
 });

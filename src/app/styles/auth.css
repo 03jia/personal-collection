@@ -212,6 +212,42 @@
   }
 }
 
+.auth-demo-wrap {
+  margin-top: 8px;
+  display: flex;
+  justify-content: center;
+}
+
+.auth-demo-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border) 94%, transparent);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  box-shadow: var(--inner-highlight);
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+@media (hover: hover) {
+  .auth-demo-link:hover {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--ink) 28%, var(--border));
+    background: var(--surface);
+    color: var(--ink);
+  }
+}
+
 /* ---------- AuthShell (/forgot, /reset, /verify) ---------- */
 
 .auth-shell-page {
@@ -585,12 +621,14 @@
   .auth-bookplate .btn-primary,
   .auth-forgot-link,
   .auth-switch-btn,
+  .auth-demo-link,
   .auth-back-pill {
     transition: none;
   }
 
   .desk-card:hover,
-  .auth-bookplate .btn-primary:hover {
+  .auth-bookplate .btn-primary:hover,
+  .auth-demo-link:hover {
     transform: none;
   }
 }

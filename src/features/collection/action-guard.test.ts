@@ -24,6 +24,24 @@ describe("guard", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("maps DEMO_READ_ONLY without logging", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await guard(
+      async () => {
+        throw new Error("DEMO_READ_ONLY");
+      },
+      { scope: "test" },
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      code: "DEMO_READ_ONLY",
+      message: "演示模式仅支持浏览，无法保存修改",
+    });
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("maps folder name conflicts without logging", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
