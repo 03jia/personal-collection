@@ -549,6 +549,7 @@
   padding-top: env(safe-area-inset-top);
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
   transition:
     background-color 260ms ease,
     box-shadow 260ms ease,
@@ -561,8 +562,17 @@
 }
 
 @media (max-width: 767px) {
-  .topbar {
+  .topbar,
+  .topbar[data-scrolled="true"] {
     background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transition: none;
+    transform: translateZ(0);
+  }
+
+  .topbar[data-scrolled="true"] {
+    box-shadow: 0 12px 24px -22px color-mix(in srgb, var(--ink) 55%, transparent);
   }
 }
 

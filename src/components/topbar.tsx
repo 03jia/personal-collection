@@ -19,7 +19,7 @@ export function Topbar({ className, children }: { className?: string; children: 
     <header
       data-scrolled={scrolled}
       className={cn(
-        "topbar sticky top-0 z-20 border-b border-border/80 bg-bg/80 backdrop-blur-xl",
+        "topbar sticky top-0 z-20 border-b border-border/80",
         className,
       )}
     >
