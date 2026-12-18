@@ -61,7 +61,6 @@ export function MemoCapture({
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState(false);
-  const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
@@ -69,6 +68,7 @@ export function MemoCapture({
   const titleId = useId();
   const titleInputId = useId();
   const bodyInputId = useId();
+  const tagInputId = useId();
   const hintId = useId();
   const draftHintId = useId();
 
@@ -84,10 +84,6 @@ export function MemoCapture({
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
   }, [active, body, previewing]);
-
-  useEffect(() => {
-    setTagPickerOpen(false);
-  }, [active]);
 
   async function extractTitle() {
     if (generating || saving) return;
@@ -125,7 +121,6 @@ export function MemoCapture({
         return;
       }
       clearDraft();
-      setTagPickerOpen(false);
       onSaved?.();
     } catch {
       notifyFailure({ message: "本机暂时无法保存，请保留当前输入后重试" });
@@ -194,17 +189,19 @@ export function MemoCapture({
         />
       </div>
       {sourceUrl && <p className="memo-capture-source"><ArrowUpRightIcon size={14} />来源：{siteDomain(sourceUrl)}</p>}
-      <MemoTagPicker
-        tags={tags}
-        suggestions={tagSuggestions}
-        onChange={setTags}
-        onTagCreated={onTagCreated}
-        disabled={saving || generating || !ready}
-        draftHintId={draftHintId}
-        storageStatus={storageStatus}
-        open={tagPickerOpen}
-        onOpenChange={setTagPickerOpen}
-      />
+      <div className="mt-4">
+        <label htmlFor={tagInputId} className="form-label">标签</label>
+        <MemoTagPicker
+          id={tagInputId}
+          tags={tags}
+          suggestions={tagSuggestions}
+          onChange={setTags}
+          onTagCreated={onTagCreated}
+          disabled={saving || generating || !ready}
+          draftHintId={draftHintId}
+          storageStatus={storageStatus}
+        />
+      </div>
 
       <div className="memo-capture-footer">
         <p id={hintId} className="memo-capture-hint">

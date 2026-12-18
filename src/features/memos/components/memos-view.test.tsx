@@ -161,19 +161,16 @@ describe("MemosView tags", () => {
     render(<MemosView initialItems={[memo]} initialInboxTotal={1} initialDoneTotal={0}
       initialTags={[{ type: "note", name: "灵感", count: 2 }, { type: "todo", name: "任务", count: 3 }]} />);
     const sheet = await compose(user);
-    await user.click(sheet.getByRole("button", { name: "添加标签" }));
-    expect(sheet.getByRole("button", { name: "选择标签 灵感" })).toBeInTheDocument();
-    expect(sheet.queryByRole("button", { name: "选择标签 任务" })).not.toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "灵感" })).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "任务" })).not.toBeInTheDocument();
     await user.click(within(sheet.getByRole("group", { name: "记录入口" })).getByRole("button", { name: "添加待办" }));
-    await user.click(sheet.getByRole("button", { name: "添加标签" }));
-    expect(sheet.getByRole("button", { name: "选择标签 任务" })).toBeInTheDocument();
-    expect(sheet.queryByRole("button", { name: "选择标签 灵感" })).not.toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "任务" })).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "灵感" })).not.toBeInTheDocument();
     await closeCompose(user);
     await user.click(screen.getByRole("button", { name: "编辑" }));
     const dialog = within(screen.getByRole("dialog", { name: "编辑随记" }));
-    await user.click(dialog.getByRole("button", { name: "添加标签" }));
-    expect(dialog.getByRole("button", { name: "选择标签 任务" })).toBeInTheDocument();
-    expect(dialog.queryByRole("button", { name: "选择标签 灵感" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "任务" })).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "灵感" })).not.toBeInTheDocument();
   });
 
   it("renames only the selected tag category and moves the active filter to its new name", async () => {
@@ -222,15 +219,13 @@ describe("MemosView tags", () => {
     );
 
     const sheet = await compose(user);
-    await user.click(sheet.getByRole("button", { name: "添加标签" }));
     await user.type(sheet.getByRole("textbox", { name: "添加随记标签" }), "临时信息{Enter}");
     await user.type(sheet.getByRole("textbox", { name: "待办事项" }), "周一交水费");
     await user.click(screen.getByRole("button", { name: "添加待办" }));
 
     await expectComposeClosed();
     await compose(user);
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    expect(await screen.findByRole("button", { name: "选择标签 临时信息" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "临时信息" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "待办事项" })).toHaveValue("");
   });
 
@@ -273,8 +268,7 @@ describe("MemosView tags", () => {
     await user.click(screen.getByRole("button", { name: "编辑" }));
     const dialog = within(await screen.findByRole("dialog", { name: "编辑随记" }));
     await user.click(dialog.getByRole("button", { name: "移除标签 待办" }));
-    await user.click(dialog.getByRole("button", { name: "添加标签" }));
-    await user.click(dialog.getByRole("button", { name: "选择标签 阅读" }));
+    await user.click(dialog.getByRole("button", { name: "阅读" }));
     await user.click(dialog.getByRole("button", { name: "保存" }));
 
     expect(updateMemoAction).toHaveBeenCalledWith(memo.id, {
@@ -1256,7 +1250,6 @@ describe("MemosView notes and actions", () => {
     const noteInput = sheet.getByRole("textbox", { name: "笔记正文" });
     expect(noteInput).toHaveFocus();
     await user.type(noteInput, "笔记草稿");
-    await user.click(sheet.getByRole("button", { name: "添加标签" }));
     await user.type(sheet.getByRole("textbox", { name: "添加随记标签" }), "灵感{Enter}");
     await user.click(entries.getByRole("button", { name: "添加待办" }));
     const todoInput = sheet.getByRole("textbox", { name: "待办事项" });
@@ -1265,7 +1258,6 @@ describe("MemosView notes and actions", () => {
     expect(entries.getByRole("button", { name: "添加待办" })).toHaveFocus();
     expect(sheet.queryByRole("button", { name: "移除标签 灵感" })).not.toBeInTheDocument();
     await user.type(todoInput, "待办草稿");
-    await user.click(sheet.getByRole("button", { name: "添加标签" }));
     await user.type(sheet.getByRole("textbox", { name: "添加随记标签" }), "任务{Enter}");
     await user.click(entries.getByRole("button", { name: "写笔记" }));
     expect(noteInput).toHaveValue("笔记草稿");

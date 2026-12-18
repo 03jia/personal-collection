@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { WarningIcon } from "@/components/icons";
 
 export default function ErrorPage({
@@ -10,9 +11,19 @@ export default function ErrorPage({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const router = useRouter();
+  const [retrying, startTransition] = useTransition();
+
   useEffect(() => {
     console.error(error);
   }, [error]);
+
+  function handleRetry() {
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
+  }
 
   return (
     <main className="app-bg flex min-h-screen items-center justify-center px-6 py-12">
@@ -28,8 +39,13 @@ export default function ErrorPage({
           <p className="mt-3 font-mono text-xs text-muted">错误编号 {error.digest}</p>
         )}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-          <button type="button" onClick={reset} className="btn btn-primary">
-            重试
+          <button
+            type="button"
+            onClick={handleRetry}
+            disabled={retrying}
+            className="btn btn-primary disabled:opacity-60"
+          >
+            {retrying ? "重试中…" : "重试"}
           </button>
           <a href="/sites" className="btn btn-secondary">
             回到收藏

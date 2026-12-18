@@ -24,7 +24,7 @@ export function SettingsSecurityTab({
   handleChangePassword,
 }: Props) {
   return (
-    <div className="mt-5">
+    <div>
       <p className="text-[12.5px] leading-relaxed text-muted">
         修改登录密码，保存后立即生效。账号邮箱已验证，其它设备保持登录。
       </p>

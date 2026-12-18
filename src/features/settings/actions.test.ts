@@ -212,4 +212,32 @@ describe("generateTitleAction", () => {
     expect(mocks.resolveActiveAccount).not.toHaveBeenCalled();
     expect(mocks.generateIntro).not.toHaveBeenCalled();
   });
+
+  it("rejects external avatar URLs in updateProfileAction while allowing local uploaded avatars or null", async () => {
+    const { updateProfileAction } = await import("./actions");
+
+    expect(
+      await updateProfileAction({
+        displayName: "小林",
+        avatarUrl: "https://example.com/avatar.png",
+      }),
+    ).toEqual({
+      ok: false,
+      message: "请通过上传头像更新头像",
+    });
+
+    expect(
+      await updateProfileAction({
+        displayName: "小林",
+        avatarUrl: "/api/avatar?v=0123456789ab",
+      }),
+    ).toEqual({ ok: true });
+
+    expect(
+      await updateProfileAction({
+        displayName: "小林",
+        avatarUrl: null,
+      }),
+    ).toEqual({ ok: true });
+  });
 });

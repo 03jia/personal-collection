@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
@@ -8,6 +9,7 @@ import { Modal } from "@/components/modal";
 import { notifyFailure } from "@/lib/action-feedback";
 import { getThemePreference, setThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { AvatarCropError, compressAvatarFile } from "./avatar-crop";
 import {
   addAiAccountAction,
   changePasswordAction,
@@ -43,6 +45,7 @@ export function SettingsDialog({
   initialTab?: Tab;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const titleId = useId();
   const [tab, setTab] = useState<Tab>(initialTab);
   const [theme, setTheme] = useState<ThemePreference>("system");
@@ -53,6 +56,7 @@ export function SettingsDialog({
 
   const [displayName, setDisplayName] = useState(settings.displayName ?? "");
   const [avatarUrl, setAvatarUrl] = useState(settings.avatarUrl ?? "");
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [aiStatus, setAiStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -103,6 +107,41 @@ export function SettingsDialog({
     if (!result.ok) return notifyFailure(result);
     if (!result.value) return toast.error("读取账户失败，请重新打开设置");
     applyAccounts(result.value.accounts, result.value.activeId);
+  }
+
+  function handleRemoveAvatar() {
+    setAvatarUrl("");
+  }
+
+  async function handleUploadAvatar(file: File) {
+    setUploadingAvatar(true);
+    try {
+      const compressed = await compressAvatarFile(file);
+      const body = new FormData();
+      body.append("file", compressed);
+
+      const response = await fetch("/api/avatar", { method: "POST", body });
+      const data = (await response.json().catch(() => null)) as
+        | { ok: true; avatarUrl: string }
+        | { ok: false; code?: string; message?: string }
+        | null;
+
+      if (!response.ok || !data || !data.ok) {
+        notifyFailure({
+          message: (data && !data.ok && data.message) || "头像上传失败，请稍后重试",
+          code: data && !data.ok ? data.code : undefined,
+        });
+        return;
+      }
+
+      setAvatarUrl(data.avatarUrl);
+      router.refresh();
+      toast.success("头像已更新");
+    } catch (error) {
+      toast.error(error instanceof AvatarCropError ? error.message : "头像上传失败，请稍后重试");
+    } finally {
+      setUploadingAvatar(false);
+    }
   }
 
   async function handleSaveProfile() {
@@ -212,114 +251,120 @@ export function SettingsDialog({
 
   return (
     <Modal labelledBy={titleId} className="modal-backdrop" onEscape={onClose}>
-      <div className="modal-panel sheet-in max-w-[34rem]">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 id={titleId} className="modal-title">
-              设置
-            </h2>
-            <p className="modal-hint">维护个人资料、AI 生成偏好、安全与数据备份。</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="icon-button -mr-1 -mt-1"
-          >
-            <CloseIcon size={16} />
-          </button>
-        </div>
-
-        <div role="tablist" aria-label="设置分类" className="mt-5 flex gap-1 border-b border-border">
-          {(
-            [
-              ["profile", "个人资料"],
-              ["ai", "AI 设置"],
-              ["security", "安全"],
-              ["data", "数据"],
-            ] as const
-          ).map(([key, label]) => (
+      <div className="modal-panel modal-panel--settings sheet-in max-w-[34rem]">
+        <div className="settings-modal-header">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 id={titleId} className="modal-title">
+                设置
+              </h2>
+              <p className="modal-hint">维护个人资料、AI 生成偏好、安全与数据备份。</p>
+            </div>
             <button
-              key={key}
               type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={cn(
-                "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
-                tab === key
-                  ? "border-ink text-ink"
-                  : "border-transparent text-muted hover:text-ink",
-              )}
+              onClick={onClose}
+              aria-label="关闭"
+              className="icon-button -mr-1 -mt-1"
             >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {tab === "profile" ? (
-          <SettingsProfileTab
-            email={email}
-            displayName={displayName}
-            setDisplayName={setDisplayName}
-            avatarUrl={avatarUrl}
-            setAvatarUrl={setAvatarUrl}
-            savingProfile={savingProfile}
-            handleSaveProfile={handleSaveProfile}
-            theme={theme}
-            setTheme={setTheme}
-            setThemePreference={setThemePreference}
-          />
-        ) : tab === "ai" && aiStatus === "error" ? (
-          <div
-            role="alert"
-            className="mt-5 rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted"
-          >
-            <p>{aiError}</p>
-            <button type="button" onClick={() => setAiStatus("idle")} className="btn btn-secondary btn-sm mt-3">
-              重试
+              <CloseIcon size={16} />
             </button>
           </div>
-        ) : tab === "ai" && aiStatus !== "ready" ? (
-          <p
-            role="status"
-            className="mt-5 rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted"
-          >
-            正在读取 AI 设置…
-          </p>
-        ) : tab === "ai" ? (
-          <SettingsAiTab
-            accounts={accounts}
-            activeId={activeId}
-            busyId={busyId}
-            adding={adding}
-            keyInput={keyInput}
-            labelInput={labelInput}
-            savingKey={savingKey}
-            setAdding={setAdding}
-            setKeyInput={setKeyInput}
-            setLabelInput={setLabelInput}
-            setDeleteTarget={setDeleteTarget}
-            handleActivate={handleActivate}
-            handleTest={handleTest}
-            handleModelChange={handleModelChange}
-            handleRefreshModels={handleRefreshModels}
-            handleAddAccount={handleAddAccount}
-          />
-        ) : tab === "data" ? (
-          <SettingsDataTab />
-        ) : (
-          <SettingsSecurityTab
-            currentPassword={currentPassword}
-            setCurrentPassword={setCurrentPassword}
-            newPassword={newPassword}
-            setNewPassword={setNewPassword}
-            confirmPassword={confirmPassword}
-            setConfirmPassword={setConfirmPassword}
-            savingPassword={savingPassword}
-            handleChangePassword={handleChangePassword}
-          />
-        )}
+
+          <div role="tablist" aria-label="设置分类" className="mt-4 flex gap-1">
+            {(
+              [
+                ["profile", "个人资料"],
+                ["ai", "AI 设置"],
+                ["security", "安全"],
+                ["data", "数据"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={cn(
+                  "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
+                  tab === key
+                    ? "border-ink text-ink"
+                    : "border-transparent text-muted hover:text-ink",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-modal-body">
+          {tab === "profile" ? (
+            <SettingsProfileTab
+              email={email}
+              displayName={displayName}
+              setDisplayName={setDisplayName}
+              avatarUrl={avatarUrl}
+              onUploadAvatar={handleUploadAvatar}
+              onRemoveAvatar={handleRemoveAvatar}
+              uploadingAvatar={uploadingAvatar}
+              savingProfile={savingProfile}
+              handleSaveProfile={handleSaveProfile}
+              theme={theme}
+              setTheme={setTheme}
+              setThemePreference={setThemePreference}
+            />
+          ) : tab === "ai" && aiStatus === "error" ? (
+            <div
+              role="alert"
+              className="rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted"
+            >
+              <p>{aiError}</p>
+              <button type="button" onClick={() => setAiStatus("idle")} className="btn btn-secondary btn-sm mt-3">
+                重试
+              </button>
+            </div>
+          ) : tab === "ai" && aiStatus !== "ready" ? (
+            <p
+              role="status"
+              className="rounded-[14px] border border-dashed border-border px-4 py-5 text-center text-[12.5px] text-muted"
+            >
+              正在读取 AI 设置…
+            </p>
+          ) : tab === "ai" ? (
+            <SettingsAiTab
+              accounts={accounts}
+              activeId={activeId}
+              busyId={busyId}
+              adding={adding}
+              keyInput={keyInput}
+              labelInput={labelInput}
+              savingKey={savingKey}
+              setAdding={setAdding}
+              setKeyInput={setKeyInput}
+              setLabelInput={setLabelInput}
+              setDeleteTarget={setDeleteTarget}
+              handleActivate={handleActivate}
+              handleTest={handleTest}
+              handleModelChange={handleModelChange}
+              handleRefreshModels={handleRefreshModels}
+              handleAddAccount={handleAddAccount}
+            />
+          ) : tab === "data" ? (
+            <SettingsDataTab />
+          ) : (
+            <SettingsSecurityTab
+              currentPassword={currentPassword}
+              setCurrentPassword={setCurrentPassword}
+              newPassword={newPassword}
+              setNewPassword={setNewPassword}
+              confirmPassword={confirmPassword}
+              setConfirmPassword={setConfirmPassword}
+              savingPassword={savingPassword}
+              handleChangePassword={handleChangePassword}
+            />
+          )}
+        </div>
       </div>
 
       {deleteTarget && (

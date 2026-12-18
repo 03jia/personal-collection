@@ -233,3 +233,25 @@ it("starts progress only when leaving the active Dock page", () => {
   fireEvent.click(screen.getByRole("link", { name: "AI" }));
   expect(startNavigationProgress).toHaveBeenCalledOnce();
 });
+
+it("renders mini UserAvatar in the Me tab when avatar prop is provided and falls back to UserIcon otherwise", () => {
+  const { rerender } = render(<AppDock active="site" />);
+  const meLinkDefault = screen.getByRole("link", { name: "我的" });
+  expect(meLinkDefault.querySelector(".dock-avatar")).toBeNull();
+  expect(meLinkDefault.querySelector("svg")).not.toBeNull();
+
+  rerender(
+    <AppDock
+      active="me"
+      avatar={{ name: "书桌", email: "desk@example.com", avatarUrl: null }}
+    />,
+  );
+  const meLinkAvatar = screen.getByRole("link", { name: "我的" });
+  const avatar = meLinkAvatar.querySelector(".dock-avatar") as HTMLElement;
+  expect(avatar).not.toBeNull();
+  expect(avatar).toHaveClass("is-active", "md:hidden");
+  expect(avatar).toHaveTextContent("书");
+  const desktopIcon = meLinkAvatar.querySelector("svg");
+  expect(desktopIcon).not.toBeNull();
+  expect(desktopIcon).toHaveClass("hidden", "md:block");
+});

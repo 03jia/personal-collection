@@ -54,7 +54,6 @@ describe.each([
     const user = userEvent.setup();
     const first = render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
     await user.type(screen.getByRole("textbox", { name: inputName }), "刷新前的记录");
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "恢复标签{Enter}");
     first.unmount();
     render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
@@ -173,7 +172,6 @@ describe.each([
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
     const tagInput = screen.getByRole("textbox", { name: "添加随记标签" });
     await user.type(tagInput, "临时信息");
     await user.keyboard("{Enter}");
@@ -182,8 +180,7 @@ describe.each([
     expect(tagInput).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "移除标签 临时信息" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "选择标签 待办" }));
-    await user.click(screen.getByRole("button", { name: "完成标签选择" }));
+    await user.click(screen.getByRole("button", { name: "待办" }));
     const bodyInput = screen.getByRole("textbox", { name: inputName });
     await user.type(bodyInput, "周一交水费");
     await user.click(screen.getByRole("button", { name: saveName }));
@@ -201,7 +198,6 @@ describe.each([
     action.mockResolvedValueOnce({ ok: false, message: "请稍后重试" });
     render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
 
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "待办{Enter}");
     const bodyInput = screen.getByRole("textbox", { name: inputName });
     await user.type(bodyInput, "周一交水费");
@@ -211,8 +207,6 @@ describe.each([
     expect(bodyInput).toHaveValue("周一交水费");
     expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
     expect(bodyInput).not.toHaveFocus();
-    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
     expect(screen.getByRole("textbox", { name: "添加随记标签" })).toHaveValue("");
     expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
   });
@@ -229,34 +223,28 @@ describe.each([
     expect(input).toHaveAccessibleDescription(/Enter 换行 点击按钮保存/);
   });
 
-  it("collapses the tag panel after a successful save", async () => {
+  it("clears selected tags after a successful save", async () => {
     const user = userEvent.setup();
     render(<Capture userId={memo.userId} saveLocal={saveLocal} />);
 
-    await user.type(screen.getByRole("textbox", { name: inputName }), "保存后收起标签面板");
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.type(screen.getByRole("textbox", { name: inputName }), "保存后清空已选标签");
     await user.type(screen.getByRole("textbox", { name: "添加随记标签" }), "待办{Enter}");
-    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "移除标签 待办" })).toBeInTheDocument();
 
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: saveName })); });
 
     expect(saveLocal).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "移除标签 待办" })).not.toBeInTheDocument();
   });
 
-  it("collapses the tag panel when the capture is switched away", async () => {
-    const user = userEvent.setup();
+  it("keeps focus stable when the capture is switched back to active", () => {
     const { rerender } = render(<Capture userId={memo.userId} saveLocal={saveLocal} active />);
-
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    expect(screen.getByRole("textbox", { name: "添加随记标签" })).toBeInTheDocument();
+    const tagInput = screen.getByRole("textbox", { name: "添加随记标签" });
 
     rerender(<Capture userId={memo.userId} saveLocal={saveLocal} active={false} />);
-    expect(screen.queryByRole("textbox", { name: "添加随记标签" })).not.toBeInTheDocument();
-    const trigger = screen.getByRole("button", { name: "添加标签" });
-    trigger.focus();
+    tagInput.focus();
     rerender(<Capture userId={memo.userId} saveLocal={saveLocal} active />);
-    expect(trigger).toHaveFocus();
+    expect(tagInput).toHaveFocus();
     expect(screen.getByRole("textbox", { name: inputName })).not.toHaveFocus();
   });
 

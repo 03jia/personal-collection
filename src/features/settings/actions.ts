@@ -25,7 +25,7 @@ import { findUserById, updatePasswordHash } from "@/server/db/users";
 import { deleteUserAuthTokens } from "@/server/db/auth-tokens";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
 import { parseSkillMeta } from "@/lib/kinds";
-import { isHttpUrl, normalizeUrl } from "@/lib/validation";
+import { isLocalAvatarUrl, normalizeUrl } from "@/lib/validation";
 import { fetchSiteContent, PreviewError } from "@/features/sites/preview";
 import {
   fetchSkillDetail,
@@ -93,6 +93,8 @@ function revalidateSettings() {
   revalidatePath("/sites");
   revalidatePath("/ai/skills");
   revalidatePath("/ai/prompts");
+  revalidatePath("/memos");
+  revalidatePath("/me");
 }
 
 const run = <T,>(fn: () => Promise<T>) =>
@@ -110,8 +112,8 @@ export async function updateProfileAction(raw: unknown): Promise<Result> {
 
     const displayName = parsed.data.displayName?.trim() || null;
     const avatarUrl = parsed.data.avatarUrl?.trim() || null;
-    if (avatarUrl && !isHttpUrl(avatarUrl)) {
-      return { ok: false as const, message: "头像链接需为 http/https 地址" };
+    if (avatarUrl && !isLocalAvatarUrl(avatarUrl)) {
+      return { ok: false as const, message: "请通过上传头像更新头像" };
     }
 
     await saveProfile(user.id, { displayName, avatarUrl });

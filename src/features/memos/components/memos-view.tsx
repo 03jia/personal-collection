@@ -1041,8 +1041,9 @@ function MemoEditDialog({
             placeholder="可选，http:// 或 https://"
             className="field"
           />
-          <p className="form-label mt-5">标签 <span className="font-normal opacity-60">· 最多 8 个</span></p>
+          <label htmlFor="memo-edit-tag" className="form-label mt-5">标签 <span className="font-normal opacity-60">· 最多 8 个</span></label>
           <MemoTagPicker
+            id="memo-edit-tag"
             tags={tags}
             suggestions={tagSuggestions}
             onChange={setTags}

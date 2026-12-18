@@ -2,7 +2,7 @@
 
 export function SettingsDataTab() {
   return (
-    <div className="mt-5 space-y-2">
+    <div className="space-y-3">
       <p className="text-[12.5px] leading-relaxed text-muted">
         下载当前账号的全部收藏与随记，作为离线备份。导出不包含 AI 账户与 API Key。
       </p>

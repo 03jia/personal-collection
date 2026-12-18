@@ -7,7 +7,13 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { getAiSettings, getPublicSettings } from "./user-settings";
+import {
+  getAiSettings,
+  getPublicSettings,
+  getUserAvatar,
+  saveProfile,
+  saveUploadedAvatar,
+} from "./user-settings";
 
 const userA = "33333333-3333-4333-8333-333333333333";
 type Query = { text: string };
@@ -63,5 +69,54 @@ describe("AI settings", () => {
       expect(query.text).not.toContain("key_encrypted");
       expect(params[0]).toBe(userA);
     }
+  });
+});
+
+describe("uploaded avatar settings", () => {
+  beforeEach(() => {
+    queryMock.mockReset();
+  });
+
+  it("reads only avatar blob columns scoped to the user", async () => {
+    queryMock.mockResolvedValue({ rows: [["YmFzZTY0", "image/webp"]] });
+
+    expect(await getUserAvatar(userA)).toEqual({ data: "YmFzZTY0", mime: "image/webp" });
+    const [query, params] = queryMock.mock.calls[0] as [Query, unknown[]];
+    expect(query.text).toContain('"avatar_data"');
+    expect(query.text).toContain('"avatar_mime"');
+    expect(query.text).toContain('"user_id" = $1');
+    expect(params[0]).toBe(userA);
+
+    queryMock.mockResolvedValueOnce({ rows: [[null, null]] });
+    expect(await getUserAvatar(userA)).toBeNull();
+  });
+
+  it("persists uploaded avatar blob and clears it when saveProfile switches away from local avatar", async () => {
+    queryMock.mockResolvedValue({ rows: [] });
+
+    await saveUploadedAvatar(userA, {
+      data: "YmFzZTY0",
+      mime: "image/webp",
+      avatarUrl: "/api/avatar?v=0123456789ab",
+    });
+    expect((queryMock.mock.calls[0][0] as Query).text).toContain('"avatar_data"');
+
+    queryMock.mockClear();
+    await saveProfile(userA, {
+      displayName: "保持本地头像",
+      avatarUrl: "/api/avatar?v=0123456789ab",
+    });
+    const keepUpdate = (queryMock.mock.calls[0][0] as Query).text.split("do update set")[1] ?? "";
+    expect(keepUpdate).not.toContain('"avatar_data"');
+    expect(keepUpdate).not.toContain('"avatar_mime"');
+
+    queryMock.mockClear();
+    await saveProfile(userA, {
+      displayName: "切换外链",
+      avatarUrl: "https://example.com/a.png",
+    });
+    const clearUpdate = (queryMock.mock.calls[0][0] as Query).text.split("do update set")[1] ?? "";
+    expect(clearUpdate).toContain('"avatar_data"');
+    expect(clearUpdate).toContain('"avatar_mime"');
   });
 });

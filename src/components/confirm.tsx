@@ -23,8 +23,13 @@ export function Confirm({
   const titleId = useId();
 
   return (
-    <Modal labelledBy={titleId} className="modal-backdrop" dismissOnBackdrop={false} onEscape={onCancel}>
-      <div className="modal-panel sheet-in max-w-[23rem]">
+    <Modal
+      labelledBy={titleId}
+      className="modal-backdrop modal-backdrop--center"
+      dismissOnBackdrop={false}
+      onEscape={onCancel}
+    >
+      <div className="modal-panel modal-panel--confirm sheet-in max-w-[23rem]">
         <h3 id={titleId} className="modal-title">
           {title}
         </h3>

@@ -220,3 +220,19 @@ it.each(["mouseEnter", "pointerDown", "focus"] as const)("warms only the inactiv
   fireEvent.click(target);
   expect(startNavigationProgress).toHaveBeenCalled();
 });
+
+it("renders the desktop topbar avatar link and passes avatar into AppDock", () => {
+  renderShell({
+    sidebar: {
+      ...site,
+      settings: { displayName: "阿明", avatarUrl: null },
+    },
+  });
+  const topbarAvatar = screen.getByRole("link", { name: "个人中心：阿明" });
+  expect(topbarAvatar).toHaveAttribute("href", "/me");
+  expect(topbarAvatar).toHaveClass("topbar-avatar-link");
+  expect(topbarAvatar.querySelector(".user-avatar-fallback")).toHaveTextContent("阿");
+
+  const dockMe = screen.getByRole("link", { name: "我的" });
+  expect(dockMe.querySelector(".dock-avatar")).toHaveTextContent("阿");
+});

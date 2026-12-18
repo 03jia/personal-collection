@@ -21,6 +21,7 @@ import { springSnappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AppDock } from "./app-dock";
 import { DemoBanner } from "@/features/auth/components/demo-banner";
+import { UserAvatar } from "@/features/settings/components/user-avatar";
 import { FolderNavMenu } from "./folder-nav-menu";
 import { MobileTagBar } from "./mobile-tag-bar";
 import { TagNavMenu } from "./tag-nav-menu";
@@ -109,6 +110,20 @@ export function CollectionShell({
             {tools}
             <GlobalSearchTrigger onOpen={() => setSearchOpen(true)} />
             <ThemeToggle />
+            <Link
+              href="/me"
+              onNavigate={startNavigationProgress}
+              aria-label={sidebar.settings.displayName ? `个人中心：${sidebar.settings.displayName}` : "个人中心"}
+              title={sidebar.settings.displayName || sidebar.email}
+              className="topbar-avatar-link"
+            >
+              <UserAvatar
+                name={sidebar.settings.displayName}
+                email={sidebar.email}
+                avatarUrl={sidebar.settings.avatarUrl}
+                size={28}
+              />
+            </Link>
           </div>
         </div>
       </Topbar>
@@ -146,7 +161,17 @@ export function CollectionShell({
           {pending ? previous.current : children}
         </div>
       </main>
-      <AppDock userId={sidebar.userId} active={dockKind} memosInbox={sidebar.memosInbox} primary={<PrimaryAction {...primary} placement="top" />} />
+      <AppDock
+        userId={sidebar.userId}
+        active={dockKind}
+        memosInbox={sidebar.memosInbox}
+        avatar={{
+          name: sidebar.settings.displayName,
+          email: sidebar.email,
+          avatarUrl: sidebar.settings.avatarUrl,
+        }}
+        primary={<PrimaryAction {...primary} placement="top" />}
+      />
       {searchOpen && <GlobalSearchModal key={sidebar.userId} userId={sidebar.userId} current={sidebar.kind}
         onSearch={onSearch} onClose={() => setSearchOpen(false)} />}
       {overlay}

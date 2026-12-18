@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostnameIsPrivate, isHttpUrl, normalizeUrl } from "./validation";
+import { hostnameIsPrivate, isHttpUrl, isLocalAvatarUrl, normalizeUrl, safeAvatarUrl } from "./validation";
 
 describe("normalizeUrl", () => {
   it("rejects non-web protocols and embedded credentials", () => {
@@ -73,5 +73,30 @@ describe("hostnameIsPrivate", () => {
     expect(hostnameIsPrivate("2606:2800:220:1:248:1893:25c8:1946")).toBe(false);
     expect(hostnameIsPrivate("example.localhost")).toBe(true);
     expect(hostnameIsPrivate("example.internal")).toBe(true);
+  });
+});
+
+describe("safeAvatarUrl", () => {
+  it("accepts http(s) URLs and versioned local /api/avatar paths while rejecting arbitrary relative paths", () => {
+    expect(isLocalAvatarUrl("/api/avatar?v=0123456789ab")).toBe(true);
+    expect(isLocalAvatarUrl("/api/avatar?v=deadbeef")).toBe(true);
+    expect(safeAvatarUrl("/api/avatar?v=0123456789ab")).toBe("/api/avatar?v=0123456789ab");
+    expect(safeAvatarUrl("https://example.com/a.png")).toBe("https://example.com/a.png");
+
+    for (const invalid of [
+      null,
+      undefined,
+      "",
+      "/api/avatar",
+      "/api/avatar?v=short",
+      "/api/avatar?v=0123456789abcdef0",
+      "/api/avatar?v=ABCDEF123456",
+      "/api/export",
+      "//evil.example/a.png",
+      "javascript:alert(1)",
+      "data:image/png;base64,abc",
+    ]) {
+      expect(safeAvatarUrl(invalid), String(invalid)).toBeNull();
+    }
   });
 });

@@ -28,4 +28,14 @@ describe("Confirm", () => {
       expect(screen.getByRole("button", { name: "取消" })).toHaveFocus();
     });
   });
+
+  it("uses centered backdrop and confirm panel classes across viewports", () => {
+    render(
+      <Confirm title="删除文件夹" message="确认删除？" onCancel={vi.fn()} onConfirm={vi.fn()} />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "删除文件夹" });
+    expect(dialog).toHaveClass("modal-backdrop", "modal-backdrop--center");
+    expect(dialog.querySelector(".modal-panel")).toHaveClass("modal-panel--confirm");
+  });
 });

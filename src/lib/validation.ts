@@ -45,6 +45,18 @@ export function safeHttpUrl(raw: string | null | undefined): string | null {
   return raw && isHttpUrl(raw) ? raw : null;
 }
 
+const LOCAL_AVATAR_PATTERN = /^\/api\/avatar\?v=[a-f0-9]{8,16}$/;
+
+/** 仅放行同源上传头像接口的带版本号路径。 */
+export function isLocalAvatarUrl(raw: string): boolean {
+  return LOCAL_AVATAR_PATTERN.test(raw);
+}
+
+/** 头像地址只允许合法 http(s) 外链或本站上传头像路径。 */
+export function safeAvatarUrl(raw: string | null | undefined): string | null {
+  return raw && (isHttpUrl(raw) || isLocalAvatarUrl(raw)) ? raw : null;
+}
+
 export function siteDomain(raw: string | null | undefined): string {
   if (!raw) return "";
   try {

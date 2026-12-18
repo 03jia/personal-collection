@@ -207,4 +207,61 @@ describe("SettingsDialog", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(navigation.refresh).not.toHaveBeenCalled();
   });
+
+  it("使用独立固定顶栏与内层滚动容器保持圆角对称", async () => {
+    const user = userEvent.setup();
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
+
+    const dialog = screen.getByRole("dialog", { name: "设置" });
+    const panel = dialog.querySelector(".modal-panel--settings") as HTMLElement;
+    expect(panel).not.toBeNull();
+    const header = panel.querySelector(".settings-modal-header") as HTMLElement;
+    const body = panel.querySelector(".settings-modal-body") as HTMLElement;
+    expect(header).not.toBeNull();
+    expect(body).not.toBeNull();
+    expect(within(header).getByRole("tablist", { name: "设置分类" })).toBeInTheDocument();
+    expect(within(body).getByLabelText("显示名称")).toBeInTheDocument();
+
+    await user.click(within(header).getByRole("tab", { name: "数据" }));
+    expect(within(body).getByRole("link", { name: /完整备份/ })).toBeInTheDocument();
+  });
+
+  it("不显示头像链接输入框，修改昵称保留本地上传头像，移除后保存则清空", async () => {
+    vi.mocked(settingsActions.updateProfileAction).mockClear();
+    vi.mocked(settingsActions.updateProfileAction).mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    render(
+      <SettingsDialog
+        userId="u"
+        email="me@example.com"
+        settings={{ displayName: "旧名字", avatarUrl: "/api/avatar?v=0123456789ab" }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByLabelText("头像链接")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上传头像" })).toBeInTheDocument();
+
+    const nameInput = screen.getByLabelText("显示名称");
+    await user.clear(nameInput);
+    await user.type(nameInput, "新名字");
+    await user.click(screen.getByRole("button", { name: "保存资料" }));
+
+    await waitFor(() =>
+      expect(settingsActions.updateProfileAction).toHaveBeenCalledWith({
+        displayName: "新名字",
+        avatarUrl: "/api/avatar?v=0123456789ab",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "移除" }));
+    await user.click(screen.getByRole("button", { name: "保存资料" }));
+
+    await waitFor(() =>
+      expect(settingsActions.updateProfileAction).toHaveBeenLastCalledWith({
+        displayName: "新名字",
+        avatarUrl: null,
+      }),
+    );
+  });
 });

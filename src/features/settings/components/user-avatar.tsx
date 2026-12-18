@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { safeHttpUrl } from "@/lib/validation";
+import { safeAvatarUrl } from "@/lib/validation";
 
 export function UserAvatar({
   name,
@@ -18,35 +18,55 @@ export function UserAvatar({
   className?: string;
 }) {
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
-  const initial = (name?.trim() || email).slice(0, 1).toUpperCase();
-  const src = safeHttpUrl(avatarUrl);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const initial = (name?.trim() || email.trim() || "?").slice(0, 1).toUpperCase();
+  const src = safeAvatarUrl(avatarUrl);
+  const fontSize = Math.max(11, Math.round(size * 0.42));
+  const showImage = Boolean(src && brokenUrl !== src);
 
-  if (src && brokenUrl !== src) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={src}
-        alt=""
-        width={size}
-        height={size}
-        referrerPolicy="no-referrer"
-        onError={() => setBrokenUrl(src)}
-        className={cn("shrink-0 rounded-full object-cover", className)}
-        style={{ width: size, height: size }}
-      />
-    );
-  }
+  useEffect(() => {
+    if (!src) return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoadedUrl(src);
+    }
+  }, [src]);
 
   return (
     <span
       aria-hidden
       className={cn(
-        "grid shrink-0 place-items-center rounded-full bg-subtle font-mono text-[11px] font-semibold text-muted",
+        "relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full ring-1 ring-border/75 select-none",
         className,
       )}
       style={{ width: size, height: size }}
     >
-      {initial}
+      <span
+        className="user-avatar-fallback grid size-full place-items-center font-mono font-semibold leading-none"
+        style={{ fontSize }}
+      >
+        {initial}
+      </span>
+      {showImage && src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          ref={imgRef}
+          src={src}
+          alt=""
+          width={size}
+          height={size}
+          fetchPriority="high"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoadedUrl(src)}
+          onError={() => setBrokenUrl(src)}
+          className={cn(
+            "absolute inset-0 size-full object-cover transition-opacity duration-150",
+            loadedUrl === src ? "opacity-100" : "opacity-0",
+          )}
+        />
+      )}
     </span>
   );
 }

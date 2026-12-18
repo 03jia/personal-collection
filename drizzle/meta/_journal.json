@@ -85,6 +85,13 @@
       "when": 1797341400000,
       "tag": "0011_memo_title",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797565000000,
+      "tag": "0012_user_avatar_blob",
+      "breakpoints": true
     }
   ]
 }

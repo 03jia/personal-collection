@@ -162,6 +162,45 @@ html[data-navigating="true"] .app-shell > main {
   .app-topbar-tools { --tool-size: 44px; }
 }
 
+.user-avatar-fallback {
+  background: color-mix(in srgb, var(--kind-memo) 18%, var(--subtle));
+  color: color-mix(in srgb, var(--ink) 86%, var(--muted));
+}
+
+.topbar-avatar-link {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .topbar-avatar-link {
+    display: inline-flex;
+    width: var(--tool-size);
+    height: var(--tool-size);
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    transition: background-color 160ms ease, transform 160ms ease;
+  }
+}
+
+@media (hover: hover) {
+  .topbar-avatar-link:hover {
+    background: var(--subtle);
+    transform: translateY(-1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar-avatar-link {
+    transition: none;
+  }
+
+  .topbar-avatar-link:hover {
+    transform: none;
+  }
+}
+
 .top-nav {
   display: flex;
   min-width: 0;
@@ -429,6 +468,16 @@ html[data-navigating="true"] .app-shell > main {
 
 .dock-link.is-active svg {
   color: var(--kind-color);
+}
+
+.dock-avatar {
+  transition: box-shadow 160ms ease;
+}
+
+.dock-avatar.is-active {
+  box-shadow:
+    0 0 0 1.5px var(--surface),
+    0 0 0 3px color-mix(in srgb, var(--ink) 78%, transparent);
 }
 
 .dock-pill {

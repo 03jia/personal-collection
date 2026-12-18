@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import type { ThemePreference } from "@/lib/theme";
 import { PwaInstallSection } from "@/features/pwa/pwa-install-section";
 import { FIELD, LABEL } from "./settings-fields";
@@ -16,7 +17,9 @@ type Props = {
   displayName: string;
   setDisplayName: (value: string) => void;
   avatarUrl: string;
-  setAvatarUrl: (value: string) => void;
+  onUploadAvatar: (file: File) => Promise<void>;
+  onRemoveAvatar: () => void;
+  uploadingAvatar: boolean;
   savingProfile: boolean;
   handleSaveProfile: () => Promise<void>;
   theme: ThemePreference;
@@ -29,29 +32,71 @@ export function SettingsProfileTab({
   displayName,
   setDisplayName,
   avatarUrl,
-  setAvatarUrl,
+  onUploadAvatar,
+  onRemoveAvatar,
+  uploadingAvatar,
   savingProfile,
   handleSaveProfile,
   theme,
   setTheme,
   setThemePreference,
 }: Props) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const hasAvatar = Boolean(avatarUrl.trim());
+
   return (
-    <div className="mt-5">
-      <div className="flex items-center gap-4 rounded-[14px] border border-border bg-bg/45 px-4 py-3.5">
-        <UserAvatar
-          name={displayName}
-          email={email}
-          avatarUrl={avatarUrl.trim() || null}
-          size={44}
-        />
-        <div className="min-w-0">
-          <p className="truncate text-[13.5px] font-medium">
-            {displayName.trim() || email}
-          </p>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-muted">{email}</p>
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-bg/45 px-4 py-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <UserAvatar
+            name={displayName}
+            email={email}
+            avatarUrl={avatarUrl.trim() || null}
+            size={44}
+          />
+          <div className="min-w-0">
+            <p className="truncate text-[13.5px] font-medium">
+              {displayName.trim() || email}
+            </p>
+            <p className="mt-0.5 truncate font-mono text-[11px] text-muted">{email}</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            aria-label="选择头像图片"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void onUploadAvatar(file);
+            }}
+          />
+          <button
+            type="button"
+            disabled={uploadingAvatar || savingProfile}
+            onClick={() => fileInputRef.current?.click()}
+            className="btn btn-secondary btn-sm min-h-11 disabled:opacity-50"
+          >
+            {uploadingAvatar ? "上传中…" : "上传头像"}
+          </button>
+          {hasAvatar && (
+            <button
+              type="button"
+              disabled={uploadingAvatar || savingProfile}
+              onClick={onRemoveAvatar}
+              className="btn btn-ghost btn-sm min-h-11 text-muted hover:text-ink disabled:opacity-50"
+            >
+              移除
+            </button>
+          )}
         </div>
       </div>
+      <p className="mt-2 text-[11.5px] text-muted">
+        支持 PNG、JPEG、WebP 或 GIF，上传时自动裁切压缩至 128×128（≤ 32 KB）。
+      </p>
 
       <div className="mt-4">
         <label className={LABEL} htmlFor="settings-display-name">
@@ -67,28 +112,11 @@ export function SettingsProfileTab({
         />
       </div>
 
-      <div className="mt-4">
-        <label className={LABEL} htmlFor="settings-avatar">
-          头像链接
-        </label>
-        <input
-          id="settings-avatar"
-          value={avatarUrl}
-          onChange={(event) => setAvatarUrl(event.target.value)}
-          maxLength={500}
-          placeholder="https://example.com/avatar.png"
-          className={FIELD}
-        />
-        <p className="mt-1.5 text-[11.5px] text-muted">
-          只保存图片地址，不上传文件；加载失败时显示首字母。
-        </p>
-      </div>
-
       <div className="mt-5 flex justify-end">
         <button
           type="button"
           onClick={() => void handleSaveProfile()}
-          disabled={savingProfile}
+          disabled={savingProfile || uploadingAvatar}
           className="btn btn-primary disabled:opacity-50"
         >
           {savingProfile ? "保存中…" : "保存资料"}

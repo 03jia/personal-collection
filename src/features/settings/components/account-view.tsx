@@ -36,7 +36,7 @@ const settingsCards = [
   {
     key: "profile",
     label: "个人资料",
-    description: "显示名称、头像链接与公开名片",
+    description: "显示名称、上传头像与公开名片",
     Icon: UserIcon,
   },
   {
@@ -241,7 +241,16 @@ export function AccountView({
           />
         )}
       </main>
-      <AppDock userId={userId} active="me" memosInbox={memosInbox} />
+      <AppDock
+        userId={userId}
+        active="me"
+        memosInbox={memosInbox}
+        avatar={{
+          name: settings.displayName,
+          email,
+          avatarUrl: settings.avatarUrl,
+        }}
+      />
     </div>
   );
 }

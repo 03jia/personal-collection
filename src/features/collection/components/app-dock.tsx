@@ -7,10 +7,12 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { GlobeIcon, NotebookPenIcon, SparklesIcon, UserIcon } from "@/components/icons";
+import { UserAvatar } from "@/features/settings/components/user-avatar";
 import { cn } from "@/lib/utils";
 import { scheduleDockPrefetch, type DockDestination } from "./dock-prefetch";
 
 export type { DockDestination } from "./dock-prefetch";
+export type DockAvatar = { name?: string | null; email?: string; avatarUrl?: string | null };
 
 const destinations = [
   { key: "site", href: "/sites", label: "网站", Icon: GlobeIcon },
@@ -24,17 +26,24 @@ const destinations = [
  * 切换类型是路由跳转，每页各自挂载 Dock，选中态用纯 CSS；主操作由页面传入，
  * 「我的」页不传，因此不加载 motion 与主操作代码（布局重构需求 §3.2）。
  */
-export function AppDock({ active, userId, memosInbox: fallback, primary }: {
+export function AppDock({ active, userId, memosInbox: fallback, primary, avatar }: {
   userId?: string;
   active: DockDestination;
   memosInbox?: number;
   primary?: React.ReactNode;
+  avatar?: DockAvatar;
 }) {
   const memosInbox = useMemosInbox(userId, fallback);
   return (
     <div className="app-dock-wrap">
       <div className="app-dock">
-        <DockLinks key={JSON.stringify([userId, active])} active={active} userId={userId} memosInbox={memosInbox} />
+        <DockLinks
+          key={JSON.stringify([userId, active])}
+          active={active}
+          userId={userId}
+          memosInbox={memosInbox}
+          avatar={avatar}
+        />
         {primary && <span className="dock-divider" aria-hidden />}
         {primary}
       </div>
@@ -42,10 +51,11 @@ export function AppDock({ active, userId, memosInbox: fallback, primary }: {
   );
 }
 
-function DockLinks({ active, userId, memosInbox }: {
+function DockLinks({ active, userId, memosInbox, avatar }: {
   active: DockDestination;
   userId?: string;
   memosInbox?: number;
+  avatar?: DockAvatar;
 }) {
   const [warmed, setWarmed] = useState(() => new Set<DockDestination>());
   const scheduler = useRef<ReturnType<typeof scheduleDockPrefetch> | null>(null);
@@ -81,7 +91,20 @@ function DockLinks({ active, userId, memosInbox }: {
             className={cn("dock-link", current && "is-active")}
           >
             {current && <span className="dock-pill" aria-hidden />}
-            <Icon size={17} />
+            {key === "me" && avatar ? (
+              <>
+                <UserAvatar
+                  name={avatar.name}
+                  email={avatar.email ?? ""}
+                  avatarUrl={avatar.avatarUrl}
+                  size={20}
+                  className={cn("dock-avatar md:hidden", current && "is-active")}
+                />
+                <Icon size={17} className="hidden md:block" />
+              </>
+            ) : (
+              <Icon size={17} />
+            )}
             <span className="dock-label">{label}</span>
             {key === "memos" && (memosInbox ?? 0) > 0 && (
               <span className="dock-badge">{memosInbox}</span>

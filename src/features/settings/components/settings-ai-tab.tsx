@@ -43,7 +43,7 @@ export function SettingsAiTab({
   handleAddAccount,
 }: Props) {
   return (
-    <div className="mt-5">
+    <div>
       <div className="flex items-center justify-between">
         <span className={LABEL}>DeepSeek 账户</span>
         {!adding && (

@@ -170,6 +170,8 @@ export const userSettings = pgTable("user_settings", {
     .references(() => users.id, { onDelete: "cascade" }),
   displayName: text("display_name"),
   avatarUrl: text("avatar_url"),
+  avatarData: text("avatar_data"),
+  avatarMime: text("avatar_mime"),
   aiActiveAccountId: uuid("ai_active_account_id").references(() => aiAccounts.id, {
     onDelete: "set null",
   }),

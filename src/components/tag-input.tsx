@@ -12,6 +12,7 @@ export type TagInputProps = {
   maxLength?: number;
   disabled?: boolean;
   id?: string;
+  ariaLabel?: string;
   placeholder?: string;
   hint?: string;
   showAddButton?: boolean;
@@ -28,6 +29,7 @@ export function TagInput({
   maxLength = 20,
   disabled = false,
   id,
+  ariaLabel,
   placeholder = "输入后按回车添加",
   hint,
   showAddButton = false,
@@ -97,6 +99,7 @@ export function TagInput({
       ))}
       <input
         id={id}
+        aria-label={ariaLabel}
         value={draft}
         maxLength={maxLength}
         disabled={disabled || limitReached}
