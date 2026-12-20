@@ -81,6 +81,10 @@ export function SkillDiscoverDialog({
               maxLength={120}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
+                if ((event.nativeEvent.isComposing || event.keyCode === 229) && event.key === "Enter") {
+                  event.preventDefault();
+                  return;
+                }
                 // 有内容时 Esc 只清空输入，不关闭弹窗（层栈跳过已处理的事件）。
                 if (event.key !== "Escape" || !draft) return;
                 event.preventDefault();

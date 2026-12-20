@@ -26,6 +26,7 @@ type Props = {
   closeDialog: () => void;
   selectedEntries: ImportEntry[];
   failedUrls: string[];
+  metaError?: string | null;
   retried: boolean;
   retryProgress: MetaProgress | null;
   handleRetry: () => Promise<void>;
@@ -44,6 +45,7 @@ export function BookmarkImportProgressStep({
   closeDialog,
   selectedEntries,
   failedUrls,
+  metaError,
   retried,
   retryProgress,
   handleRetry,
@@ -55,14 +57,24 @@ export function BookmarkImportProgressStep({
   const selectedTotal = selectedEntries.length;
 
   return phase === "confirm" ? (
-    <div className="mt-5">
-      <div className="rounded-[12px] border border-border bg-bg/45 px-4 py-3">
+    <>
+      <div className="modal-body">
+        <div className="rounded-[12px] border border-border bg-bg/45 px-4 py-3">
         <p className="text-[14px] font-medium">页面信息读取完成</p>
         <p className="mt-1 text-[12px] text-muted">
           成功 {selectedTotal - failedUrls.length} 条
           {failedUrls.length > 0 ? `，失败 ${failedUrls.length} 条` : ""}
         </p>
       </div>
+
+      {metaError && (
+        <p
+          role="alert"
+          className="mt-2.5 rounded-[12px] border border-danger/30 bg-danger/5 px-4 py-2.5 text-[12px] leading-[1.6] text-danger"
+        >
+          失败原因：{metaError}
+        </p>
+      )}
 
       {failedUrls.length > 0 && (
         <div className="mt-3 overflow-hidden rounded-[12px] border border-border">
@@ -116,7 +128,9 @@ export function BookmarkImportProgressStep({
         </div>
       )}
 
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
+      </div>
+
+      <div className="modal-footer">
         <button
           type="button"
           onClick={onBackToPreview}
@@ -144,10 +158,11 @@ export function BookmarkImportProgressStep({
           确认导入 {selectedTotal} 条
         </button>
       </div>
-    </div>
+    </>
   ) : phase === "done" && summary ? (
-    <div className="mt-5">
-      <div className="flex items-center gap-2.5 text-[15px] font-medium">
+    <>
+      <div className="modal-body">
+        <div className="flex items-center gap-2.5 text-[15px] font-medium">
         <span className="grid size-7 place-items-center rounded-full bg-ink text-bg">
           <CheckIcon size={13} />
         </span>
@@ -175,7 +190,9 @@ export function BookmarkImportProgressStep({
           ? `其中 ${summary.failedMeta} 条未读取到页面信息，只保留了标题，可在列表中逐条补全。`
           : "已为可访问的条目补全标题、摘要与图标。"}
       </p>
-      <div className="mt-5 flex justify-end gap-2">
+      </div>
+
+      <div className="modal-footer">
         <button type="button" onClick={reset} className="btn btn-secondary btn-sm">
           再导入一份
         </button>
@@ -183,10 +200,11 @@ export function BookmarkImportProgressStep({
           完成
         </button>
       </div>
-    </div>
+    </>
   ) : (
-    <div className="mt-5">
-      <div className="rounded-[12px] border border-border bg-bg/45 px-4 py-3">
+    <>
+      <div className="modal-body">
+        <div className="rounded-[12px] border border-border bg-bg/45 px-4 py-3">
         <p className="text-[14px] font-medium">正在写入收藏</p>
         <p className="mt-1 text-[12px] text-muted">
           停止后当前批次会完成，已写入的数据会保留。
@@ -208,11 +226,13 @@ export function BookmarkImportProgressStep({
           </span>
         </p>
       </div>
-      <div className="mt-5 flex justify-end gap-2">
+      </div>
+
+      <div className="modal-footer">
         <button type="button" onClick={onStop} className="btn btn-secondary btn-sm">
           停止导入
         </button>
       </div>
-    </div>
+    </>
   );
 }

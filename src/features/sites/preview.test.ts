@@ -160,7 +160,7 @@ describe("fetchSitePreview", () => {
     vi.unstubAllGlobals();
   });
 
-  it("sends a modern browser user-agent and respects favicon and cover extraction priority", async () => {
+  it("sends a modern browser user-agent, respects favicon extraction priority, and skips cover images", async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
         `<html><head>
@@ -180,7 +180,7 @@ describe("fetchSitePreview", () => {
     const preview = await fetchSitePreview("https://example.com");
 
     expect(preview.faviconUrl).toBe("https://example.com/apple-touch.png");
-    expect(preview.coverUrl).toBe("https://cdn.example.com/og-secure.png");
+    expect(preview.coverUrl).toBeNull();
     const init = (fetchMock.mock.calls[0] as unknown[] | undefined)?.[1] as
       | { headers?: Record<string, string> }
       | undefined;
@@ -188,7 +188,7 @@ describe("fetchSitePreview", () => {
     vi.unstubAllGlobals();
   });
 
-  it("falls back to twitter:image:src when other cover meta tags are absent", async () => {
+  it("always returns null coverUrl even when twitter:image:src is present", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -203,7 +203,7 @@ describe("fetchSitePreview", () => {
 
     const preview = await fetchSitePreview("https://example.com");
 
-    expect(preview.coverUrl).toBe("https://example.com/fallback-cover.png");
+    expect(preview.coverUrl).toBeNull();
     vi.unstubAllGlobals();
   });
 });

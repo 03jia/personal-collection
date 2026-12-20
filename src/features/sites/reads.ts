@@ -1,6 +1,5 @@
 import { READ_INPUT_MAX_LENGTH, readApi } from "@/lib/read-api";
 import { MAX_IMPORT_ENTRIES } from "./bookmark-import";
-import type { LocalBookmarkSource } from "./local-bookmarks";
 import type { SitePreview } from "./preview";
 
 const path = "/api/sites";
@@ -13,14 +12,6 @@ export type ImportMetaResult =
 
 export function previewSite(url: string) {
   return readApi<{ ok: true; preview: SitePreview }>(path, { op: "preview", url: url.trim() });
-}
-
-export function listLocalBookmarkSources() {
-  return readApi<{ ok: true; sources: LocalBookmarkSource[] }>(path, { op: "localSources" });
-}
-
-export function readLocalBookmarks(id: string) {
-  return readApi<{ ok: true; name: string; text: string }>(path, { op: "localBookmarks", id });
 }
 
 export function fetchImportMeta(urls: string[]) {

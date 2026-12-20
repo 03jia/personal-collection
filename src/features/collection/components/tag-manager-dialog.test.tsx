@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TagManagerDialog } from "./tag-manager-dialog";
@@ -48,6 +48,12 @@ describe("TagManagerDialog cache invalidation", () => {
       />,
     );
 
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector(".modal-panel--structured")).not.toBeNull();
+    expect(dialog.querySelector(".modal-header")).not.toBeNull();
+    expect(dialog.querySelector(".modal-body")).not.toBeNull();
+    expect(dialog.querySelector(".modal-footer")).not.toBeNull();
+
     await user.click(screen.getByRole("button", { name: "重命名" }));
     const input = screen.getByLabelText("把标签 old 重命名为");
     await user.clear(input);
@@ -74,6 +80,12 @@ describe("TagManagerDialog cache invalidation", () => {
       />,
     );
 
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector(".modal-panel--structured")).not.toBeNull();
+    expect(dialog.querySelector(".modal-header")).not.toBeNull();
+    expect(dialog.querySelector(".modal-body")).not.toBeNull();
+    expect(dialog.querySelector(".modal-footer")).not.toBeNull();
+
     await user.click(screen.getByRole("button", { name: "重命名" }));
     const input = screen.getByLabelText("把标签 old 重命名为");
     await user.clear(input);
@@ -82,5 +94,43 @@ describe("TagManagerDialog cache invalidation", () => {
 
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("prevents form submission on IME composing Enter while renaming a tag", async () => {
+    const user = userEvent.setup();
+    render(
+      <TagManagerDialog
+        kind="site"
+        tags={[{ name: "old", count: 2 }]}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "重命名" }));
+    const input = screen.getByLabelText("把标签 old 重命名为");
+    const composingEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(composingEnter, "isComposing", { value: true });
+    input.dispatchEvent(composingEnter);
+
+    expect(composingEnter.defaultPrevented).toBe(true);
+    expect(mocks.renameTagAction).not.toHaveBeenCalled();
+
+    const key229 = new KeyboardEvent("keydown", {
+      key: "Enter",
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(key229);
+    expect(key229.defaultPrevented).toBe(true);
+    expect(mocks.renameTagAction).not.toHaveBeenCalled();
+
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(mocks.renameTagAction).toHaveBeenCalledTimes(1));
   });
 });

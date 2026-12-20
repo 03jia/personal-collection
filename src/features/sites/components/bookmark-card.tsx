@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as m from "motion/react-m";
 import {
   ArrowUpRightIcon,
@@ -63,6 +63,12 @@ export function faviconCandidates(item: Pick<Bookmark, "faviconUrl" | "url">): s
   return candidates;
 }
 
+const failedFaviconUrls = new Set<string>();
+
+export function resetFailedFaviconCache() {
+  failedFaviconUrls.clear();
+}
+
 function FaviconImage({
   candidates,
   letter,
@@ -74,33 +80,55 @@ function FaviconImage({
   size: number;
   plain: boolean;
 }) {
-  const [index, setIndex] = useState(0);
-  const src = candidates[index];
+  const [, setAttempt] = useState(0);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const src = candidates.find((url) => !failedFaviconUrls.has(url));
+  const loaded = Boolean(src && loadedSrc === src);
 
-  if (src) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        onError={() => setIndex((prev) => prev + 1)}
-        style={{ width: size, height: size }}
-        className="rounded-[4px] object-contain"
-      />
-    );
-  }
+  useEffect(() => {
+    if (!src) return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoadedSrc(src);
+    }
+  }, [src]);
 
   return (
     <span
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.58) }}
-      className={cn(
-        "grid place-items-center rounded-[4px] font-mono font-semibold text-muted",
-        !plain && "bg-subtle",
-      )}
+      style={{ width: size, height: size }}
+      className="relative inline-grid shrink-0 place-items-center overflow-hidden rounded-[4px]"
     >
-      {letter}
+      <span
+        style={{ fontSize: Math.round(size * 0.58) }}
+        className={cn(
+          "grid size-full place-items-center font-mono font-semibold text-muted transition-opacity duration-150",
+          !plain && "bg-subtle",
+          loaded && "opacity-0",
+        )}
+      >
+        {letter}
+      </span>
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          ref={imgRef}
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoadedSrc(src)}
+          onError={() => {
+            failedFaviconUrls.add(src);
+            setAttempt((prev) => prev + 1);
+          }}
+          className={cn(
+            "absolute inset-0 size-full object-contain transition-opacity duration-150",
+            loaded ? "opacity-100" : "opacity-0",
+          )}
+        />
+      )}
     </span>
   );
 }
@@ -182,7 +210,24 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
       transition={spring}
       onClick={handleCardClick}
     >
-      {!actions.selecting && (
+      {actions.selecting ? (
+        <button
+          type="button"
+          aria-label={actions.selected ? "取消选择" : "选择"}
+          onClick={(event) => {
+            event.stopPropagation();
+            actions.onToggleSelect(item.id);
+          }}
+          className={cn(
+            "absolute right-3 top-3 z-10 grid size-5 shrink-0 place-items-center rounded-[6px] border transition-colors",
+            actions.selected
+              ? "border-ink bg-ink text-bg"
+              : "border-ink/25 bg-surface text-transparent",
+          )}
+        >
+          <CheckIcon size={12} />
+        </button>
+      ) : (
         <div className="action-bar absolute right-3 top-3 z-10 max-md:opacity-100">
           <a
             href={href}
@@ -223,26 +268,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
       )}
 
       <header className="card-head">
-        {actions.selecting ? (
-          <button
-            type="button"
-            aria-label={actions.selected ? "取消选择" : "选择"}
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.onToggleSelect(item.id);
-            }}
-            className={cn(
-              "grid size-[30px] shrink-0 place-items-center rounded-[8px] border transition-colors",
-              actions.selected
-                ? "border-ink bg-ink text-bg"
-                : "border-ink/25 bg-surface text-transparent",
-            )}
-          >
-            <CheckIcon size={13} />
-          </button>
-        ) : (
-          <FaviconPlate item={item} />
-        )}
+        <FaviconPlate item={item} />
         <p className="card-meta">
           <span className="truncate">{domain}</span>
           {date && (
@@ -435,28 +461,9 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
       transition={spring}
       onClick={handleCardClick}
     >
-      {actions.selecting ? (
-        <button
-          type="button"
-          aria-label={actions.selected ? "取消选择" : "选择"}
-          onClick={(event) => {
-            event.stopPropagation();
-            actions.onToggleSelect(item.id);
-          }}
-          className={cn(
-            "folder-plate border transition-colors",
-            actions.selected
-              ? "border-ink bg-ink text-bg"
-              : "border-ink/25 bg-surface text-transparent",
-          )}
-        >
-          <CheckIcon size={14} />
-        </button>
-      ) : (
-        <span className="folder-plate">
-          <Favicon item={item} plain />
-        </span>
-      )}
+      <span className="folder-plate">
+        <Favicon item={item} plain />
+      </span>
 
       <span className="min-w-0">
         {actions.selecting || actions.onOpen ? (
@@ -487,7 +494,22 @@ export function BookmarkCompactCard({ item, ...actions }: { item: Bookmark } & A
       </span>
 
       {actions.selecting ? (
-        <span aria-hidden />
+        <button
+          type="button"
+          aria-label={actions.selected ? "取消选择" : "选择"}
+          onClick={(event) => {
+            event.stopPropagation();
+            actions.onToggleSelect(item.id);
+          }}
+          className={cn(
+            "grid size-5 shrink-0 place-items-center rounded-[6px] border transition-colors",
+            actions.selected
+              ? "border-ink bg-ink text-bg"
+              : "border-ink/25 bg-surface text-transparent",
+          )}
+        >
+          <CheckIcon size={12} />
+        </button>
       ) : (
         <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
           <a
@@ -548,7 +570,7 @@ export function BookmarkCompactRow({ item, ...actions }: { item: Bookmark } & Ac
       className="folder-tree-row group/row border-b border-border/70 pr-3 last:border-b-0"
       data-compact-bookmark-row
     >
-      {actions.selecting ? (
+      {actions.selecting && (
         <button
           type="button"
           aria-label={actions.selected ? "取消选择" : "选择"}
@@ -557,16 +579,15 @@ export function BookmarkCompactRow({ item, ...actions }: { item: Bookmark } & Ac
             "ml-3 grid size-5 shrink-0 place-items-center rounded-[6px] border transition-colors",
             actions.selected
               ? "border-ink bg-ink text-bg"
-              : "border-ink/25 text-transparent",
+              : "border-ink/25 bg-surface text-transparent",
           )}
         >
           <CheckIcon size={12} />
         </button>
-      ) : (
-        <span className="ml-3 shrink-0">
-          <Favicon item={item} />
-        </span>
       )}
+      <span className={cn("shrink-0", !actions.selecting && "ml-3")}>
+        <Favicon item={item} />
+      </span>
 
       {actions.selecting || actions.onOpen ? (
         <button

@@ -111,6 +111,28 @@ describe("collection-cache", () => {
     expect((await old).result).toBe("old-account");
   });
 
+  it("separates a folder preview from a merged refresh and shares identical ranges", async () => {
+    const task = vi.fn(async (size: number) => size);
+    const responses = await Promise.all([
+      requestCollectionPage("k1", 1, () => task(15)),
+      requestCollectionPage("k1", 1, () => task(120), 120),
+      requestCollectionPage("k1", 1, () => task(120), 120),
+      requestCollectionPage("k1", 1, () => task(15), 15),
+    ]);
+    expect(responses.map(({ result }) => result)).toEqual([15, 120, 120, 15]);
+    expect(task).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let a late single page truncate the refreshed prefix", () => {
+    setCollectionCache("k1", { items: [bookmark("updated")], total: 120, pages: 8 });
+    const refreshed = getCollectionCache("k1");
+    setCollectionCache("k1", entry("old-preview"));
+    expect(getCollectionCache("k1")).toBe(refreshed);
+    clearCollectionCache();
+    setCollectionCache("k1", entry("new"));
+    expect(getCollectionCache("k1")?.items[0].id).toBe("new");
+  });
+
   it("starts a new request after the previous one settles", async () => {
     const task = vi.fn(async () => "value");
 

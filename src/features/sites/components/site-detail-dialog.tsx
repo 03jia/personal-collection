@@ -70,8 +70,8 @@ export function SiteDetailDialog({
 
   return (
     <Modal labelledBy="site-detail-title" className="modal-backdrop" onEscape={onClose}>
-      <div className="modal-panel sheet-in site-detail-dialog">
-        <header>
+      <div className="modal-panel modal-panel--structured sheet-in site-detail-dialog">
+        <header className="modal-header flex items-start justify-between gap-3">
           <div className="site-detail-head">
             <FaviconPlate item={item} />
             <div className="min-w-0 flex-1">
@@ -104,7 +104,7 @@ export function SiteDetailDialog({
           </button>
         </header>
 
-        <div className="site-detail-scroll" tabIndex={0} role="region" aria-label="网站详情">
+        <div className="modal-body site-detail-scroll" tabIndex={0} role="region" aria-label="网站详情">
           {coverUrl && <DetailCover key={coverUrl} src={coverUrl} />}
 
           {href ? (
@@ -150,7 +150,7 @@ export function SiteDetailDialog({
           )}
         </div>
 
-        <footer>
+        <footer className="modal-footer justify-start">
           {href && (
             <a
               href={href}

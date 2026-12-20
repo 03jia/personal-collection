@@ -1,5 +1,6 @@
 "use client";
 
+import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
 import type { Bookmark } from "@/server/db/bookmarks";
 
 export type CollectionCacheEntry = {
@@ -51,6 +52,9 @@ export function setCollectionCache(
   expectedEpoch = epoch,
 ): boolean {
   if (!isBrowser() || expectedEpoch !== epoch) return false;
+  // 同一轮内，迟到的文件夹预览仍可更新自己的视图，但不能截短已刷新的列表。
+  const current = cache.get(key);
+  if (current && current.pages > entry.pages) return true;
   cache.delete(key);
   cache.set(key, { ...entry, savedAt: Date.now() });
   while (cache.size > MAX_ENTRIES) {
@@ -80,12 +84,13 @@ export function requestCollectionPage<T>(
   key: string,
   page: number,
   task: () => Promise<T>,
+  pageSize = COLLECTION_PAGE_SIZE,
 ): Promise<PageResponse<T>> {
   if (!isBrowser()) {
     return task().then((result) => ({ result, epoch }));
   }
 
-  const requestKey = `${key}\u0000${page}`;
+  const requestKey = `${key}\u0000${page}\u0000${pageSize}`;
   const existing = inFlight.get(requestKey);
   if (existing) return existing.promise as Promise<PageResponse<T>>;
 

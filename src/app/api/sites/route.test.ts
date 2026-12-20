@@ -5,10 +5,7 @@ const mocks = vi.hoisted(() => ({
   quota: vi.fn(),
   findExisting: vi.fn(),
   preview: vi.fn(),
-  sources: vi.fn(),
-  localFile: vi.fn(),
   PreviewError: class PreviewError extends Error {},
-  LocalBookmarkError: class LocalBookmarkError extends Error {},
 }));
 
 vi.mock("@/server/auth/session", () => ({ requireUser: mocks.requireUser }));
@@ -20,11 +17,6 @@ vi.mock("@/server/db/bookmarks", () => ({ findExistingUrls: mocks.findExisting }
 vi.mock("@/features/sites/preview", () => ({
   fetchSitePreview: mocks.preview,
   PreviewError: mocks.PreviewError,
-}));
-vi.mock("@/features/sites/local-bookmarks", () => ({
-  listLocalBookmarkSources: mocks.sources,
-  readLocalBookmarks: mocks.localFile,
-  LocalBookmarkError: mocks.LocalBookmarkError,
 }));
 
 import { GET } from "./route";
@@ -59,12 +51,12 @@ describe("GET /api/sites", () => {
 
   it("requires authentication before accessing data or consuming quota", async () => {
     mocks.requireUser.mockRejectedValue(new Error("UNAUTHENTICATED"));
-    const response = await GET(request({ op: "localBookmarks", id: "Chrome|Default" }));
+    const response = await GET(request({ op: "preview", url: "https://example.com/" }));
 
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toContain("private, no-store");
     expect(await response.json()).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
-    expect(mocks.localFile).not.toHaveBeenCalled();
+    expect(mocks.preview).not.toHaveBeenCalled();
     expect(mocks.quota).not.toHaveBeenCalled();
   });
 
@@ -129,34 +121,17 @@ describe("GET /api/sites", () => {
     expect(mocks.preview).toHaveBeenCalledTimes(2);
   });
 
-  it("preserves Vercel blocking and displays safe local-file messages on other hosts", async () => {
-    const id = "Chrome|Default";
-    vi.stubEnv("VERCEL", "1");
-    const hostedSources = await GET(request({ op: "localSources" }));
-    expect(await hostedSources.json()).toEqual({ ok: true, sources: [] });
-    const hostedFile = await GET(request({ op: "localBookmarks", id }));
-    expect(await hostedFile.json()).toEqual({ ok: false, message: "本机书签读取仅在本地开发环境可用" });
-    expect(mocks.sources).not.toHaveBeenCalled();
-    expect(mocks.localFile).not.toHaveBeenCalled();
-
-    vi.stubEnv("VERCEL", "");
-    mocks.sources.mockReturnValue([{ id, browser: "Chrome", profile: "Default" }]);
-    mocks.localFile.mockReturnValueOnce("{}");
+  it("rejects removed local bookmark operations", async () => {
     const localSources = await GET(request({ op: "localSources" }));
-    expect(await localSources.json()).toEqual({ ok: true, sources: [{ id, browser: "Chrome", profile: "Default" }] });
-    const localFile = await GET(request({ op: "localBookmarks", id }));
-    expect(await localFile.json()).toEqual({ ok: true, name: "Chrome · Default · Bookmarks", text: "{}" });
-    expect(mocks.localFile).toHaveBeenCalledWith(id);
+    const localBookmarks = await GET(request({ op: "localBookmarks", id: "Chrome|Default" }));
 
-    mocks.localFile.mockImplementationOnce(() => { throw new mocks.LocalBookmarkError("没有找到这个浏览器的书签文件"); });
-    expect(await (await GET(request({ op: "localBookmarks", id }))).json())
-      .toEqual({ ok: false, message: "没有找到这个浏览器的书签文件" });
-    mocks.localFile.mockImplementationOnce(() => { throw new Error("ENOENT: private local path"); });
-    expect(await (await GET(request({ op: "localBookmarks", id }))).json())
-      .toEqual({ ok: false, message: "读取本机书签失败，请改用导出的 HTML 文件" });
+    expect(localSources.status).toBe(400);
+    expect(localBookmarks.status).toBe(400);
+    expect(await localSources.json()).toEqual({ ok: false, message: "读取请求不正确" });
+    expect(await localBookmarks.json()).toEqual({ ok: false, message: "读取请求不正确" });
   });
 
-  it("blocks external preview, batch import metadata, and local bookmark reads for demo accounts", async () => {
+  it("blocks external preview and batch import metadata for demo accounts", async () => {
     mocks.requireUser.mockResolvedValue({
       id: "demo-1",
       email: "demo@example.com",
@@ -178,18 +153,7 @@ describe("GET /api/sites", () => {
       message: "演示模式仅支持浏览，无法保存修改",
     });
 
-    const localSourcesRes = await GET(request({ op: "localSources" }));
-    expect(await localSourcesRes.json()).toEqual({ ok: true, sources: [] });
-
-    const localBookmarksRes = await GET(request({ op: "localBookmarks", id: "Chrome|Default" }));
-    expect(await localBookmarksRes.json()).toEqual({
-      ok: false,
-      message: "演示模式仅支持浏览，无法保存修改",
-    });
-
     expect(mocks.preview).not.toHaveBeenCalled();
     expect(mocks.quota).not.toHaveBeenCalled();
-    expect(mocks.sources).not.toHaveBeenCalled();
-    expect(mocks.localFile).not.toHaveBeenCalled();
   });
 });

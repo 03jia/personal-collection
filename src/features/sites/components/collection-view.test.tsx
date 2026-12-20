@@ -10,13 +10,32 @@ import { CollectionView } from "./collection-view";
 const paged = vi.hoisted(() => ({
   items: [] as Bookmark[],
   total: 0,
+  hasMore: false,
+  loadingMore: false,
+  loadMoreError: null as string | null,
+  selectingAll: false,
+  loadMore: vi.fn(),
+  loadAllIds: vi.fn(async () => null as { ids: string[]; truncated: boolean } | null),
   reload: vi.fn(),
+}));
+
+const selectionState = vi.hoisted(() => ({
+  selecting: false,
+  selected: new Set<string>(),
+  setSelected: vi.fn(),
+  toggleAll: vi.fn(),
+  lastOptions: null as { clearSelectingOnDelete?: boolean } | null,
 }));
 
 const dialogState = vi.hoisted(() => ({
   onSaved: undefined as (() => void) | undefined,
   editing: null as Bookmark | null,
   setConfirmDelete: vi.fn(),
+  createFolderAction: vi.fn(),
+}));
+
+vi.mock("../actions", () => ({
+  createFolderAction: dialogState.createFolderAction,
 }));
 
 vi.mock("sonner", () => ({
@@ -68,15 +87,15 @@ vi.mock("@/features/collection/components/use-paged-bookmarks", () => ({
     items: paged.items,
     total: paged.total,
     loading: false,
-    loadingMore: false,
-    loadMoreError: null,
-    selectingAll: false,
+    loadingMore: paged.loadingMore,
+    loadMoreError: paged.loadMoreError,
+    selectingAll: paged.selectingAll,
     error: null,
     errorCode: null,
     retry: vi.fn(),
-    hasMore: false,
-    loadMore: vi.fn(),
-    loadAllIds: vi.fn(async () => null),
+    hasMore: paged.hasMore,
+    loadMore: paged.loadMore,
+    loadAllIds: paged.loadAllIds,
     reload: paged.reload,
   }),
 }));
@@ -86,21 +105,24 @@ vi.mock("@/features/collection/components/use-collection", () => ({
     path: folder ? [{ id: folder, name: "AI 工具" }] : [],
     childFolders: folder ? folders.filter((item) => item.parentId === folder) : [],
   }),
-  useBookmarkSelection: ({ onChanged }: { onChanged: () => void }) => ({
-    saved: onChanged,
-    selecting: false,
-    setSelecting: vi.fn(),
-    selected: new Set<string>(),
-    setSelected: vi.fn(),
-    confirmDelete: null,
-    setConfirmDelete: dialogState.setConfirmDelete,
-    moving: false,
-    toggleSelect: vi.fn(),
-    toggleAll: vi.fn(),
-    toggleSelecting: vi.fn(),
-    handleDelete: vi.fn(),
-    handleMove: vi.fn(),
-  }),
+  useBookmarkSelection: (options: { onChanged: () => void; clearSelectingOnDelete?: boolean }) => {
+    selectionState.lastOptions = options;
+    return {
+      saved: options.onChanged,
+      selecting: selectionState.selecting,
+      setSelecting: vi.fn(),
+      selected: selectionState.selected,
+      setSelected: selectionState.setSelected,
+      confirmDelete: null,
+      setConfirmDelete: dialogState.setConfirmDelete,
+      moving: false,
+      toggleSelect: vi.fn(),
+      toggleAll: selectionState.toggleAll,
+      toggleSelecting: vi.fn(),
+      handleDelete: vi.fn(),
+      handleMove: vi.fn(),
+    };
+  },
 }));
 
 vi.mock("@/features/collection/use-url-state", async () => {
@@ -192,11 +214,25 @@ describe("CollectionView folder view mode", () => {
     window.localStorage.clear();
     paged.items = [];
     paged.total = 0;
-    shellState.sidebar = null;
+    paged.hasMore = false;
+    paged.loadingMore = false;
+    paged.loadMoreError = null;
+    paged.selectingAll = false;
+    paged.loadMore.mockClear();
+    paged.loadAllIds.mockReset();
+    paged.loadAllIds.mockResolvedValue(null);
     paged.reload.mockClear();
+    selectionState.selecting = false;
+    selectionState.selected = new Set();
+    selectionState.setSelected.mockClear();
+    selectionState.toggleAll.mockClear();
+    selectionState.lastOptions = null;
+    shellState.sidebar = null;
     dialogState.onSaved = undefined;
     dialogState.editing = null;
     dialogState.setConfirmDelete.mockClear();
+    dialogState.createFolderAction.mockReset();
+    dialogState.createFolderAction.mockResolvedValue({ ok: true, id: "new-folder-id" });
   });
 
   it("shows and clears a URL keyword without the old search field", async () => {
@@ -443,5 +479,138 @@ describe("CollectionView folder view mode", () => {
     await user.click(within(reopened).getByRole("button", { name: "编辑" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(dialogState.editing?.id).toBe("bookmark-1");
+  });
+
+  it("auto-triggers loadMore when the bottom sentinel intersects and skips in wallMode", () => {
+    const observers: {
+      callback: IntersectionObserverCallback;
+      options?: IntersectionObserverInit;
+    }[] = [];
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    class MockIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        observers.push({ callback, options });
+      }
+      observe = observe;
+      disconnect = disconnect;
+      unobserve = vi.fn();
+    }
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+
+    paged.items = [bookmark("bookmark-1", "条目一")];
+    paged.total = 20;
+    paged.hasMore = true;
+
+    const { unmount } = render(
+      <CollectionView
+        {...baseProps}
+        folders={[{ id: "leaf", name: "叶子", parentId: null, position: 0, count: 20 }]}
+        initialUrlState={{ folder: "leaf", tag: null, q: "", sort: "recent" }}
+      />,
+    );
+
+    const listObserver = observers.find((entry) => entry.options?.rootMargin === "240px 0px");
+    expect(listObserver).toBeDefined();
+    expect(observe).toHaveBeenCalledTimes(1);
+    act(() => {
+      listObserver?.callback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    expect(paged.loadMore).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+
+    observers.length = 0;
+    paged.loadMore.mockClear();
+    render(
+      <CollectionView
+        {...baseProps}
+        initialUrlState={{ folder: null, tag: null, q: "", sort: "recent" }}
+      />,
+    );
+    expect(observers.find((entry) => entry.options?.rootMargin === "240px 0px")).toBeUndefined();
+    for (const entry of observers) {
+      act(() => {
+        entry.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+    }
+    expect(paged.loadMore).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("enables clearSelectingOnDelete and selects all matching IDs across pages", async () => {
+    const user = userEvent.setup();
+    paged.items = [bookmark("b1", "条目 1"), bookmark("b2", "条目 2")];
+    paged.total = 20;
+    paged.loadAllIds.mockResolvedValue({ ids: ["b1", "b2", "b3"], truncated: false });
+    selectionState.selecting = true;
+    selectionState.selected = new Set(["b1", "b2"]);
+
+    const { rerender } = render(
+      <CollectionView
+        {...baseProps}
+        folders={[{ id: "leaf", name: "叶子", parentId: null, position: 0, count: 20 }]}
+        initialUrlState={{ folder: "leaf", tag: null, q: "", sort: "recent" }}
+      />,
+    );
+
+    expect(selectionState.lastOptions?.clearSelectingOnDelete).toBe(true);
+
+    const checkbox = screen.getByLabelText("全选") as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    await user.click(checkbox);
+
+    expect(paged.loadAllIds).toHaveBeenCalledTimes(1);
+    expect(selectionState.setSelected).toHaveBeenCalledWith(new Set(["b1", "b2", "b3"]));
+
+    selectionState.selected = new Set(Array.from({ length: 20 }, (_, i) => `b${i}`));
+    selectionState.setSelected.mockClear();
+    rerender(
+      <CollectionView
+        {...baseProps}
+        folders={[{ id: "leaf", name: "叶子", parentId: null, position: 0, count: 20 }]}
+        initialUrlState={{ folder: "leaf", tag: null, q: "", sort: "recent" }}
+      />,
+    );
+
+    expect((screen.getByLabelText("全选") as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByLabelText("全选"));
+    expect(selectionState.setSelected).toHaveBeenCalledWith(new Set());
+  });
+
+  it("shows New Folder button in root wallMode and inside subfolders with current folder as default parent", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <CollectionView
+        {...baseProps}
+        initialUrlState={{ folder: null, tag: null, q: "", sort: "recent" }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建文件夹" }));
+    const rootDialog = await screen.findByRole("dialog", { name: "新建文件夹" });
+    expect(within(rootDialog).getByRole("button", { name: "选择上级文件夹" })).toHaveTextContent(
+      "根目录",
+    );
+    await user.click(within(rootDialog).getByRole("button", { name: "取消" }));
+    unmount();
+
+    render(<CollectionView {...baseProps} />);
+    await user.click(screen.getByRole("button", { name: "新建文件夹" }));
+    const subDialog = await screen.findByRole("dialog", { name: "新建文件夹" });
+    expect(within(subDialog).getByRole("button", { name: "选择上级文件夹" })).toHaveTextContent(
+      "AI 工具",
+    );
+
+    await user.type(within(subDialog).getByRole("textbox", { name: "文件夹名称" }), "新子目录");
+    await user.click(within(subDialog).getByRole("button", { name: "创建" }));
+
+    expect(dialogState.createFolderAction).toHaveBeenCalledWith("site", "新子目录", "ai-tools");
   });
 });

@@ -20,6 +20,22 @@ import {
 
 export type { CollectionQuery };
 
+// 网站复查每次最多读取 8 个逻辑页（GET /api/collection 上限 120 条）。
+const SITE_REFRESH_PAGES = 8;
+
+function refreshRanges(pages: number, kind: CollectionQuery["kind"]) {
+  const maxPages = kind === "site" ? SITE_REFRESH_PAGES : 1;
+  const ranges = [];
+  for (let offset = 0; offset < pages;) {
+    let size = Math.min(maxPages, pages - offset);
+    // API 用 (page - 1) * pageSize 定位。尾段必须整除已读页数，才能紧接上一段。
+    while (offset % size !== 0) size--;
+    ranges.push({ page: offset / size + 1, pageSize: size * COLLECTION_PAGE_SIZE });
+    offset += size;
+  }
+  return ranges;
+}
+
 export function usePagedBookmarks({
   userId,
   initialItems,
@@ -138,15 +154,13 @@ export function usePagedBookmarks({
       setLoadingMore(false);
     }
 
+    const query = queryRef.current;
     const responses = await Promise.all(
-      Array.from({ length: pages }, (_, index) =>
-        requestCollectionPage(cacheKey, index + 1, () =>
-          readBookmarks({
-            expectedUserId: userId,
-            ...queryRef.current,
-            page: index + 1,
-            pageSize: COLLECTION_PAGE_SIZE,
-          }),
+      refreshRanges(pages, query.kind).map(({ page, pageSize }) =>
+        requestCollectionPage(
+          cacheKey, page,
+          () => readBookmarks({ expectedUserId: userId, ...query, page, pageSize }),
+          pageSize,
         ),
       ),
     );

@@ -1,7 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bookmark } from "@/server/db/bookmarks";
-import { BookmarkCard, Favicon } from "./bookmark-card";
+import {
+  BookmarkCard,
+  BookmarkCompactCard,
+  BookmarkCompactRow,
+  Favicon,
+  resetFailedFaviconCache,
+} from "./bookmark-card";
 
 function bookmark(overrides: Partial<Bookmark> = {}): Bookmark {
   return {
@@ -34,6 +40,10 @@ const actions = () => ({
 });
 
 describe("BookmarkCard compact card", () => {
+  beforeEach(() => {
+    resetFailedFaviconCache();
+  });
+
   it("anchors the card with a favicon plate, the domain and a Shanghai date", () => {
     const { container } = render(<BookmarkCard item={bookmark()} {...actions()} />);
     expect(container.querySelector(".card-head .favicon-plate")).not.toBeNull();
@@ -153,9 +163,37 @@ describe("BookmarkCard compact card", () => {
     expect(container.querySelector("img")).toHaveAttribute("src", "https://figma.com/b.ico");
   });
 
-  it("swaps the favicon for a selection toggle while selecting and toggles selection on card click", () => {
+  it("keeps the letter placeholder rendered while favicon is loading and skips cached failed URLs across instances", () => {
+    const first = render(
+      <Favicon item={bookmark({ faviconUrl: "https://figma.com/broken.ico" })} />,
+    );
+    const firstImg = first.container.querySelector("img")!;
+    expect(first.container).toHaveTextContent("F");
+    expect(firstImg).toHaveClass("opacity-0");
+    expect(firstImg).toHaveAttribute("src", "https://figma.com/broken.ico");
+
+    fireEvent.error(firstImg);
+    expect(first.container.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://icons.duckduckgo.com/ip3/figma.com.ico",
+    );
+
+    const second = render(
+      <Favicon item={bookmark({ faviconUrl: "https://figma.com/broken.ico" })} />,
+    );
+    expect(second.container.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://icons.duckduckgo.com/ip3/figma.com.ico",
+    );
+
+    fireEvent.load(second.container.querySelector("img")!);
+    expect(second.container.querySelector("img")).toHaveClass("opacity-100");
+  });
+
+  it("keeps the favicon visible alongside the selection checkbox across card, compact card, and compact row", () => {
     const props = { ...actions(), selecting: true };
-    const { container } = render(<BookmarkCard item={bookmark()} {...props} />);
+    const { container, unmount } = render(<BookmarkCard item={bookmark()} {...props} />);
+    expect(container.querySelector(".card-head .favicon-plate")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "选择" }));
     expect(props.onToggleSelect).toHaveBeenCalledTimes(1);
     expect(props.onToggleSelect).toHaveBeenCalledWith("b1");
@@ -164,5 +202,15 @@ describe("BookmarkCard compact card", () => {
     expect(props.onToggleSelect).toHaveBeenCalledTimes(2);
     expect(props.onOpen).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
+    unmount();
+
+    const compactCard = render(<BookmarkCompactCard item={bookmark()} {...props} />);
+    expect(compactCard.container.querySelector(".folder-plate")).not.toBeNull();
+    expect(compactCard.getByRole("button", { name: "选择" })).toBeInTheDocument();
+    compactCard.unmount();
+
+    const compactRow = render(<BookmarkCompactRow item={bookmark()} {...props} />);
+    expect(compactRow.container.querySelector("img")).not.toBeNull();
+    expect(compactRow.getByRole("button", { name: "选择" })).toBeInTheDocument();
   });
 });

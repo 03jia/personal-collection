@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FolderDialog } from "./folder-dialog";
@@ -15,6 +15,12 @@ describe("FolderDialog", () => {
     render(
       <FolderDialog mode="create" onCancel={vi.fn()} onSubmit={onSubmit} />,
     );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector(".modal-panel--structured")).not.toBeNull();
+    expect(dialog.querySelector(".modal-header")).not.toBeNull();
+    expect(dialog.querySelector(".modal-body")).not.toBeNull();
+    expect(dialog.querySelector(".modal-footer")).not.toBeNull();
 
     const input = screen.getByRole("textbox", { name: "文件夹名称" });
     await user.type(input, "设计");
@@ -77,5 +83,23 @@ describe("FolderDialog", () => {
     await user.keyboard("{Enter}");
 
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("ignores Enter while IME composition is active", async () => {
+    const onSubmit = vi.fn().mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+
+    render(<FolderDialog mode="create" onCancel={vi.fn()} onSubmit={onSubmit} />);
+
+    const input = screen.getByRole("textbox", { name: "文件夹名称" });
+    await user.type(input, "设计");
+
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith("设计");
   });
 });

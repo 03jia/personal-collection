@@ -206,8 +206,8 @@ export function BookmarkDialog({
       onEscape={saving ? undefined : requestClose}
       onBackdropClick={saving ? undefined : requestClose}
     >
-      <div className="modal-panel sheet-in max-w-[34rem]">
-        <div className="flex items-start justify-between gap-4">
+      <div className="modal-panel modal-panel--structured sheet-in max-w-[34rem]">
+        <div className="modal-header flex items-start justify-between gap-4">
           <div>
             <h2 id="bookmark-dialog-title" className="modal-title">
               {editing ? "编辑收藏" : "新增收藏"}
@@ -223,16 +223,17 @@ export function BookmarkDialog({
             onClick={requestClose}
             disabled={saving}
             aria-label="关闭"
-            className="icon-button -mr-1 -mt-1"
+            className="icon-button -mr-1 -mt-1 shrink-0"
           >
             <CloseIcon size={16} />
           </button>
         </div>
 
-        <div className="mt-6">
-          <label className={LABEL} htmlFor="url">
-            链接
-          </label>
+        <div className="modal-body">
+          <div>
+            <label className={LABEL} htmlFor="url">
+              链接
+            </label>
           <div className="flex gap-2">
             <input
               id="url"
@@ -351,6 +352,7 @@ export function BookmarkDialog({
                   value={folderDraft}
                   onChange={(event) => setFolderDraft(event.target.value)}
                   onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                     if (event.key === "Enter") handleCreateFolder();
                     if (event.key === "Escape") {
                       event.preventDefault();
@@ -409,9 +411,10 @@ export function BookmarkDialog({
             placeholder="输入后回车"
             onDraftChange={setTagDraft}
           />
+          </div>
         </div>
 
-        <div className="modal-actions mt-7 flex justify-end gap-2 border-t border-border pt-5">
+        <div className="modal-footer">
           <button
             type="button"
             onClick={requestClose}

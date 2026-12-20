@@ -598,23 +598,7 @@ type ImportMetaResult =
 - 单条失败只返回 URL 和 `failed: true`，客户端沿用书签标题。
 - 鉴权、SSRF 与响应体限制与 §3.1 一致。
 - 按本批条目数扣减用户抓取配额；超限时整批返回 `{ ok: false, message: "请求过于频繁，请稍后再试" }`，不发起网络请求。
-- 返回值只包含图片 URL，不包含图片二进制。
-
-### 3.13 `GET /api/sites` · `localSources`
-
-列出本机可读取的浏览器书签来源。输入 `{ op: "localSources" }`，成功返回 `{ ok: true, sources: { id: string; browser: string; profile: string }[] }`。
-
-- 部署在 Vercel 时返回空列表（没有用户本机文件）；本地开发与自托管生产环境可用。
-- 支持 macOS 的 Chrome、Edge、Brave、Arc，以及 Windows 的 Chrome、Edge、Brave。
-- 只返回服务端白名单计算出的来源，不接受客户端路径。
-
-### 3.14 `GET /api/sites` · `localBookmarks`
-
-读取指定本机浏览器配置的 `Bookmarks` 文件。输入 `{ op: "localBookmarks", id: string }`，成功返回 `{ ok: true, name: string, text: string }`。
-
-- `id` 为 1–200 字符，须匹配 §3.13 返回的来源。
-- 文件超过 5MB 或运行在 Vercel 时拒绝读取。底层文件系统错误映射成“读取本机书签失败，请改用导出的 HTML 文件”。
-- 读取结果交给浏览器端 `parseBookmarkFile` 解析，后续流程与文件导入一致。
+- 抓取页面预览时不再解析封面图，`coverUrl` 固定返回 `null`；返回值不包含图片二进制。
 
 ### 3.15 `GET /api/collection` · `page`
 

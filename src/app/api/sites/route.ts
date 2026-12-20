@@ -1,11 +1,6 @@
 import { z } from "zod";
 import { guard } from "@/features/collection/action-guard";
 import { MAX_IMPORT_ENTRIES } from "@/features/sites/bookmark-import";
-import {
-  listLocalBookmarkSources,
-  LocalBookmarkError,
-  readLocalBookmarks,
-} from "@/features/sites/local-bookmarks";
 import { fetchSitePreview, PreviewError } from "@/features/sites/preview";
 import { META_BATCH_SIZE, type ImportMetaResult } from "@/features/sites/reads";
 import { readInput, readResponse } from "@/lib/read-api";
@@ -19,10 +14,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const requestSchema = z.object({
-  op: z.enum(["preview", "existing", "importMeta", "localSources", "localBookmarks"]),
+  op: z.enum(["preview", "existing", "importMeta"]),
   url: z.unknown().optional(),
   urls: z.unknown().optional(),
-  id: z.unknown().optional(),
 });
 
 const fail = (message: string) => ({ ok: false as const, message });
@@ -78,22 +72,6 @@ async function fetchImportMeta(userId: string, rawUrls: unknown) {
   return { ok: true as const, results };
 }
 
-function readLocalBookmarkFile(id: unknown) {
-  if (process.env.VERCEL) return fail("本机书签读取仅在本地开发环境可用");
-
-  const parsed = z.string().min(1).max(200).safeParse(id);
-  if (!parsed.success) return fail("书签来源不正确");
-
-  try {
-    const text = readLocalBookmarks(parsed.data);
-    return { ok: true as const, name: `${parsed.data.replace("|", " · ")} · Bookmarks`, text };
-  } catch (error) {
-    return fail(error instanceof LocalBookmarkError
-      ? error.message
-      : "读取本机书签失败，请改用导出的 HTML 文件");
-  }
-}
-
 export async function GET(request: Request) {
   const result = await guard(async () => {
     const user = await requireUser();
@@ -107,13 +85,6 @@ export async function GET(request: Request) {
         return checkExistingUrls(user.id, parsed.data.urls);
       case "importMeta":
         return user.isDemo ? fail(DEMO_READONLY_MESSAGE) : fetchImportMeta(user.id, parsed.data.urls);
-      case "localSources":
-        return {
-          ok: true as const,
-          sources: process.env.VERCEL || user.isDemo ? [] : listLocalBookmarkSources(),
-        };
-      case "localBookmarks":
-        return user.isDemo ? fail(DEMO_READONLY_MESSAGE) : readLocalBookmarkFile(parsed.data.id);
     }
   }, { scope: "sites/read" });
 

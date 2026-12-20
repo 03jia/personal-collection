@@ -72,8 +72,8 @@ export function FolderDialog({
       onEscape={submitting ? undefined : requestClose}
       onBackdropClick={submitting ? undefined : requestClose}
     >
-      <div className="modal-panel sheet-in max-w-[25rem]">
-        <div className="flex items-start justify-between gap-4">
+      <div className="modal-panel modal-panel--structured sheet-in max-w-[25rem]">
+        <div className="modal-header flex items-start justify-between gap-4">
           <div>
             <h2 id={titleId} className="modal-title">
               {mode === "create" ? "新建文件夹" : "重命名文件夹"}
@@ -85,56 +85,56 @@ export function FolderDialog({
             onClick={requestClose}
             disabled={submitting}
             aria-label="关闭"
-            className="icon-button -mr-1 -mt-1"
+            className="icon-button -mr-1 -mt-1 shrink-0"
           >
             <CloseIcon size={16} />
           </button>
         </div>
 
-        {mode === "create" && parentPicker && (
-          <div className="mt-6">
-            <span className="form-label mb-0">上级文件夹</span>
-            <div className="mt-2">{parentPicker}</div>
-          </div>
-        )}
-
-        <label
-          htmlFor="folder-name"
-          className={cn("form-label", mode === "create" && parentPicker ? "mt-4" : "mt-6")}
-        >
-          文件夹名称
-        </label>
-        <input
-          ref={inputRef}
-          onFocus={event => { if (event.currentTarget.value === initialName) event.currentTarget.select(); }}
-          id="folder-name"
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-            if (error) setError(null);
-          }}
-          disabled={submitting}
-          maxLength={24}
-          aria-invalid={Boolean(error)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          className={cn(
-            "field",
-            error && "border-accent/70",
+        <div className="modal-body">
+          {mode === "create" && parentPicker && (
+            <div className="mb-4">
+              <span className="form-label mb-0">上级文件夹</span>
+              <div className="mt-2">{parentPicker}</div>
+            </div>
           )}
-        />
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <p className={cn("text-[12px]", error ? "text-accent" : "text-muted")}>
-            {error ?? "1–24 个字符，同级不可重名"}
-          </p>
-          <span className="shrink-0 font-mono text-[11px] text-muted/70">{name.length}/24</span>
+
+          <label htmlFor="folder-name" className="form-label">
+            文件夹名称
+          </label>
+          <input
+            ref={inputRef}
+            onFocus={event => { if (event.currentTarget.value === initialName) event.currentTarget.select(); }}
+            id="folder-name"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              if (error) setError(null);
+            }}
+            disabled={submitting}
+            maxLength={24}
+            aria-invalid={Boolean(error)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+            className={cn(
+              "field",
+              error && "border-accent/70",
+            )}
+          />
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p className={cn("text-[12px]", error ? "text-accent" : "text-muted")}>
+              {error ?? "1–24 个字符，同级不可重名"}
+            </p>
+            <span className="shrink-0 font-mono text-[11px] text-muted/70">{name.length}/24</span>
+          </div>
         </div>
 
-        <div className="mt-6 flex justify-end gap-2 border-t border-border pt-5">
+        <div className="modal-footer">
           <button
             type="button"
             onClick={requestClose}

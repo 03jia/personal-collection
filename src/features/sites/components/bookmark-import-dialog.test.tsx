@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   checkExistingUrls: vi.fn(),
   fetchImportMeta: vi.fn(),
   importBookmarksAction: vi.fn(),
-  readLocalBookmarks: vi.fn(),
   refresh: vi.fn(),
   toastError: vi.fn(),
   toastWarning: vi.fn(),
@@ -27,8 +26,6 @@ vi.mock("../reads", async (importOriginal) => ({
   ...await importOriginal<typeof import("../reads")>(),
   checkExistingUrls: mocks.checkExistingUrls,
   fetchImportMeta: mocks.fetchImportMeta,
-  listLocalBookmarkSources: vi.fn(async () => ({ ok: true, sources: [] })),
-  readLocalBookmarks: mocks.readLocalBookmarks,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -116,6 +113,43 @@ describe("BookmarkImportDialog", () => {
     });
   });
 
+  it("shows only file import without local browser tab and defaults fetchMeta to false", async () => {
+    render(<BookmarkImportDialog onClose={vi.fn()} />);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector(".modal-panel--structured")).not.toBeNull();
+    expect(dialog.querySelector(".modal-header")).not.toBeNull();
+    expect(dialog.querySelector(".modal-body")).not.toBeNull();
+    expect(screen.queryByRole("tab", { name: "本机浏览器" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText("导入浏览器导出的 HTML / JSON 书签文件，保留文件夹层级。"),
+    ).toBeInTheDocument();
+
+    await selectFile();
+    const checkbox = (await screen.findByRole("checkbox", {
+      name: /读取页面信息/,
+    })) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    expect(dialog.querySelector(".modal-footer")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /导入 2 条/ })).toBeEnabled();
+  });
+
+  it("shows batch failure reason on the confirmation step when fetchImportMeta returns an error", async () => {
+    mocks.fetchImportMeta.mockResolvedValue({
+      ok: false,
+      message: "请求过于频繁，请稍后再试",
+    });
+
+    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    const user = await selectFile();
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
+
+    expect(await screen.findByText("页面信息读取完成")).toBeInTheDocument();
+    expect(screen.getByText(/成功 0 条，失败 2 条/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("失败原因：请求过于频繁，请稍后再试");
+  });
+
   it("shows failed metadata on a confirmation step and does not write until confirmed", async () => {
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
     mocks.fetchImportMeta.mockResolvedValue(
@@ -126,7 +160,8 @@ describe("BookmarkImportDialog", () => {
 
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile();
-    await user.click(await screen.findByRole("button", { name: /获取 2 条页面信息/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
 
     expect(await screen.findByText("页面信息读取完成")).toBeInTheDocument();
     expect(screen.getByText(/成功 1 条，失败 1 条/)).toBeInTheDocument();
@@ -149,7 +184,8 @@ describe("BookmarkImportDialog", () => {
 
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile();
-    await user.click(await screen.findByRole("button", { name: /获取 2 条页面信息/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
 
     await screen.findByText("页面信息读取完成");
     await user.click(screen.getByRole("button", { name: "重试失败项" }));
@@ -175,7 +211,8 @@ describe("BookmarkImportDialog", () => {
 
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile();
-    await user.click(await screen.findByRole("button", { name: /获取 2 条页面信息/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
 
     expect(await screen.findByText(/正在获取页面信息/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "取消获取" }));
@@ -196,7 +233,8 @@ describe("BookmarkImportDialog", () => {
 
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile();
-    await user.click(await screen.findByRole("button", { name: /获取 2 条页面信息/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
     await waitFor(() => expect(pending).toHaveLength(1));
 
     await user.click(screen.getByRole("button", { name: "取消获取" }));
@@ -222,7 +260,8 @@ describe("BookmarkImportDialog", () => {
 
     render(<BookmarkImportDialog onClose={onClose} />);
     const user = await selectFile();
-    await user.click(await screen.findByRole("button", { name: /获取 2 条页面信息/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
 
     const close = screen.getByRole("button", { name: "关闭" });
     expect(close).toBeEnabled();
@@ -248,8 +287,7 @@ describe("BookmarkImportDialog", () => {
 
     render(<BookmarkImportDialog onClose={onClose} />);
     const user = await selectFile();
-    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
-    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+    await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
     expect(await screen.findByText("正在写入收藏")).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
@@ -274,7 +312,8 @@ describe("BookmarkImportDialog", () => {
 
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile(fileWith(26));
-    await user.click(await screen.findByRole("button", { name: /获取 26 条页面信息/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("button", { name: /获取 26 条页面信息/ }));
 
     await waitFor(() => expect(pending).toHaveLength(2));
     expect(pending[0].entries).toHaveLength(25);
@@ -295,7 +334,8 @@ describe("BookmarkImportDialog", () => {
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile(TWO_FOLDERS);
 
-    await user.click(await screen.findByRole("checkbox", { name: "选择文件夹 工具" }));
+    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
+    await user.click(screen.getByRole("checkbox", { name: "选择文件夹 工具" }));
     expect(screen.getByRole("button", { name: /获取 2 条页面信息/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
@@ -318,7 +358,7 @@ describe("BookmarkImportDialog", () => {
     }) as HTMLInputElement;
     expect(folder.checked).toBe(false);
     expect(folder.indeterminate).toBe(true);
-    expect(screen.getByRole("button", { name: /获取 2 条页面信息/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /导入 2 条/ })).toBeInTheDocument();
   });
 
   it("clears and restores the whole selection", async () => {
@@ -327,19 +367,18 @@ describe("BookmarkImportDialog", () => {
 
     await screen.findByRole("checkbox", { name: "选择文件夹 设计" });
     await user.click(screen.getByRole("button", { name: "清空" }));
-    expect(screen.getByRole("button", { name: /获取 0 条页面信息/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /导入 0 条/ })).toBeDisabled();
     expect(screen.getByText("没有选中任何条目")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "全选" }));
-    expect(screen.getByRole("button", { name: /获取 3 条页面信息/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /导入 3 条/ })).toBeEnabled();
   });
 
   it("writes only the selected entries when metadata fetching is off", async () => {
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile(TWO_FOLDERS);
 
-    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
-    await user.click(screen.getByRole("checkbox", { name: "选择文件夹 工具" }));
+    await user.click(await screen.findByRole("checkbox", { name: "选择文件夹 工具" }));
     await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
 
     await waitFor(() => expect(mocks.importBookmarksAction).toHaveBeenCalledTimes(1));
@@ -353,8 +392,7 @@ describe("BookmarkImportDialog", () => {
     render(<BookmarkImportDialog onClose={vi.fn()} />);
     const user = await selectFile();
 
-    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
-    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+    await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
 
     await waitFor(() => expect(mocks.importBookmarksAction).toHaveBeenCalledTimes(1));
     expect(mocks.fetchImportMeta).not.toHaveBeenCalled();
@@ -365,8 +403,7 @@ describe("BookmarkImportDialog", () => {
     render(<BookmarkImportDialog onClose={vi.fn()} onImported={onImported} />);
     const user = await selectFile();
 
-    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
-    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+    await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
     await screen.findByText(/导入完成/);
 
     expect(onImported).toHaveBeenCalledTimes(1);
@@ -380,8 +417,7 @@ describe("BookmarkImportDialog", () => {
     render(<BookmarkImportDialog onClose={vi.fn()} onImported={onImported} />);
     const user = await selectFile();
 
-    await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
-    await user.click(screen.getByRole("button", { name: /导入 2 条/ }));
+    await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
     expect(onImported).toHaveBeenCalledTimes(1);

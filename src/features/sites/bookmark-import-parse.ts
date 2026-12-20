@@ -9,9 +9,7 @@ import {
   parseBookmarkFile,
   type ImportPreview,
 } from "./bookmark-import";
-import { checkExistingUrls, readLocalBookmarks } from "./reads";
-
-export type Source = { id: string; browser: string; profile: string };
+import { checkExistingUrls } from "./reads";
 
 type Options = {
   reset: () => void;
@@ -73,21 +71,5 @@ export function useBookmarkImportFile({
     await load(file.name, file.size, await file.text());
   }
 
-  async function handleLocal(source: Source) {
-    reset();
-    setReading(true);
-    try {
-      const result = await readLocalBookmarks(source.id);
-      if (!result.ok) {
-        notifyFailure(result);
-        return;
-      }
-      setReading(false);
-      await load(result.name, result.text.length, result.text);
-    } finally {
-      setReading(false);
-    }
-  }
-
-  return { reading, handleFile, handleLocal };
+  return { reading, handleFile };
 }

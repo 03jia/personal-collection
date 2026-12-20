@@ -473,34 +473,7 @@
 
 .site-detail-dialog {
   --detail-space: 20px;
-  display: flex;
-  flex-direction: column;
   max-width: 40rem;
-  max-height: min(92dvh, 52rem);
-  padding: 0;
-  overflow: hidden;
-}
-
-.site-detail-dialog > header,
-.site-detail-dialog > footer {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 8px;
-  padding: 12px var(--detail-space);
-}
-
-.site-detail-dialog > header {
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.site-detail-dialog > footer {
-  flex-wrap: wrap;
-  border-top: 1px solid var(--border);
-  padding-bottom: calc(12px + env(safe-area-inset-bottom));
 }
 
 .site-detail-dialog :is(.icon-button, .btn) {
@@ -534,10 +507,6 @@
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-  min-height: 0;
-  padding: var(--detail-space);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   outline-offset: -3px;
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { notifyFailure } from "@/lib/action-feedback";
@@ -14,9 +14,8 @@ import {
   type Meta,
   type MetaProgress,
 } from "../bookmark-import-meta";
-import { useBookmarkImportFile, type Source } from "../bookmark-import-parse";
+import { useBookmarkImportFile } from "../bookmark-import-parse";
 import { importBookmarksAction } from "../actions";
-import { listLocalBookmarkSources } from "../reads";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { BookmarkImportProgressStep } from "./bookmark-import-progress-step";
 import type { Summary } from "./bookmark-import-progress-step";
@@ -44,8 +43,6 @@ export function BookmarkImportDialog({
   const writingRef = useRef(false);
   const metaRunRef = useRef(0);
 
-  const [tab, setTab] = useState<"file" | "local">("file");
-  const [sources, setSources] = useState<Source[]>([]);
   const [dragging, setDragging] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [fileName, setFileName] = useState("");
@@ -53,9 +50,10 @@ export function BookmarkImportDialog({
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [existing, setExisting] = useState(0);
-  const [fetchMeta, setFetchMeta] = useState(true);
+  const [fetchMeta, setFetchMeta] = useState(false);
   const [metaByUrl, setMetaByUrl] = useState<Map<string, Meta>>(new Map());
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
+  const [metaError, setMetaError] = useState<string | null>(null);
   const [metaProgress, setMetaProgress] = useState<MetaProgress | null>(null);
   const [retryProgress, setRetryProgress] = useState<MetaProgress | null>(null);
   const [retried, setRetried] = useState(false);
@@ -63,16 +61,6 @@ export function BookmarkImportDialog({
   const [writingTotal, setWritingTotal] = useState(0);
   const [step, setStep] = useState("");
   const [summary, setSummary] = useState<Summary | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void listLocalBookmarkSources().then((result) => {
-      if (active && result.ok) setSources(result.sources);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const selectedEntries = useMemo<ImportEntry[]>(
     () => (preview ? preview.entries.filter((entry) => selected.has(entry.url)) : []),
@@ -106,6 +94,7 @@ export function BookmarkImportDialog({
     setExisting(0);
     setMetaByUrl(new Map());
     setFailedUrls([]);
+    setMetaError(null);
     setMetaProgress(null);
     setRetryProgress(null);
     setRetried(false);
@@ -116,7 +105,7 @@ export function BookmarkImportDialog({
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  const { reading, handleFile, handleLocal } = useBookmarkImportFile({
+  const { reading, handleFile } = useBookmarkImportFile({
     reset,
     inputRef,
     setFileName,
@@ -134,6 +123,7 @@ export function BookmarkImportDialog({
     setPhase("meta");
     setMetaByUrl(new Map());
     setFailedUrls([]);
+    setMetaError(null);
     setRetried(false);
     setSummary(null);
     setStep("");
@@ -163,6 +153,7 @@ export function BookmarkImportDialog({
 
     setMetaByUrl(result.meta);
     setFailedUrls(result.failed);
+    setMetaError(result.errorMessage);
     setPhase("confirm");
   }
 
@@ -201,6 +192,7 @@ export function BookmarkImportDialog({
       return next;
     });
     setFailedUrls(result.failed);
+    setMetaError(result.errorMessage);
     setRetryProgress(null);
   }
 
@@ -303,9 +295,6 @@ export function BookmarkImportDialog({
       {phase === "idle" || phase === "preview" || phase === "meta" ? (
         <BookmarkImportSelectStep
           phase={phase}
-          tab={tab}
-          setTab={setTab}
-          sources={sources}
           dragging={dragging}
           setDragging={setDragging}
           reading={reading}
@@ -321,7 +310,6 @@ export function BookmarkImportDialog({
           metaProgress={metaProgress}
           selectedEntries={selectedEntries}
           handleFile={handleFile}
-          handleLocal={handleLocal}
           handleFetchMeta={handleFetchMeta}
           startWriting={startWriting}
           cancelMeta={cancelMeta}
@@ -340,6 +328,7 @@ export function BookmarkImportDialog({
           closeDialog={closeDialog}
           selectedEntries={selectedEntries}
           failedUrls={failedUrls}
+          metaError={metaError}
           retried={retried}
           retryProgress={retryProgress}
           handleRetry={handleRetry}

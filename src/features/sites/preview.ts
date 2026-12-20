@@ -301,11 +301,7 @@ export async function fetchSitePreview(
         resolveUrl($('link[rel~="icon"]').first().attr("href"), finalUrl) ??
         resolveUrl($('link[rel="shortcut icon"]').first().attr("href"), finalUrl) ??
         resolveUrl("/favicon.ico", finalUrl),
-      coverUrl:
-        resolveUrl(metaContent($, 'meta[property="og:image:secure_url"]') ?? undefined, finalUrl) ??
-        resolveUrl(metaContent($, 'meta[property="og:image"]') ?? undefined, finalUrl) ??
-        resolveUrl(metaContent($, 'meta[name="twitter:image"]') ?? undefined, finalUrl) ??
-        resolveUrl(metaContent($, 'meta[name="twitter:image:src"]') ?? undefined, finalUrl),
+      coverUrl: null,
     };
   } catch (error) {
     throw networkError(error);

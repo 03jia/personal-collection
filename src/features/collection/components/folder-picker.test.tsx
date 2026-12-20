@@ -17,18 +17,45 @@ describe("FolderPicker", () => {
     expect(screen.getByRole("button", { name: "选择文件夹" })).toHaveTextContent("项目 / 设计");
   });
 
-  it("distinguishes same-name folders by their full path", async () => {
+  it("renders a collapsed tree by default and expands/collapses children on toggle", async () => {
     const user = userEvent.setup();
-    render(<FolderPicker folders={folders} value={null} onChange={vi.fn()} />);
+    const onChange = vi.fn();
+    render(<FolderPicker folders={folders} value={null} onChange={onChange} />);
 
     await user.click(screen.getByRole("button", { name: "选择文件夹" }));
     const dialog = screen.getByRole("dialog", { name: "选择文件夹" });
 
+    expect(within(dialog).getAllByText("设计")).toHaveLength(1);
+    const toggle = within(dialog).getByRole("button", { name: "展开 项目" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(toggle);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("button", { name: "收起 项目" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     expect(within(dialog).getAllByText("设计")).toHaveLength(2);
-    expect(within(dialog).getByText("项目 / 设计")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "收起 项目" }));
+    expect(within(dialog).getAllByText("设计")).toHaveLength(1);
   });
 
-  it("filters folders by full path", async () => {
+  it("auto-expands ancestors when a nested folder is already selected", async () => {
+    const user = userEvent.setup();
+    render(<FolderPicker folders={folders} value="nested-design" onChange={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    const dialog = screen.getByRole("dialog", { name: "选择文件夹" });
+
+    expect(within(dialog).getByRole("button", { name: "收起 项目" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(within(dialog).getAllByText("设计")).toHaveLength(2);
+  });
+
+  it("filters folders by full path in flat search mode", async () => {
     const user = userEvent.setup();
     render(<FolderPicker folders={folders} value={null} onChange={vi.fn()} />);
 
@@ -46,6 +73,7 @@ describe("FolderPicker", () => {
     render(<FolderPicker folders={folders} value={null} onChange={onChange} />);
 
     await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await user.type(screen.getByRole("textbox", { name: "搜索文件夹" }), "项目 / 设计");
     await user.click(screen.getByRole("button", { name: /设计\s*项目 \/ 设计/ }));
 
     expect(onChange).toHaveBeenCalledWith("nested-design");

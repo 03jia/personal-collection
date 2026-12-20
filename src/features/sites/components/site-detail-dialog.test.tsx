@@ -61,6 +61,10 @@ describe("SiteDetailDialog", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(dialog).toBeInTheDocument();
+    expect(dialog.querySelector(".modal-panel--structured")).not.toBeNull();
+    expect(dialog.querySelector(".modal-header")).not.toBeNull();
+    expect(dialog.querySelector(".modal-body")).not.toBeNull();
+    expect(dialog.querySelector(".modal-footer")).not.toBeNull();
     expect(screen.getByRole("heading", { name: "Figma 设计系统指南" })).toBeInTheDocument();
     expect(screen.getByText("figma.com")).toBeInTheDocument();
     expect(screen.getByText("设计资料")).toBeInTheDocument();

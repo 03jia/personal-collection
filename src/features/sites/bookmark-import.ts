@@ -35,6 +35,30 @@ function cleanFolderName(value: string): string {
   return cleanText(value).slice(0, 24) || "未命名文件夹";
 }
 
+const BROWSER_ROOT_FOLDERS = new Set([
+  "书签栏",
+  "收藏夹栏",
+  "书签工具栏",
+  "其他书签",
+  "其他收藏夹",
+  "书签菜单",
+  "移动设备书签",
+  "bookmarks bar",
+  "favorites bar",
+  "bookmarks toolbar",
+  "other bookmarks",
+  "other favorites",
+  "bookmarks menu",
+  "mobile bookmarks",
+]);
+
+function isBrowserRootFolder(heading: Element, name: string): boolean {
+  if ((heading.getAttribute("personal_toolbar_folder") ?? "").toLowerCase() === "true") {
+    return true;
+  }
+  return BROWSER_ROOT_FOLDERS.has(name.toLowerCase());
+}
+
 function walkHtml(
   list: Element,
   depth: number,
@@ -49,18 +73,23 @@ function walkHtml(
 
     const heading = Array.from(child.children).find((item) => item.tagName === "H3");
     if (heading) {
+      const folderName = cleanText(heading.textContent ?? "");
+      const nested =
+        Array.from(child.children).find((item) => item.tagName === "DL") ??
+        (child.nextElementSibling?.tagName === "DL" ? child.nextElementSibling : null);
+      if (depth === 0 && isBrowserRootFolder(heading, folderName)) {
+        if (nested) nodes.push(...walkHtml(nested, 0, counter));
+        continue;
+      }
       if (depth >= MAX_IMPORT_DEPTH) {
         throw new BookmarkImportError(`文件夹层级超过 ${MAX_IMPORT_DEPTH} 层，请精简后再导入`);
       }
       if (++counter.folders > MAX_IMPORT_FOLDERS) {
         throw new BookmarkImportError(`文件夹超过 ${MAX_IMPORT_FOLDERS} 个，请精简后再导入`);
       }
-      const nested =
-        Array.from(child.children).find((item) => item.tagName === "DL") ??
-        (child.nextElementSibling?.tagName === "DL" ? child.nextElementSibling : null);
       nodes.push({
         type: "folder",
-        name: cleanText(heading.textContent ?? ""),
+        name: folderName,
         children: nested ? walkHtml(nested, depth + 1, counter) : [],
       });
       continue;

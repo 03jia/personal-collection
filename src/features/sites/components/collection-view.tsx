@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   BookmarkIcon,
   CloseIcon,
+  FolderIcon,
   GridIcon,
   InboxIcon,
   ListIcon,
@@ -25,6 +26,7 @@ import {
 import { useCollectionUrlState } from "@/features/collection/use-url-state";
 import type { PublicSettings } from "@/features/settings/types";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
+import { createFolderAction } from "../actions";
 import {
   BookmarkCard,
   BookmarkCompactCard,
@@ -33,7 +35,10 @@ import {
 } from "./bookmark-card";
 import { BookmarkDialog } from "./bookmark-dialog";
 import { FolderWall } from "./folder-wall";
+import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { CollectionFolderTree } from "@/features/collection/components/collection-folder-tree";
+import { FolderDialog } from "@/features/collection/components/folder-dialog";
+import { FolderPicker } from "@/features/collection/components/folder-picker";
 import {
   CollectionLoadError,
   EmptyState,
@@ -100,8 +105,11 @@ export function CollectionView(props: Props) {
   const [importOpen, setImportOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
   const [readingId, setReadingId] = useState<string | null>(null);
   const [visibleFolders, setVisibleFolders] = useState(folders);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setVisibleFolders(folders);
@@ -180,7 +188,14 @@ export function CollectionView(props: Props) {
     toggleSelecting,
     handleDelete,
     handleMove,
-  } = useBookmarkSelection({ kind, userId, patch: dataset ? patch : undefined, folders: visibleFolders, onChanged: reload });
+  } = useBookmarkSelection({
+    kind,
+    userId,
+    patch: dataset ? patch : undefined,
+    folders: visibleFolders,
+    clearSelectingOnDelete: true,
+    onChanged: reload,
+  });
 
   const readingItem = useMemo(() => {
     if (!readingId) return null;
@@ -208,10 +223,32 @@ export function CollectionView(props: Props) {
   const foldersHere = folder === null || folder === UNFILED ? [] : childFolders;
   const showFolders = !appliedQuery.trim() && !tag && foldersHere.length > 0;
   const mixedLevel = showFolders;
-  const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
+  const allSelected =
+    total > 0
+      ? selected.size >= total ||
+        (items.length >= total && items.every((item) => selected.has(item.id)))
+      : items.length > 0 && items.every((item) => selected.has(item.id));
   // 根目录 = 文件夹墙；「全部」(all=1) 才是全部收藏列表。
   const wallMode = kind === "site" && folder === null && !appliedQuery.trim() && !tag && !state.all;
   const allMode = Boolean(state.all) && folder === null;
+
+  useEffect(() => {
+    if (wallMode || loading || !hasMore || loadingMore || loadMoreError) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const target = loadMoreSentinelRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMore();
+        }
+      },
+      { rootMargin: "240px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [wallMode, loading, hasMore, loadingMore, loadMoreError, loadMore]);
   const trail = folder === UNFILED
     ? [{ id: UNFILED, name: "未分类" }]
     : allMode
@@ -227,6 +264,19 @@ export function CollectionView(props: Props) {
     if (result.truncated) toast.warning("结果超过 5000 条，已选择前 5000 条");
   }
 
+  async function handleToggleAll() {
+    if (selectingAll) return;
+    if (allSelected) {
+      setSelected(new Set());
+      return;
+    }
+    if (total > items.length) {
+      await selectAllResults();
+      return;
+    }
+    toggleAll(items);
+  }
+
   function goToRoot() {
     update({ folder: null, tag: null, q: "", all: false }, "push");
     setSelected(new Set());
@@ -236,6 +286,11 @@ export function CollectionView(props: Props) {
   /** 「全部」列表（all=1）；步骤 4 起根目录为文件夹墙，两者由此区分。 */
   function showAll() {
     update({ folder: null, tag: null, q: "", all: true }, "push");
+  }
+
+  function openCreateFolder() {
+    setCreatingFolderParent(folder && folder !== UNFILED ? folder : null);
+    setCreateFolderOpen(true);
   }
 
   function addVisibleFolder(folder: {
@@ -262,21 +317,24 @@ export function CollectionView(props: Props) {
   function renderPager() {
     if (loading || items.length === 0) return null;
     return (
-      <div className="mt-6 flex items-center justify-between gap-3">
-        <span className="font-mono text-[11.5px] tabular-nums text-muted">
-          已显示 {items.length} / {total} 条
-        </span>
-        {hasMore && (
-          <button
-            type="button"
-            onClick={() => void loadMore()}
-            disabled={loadingMore}
-            className="btn btn-secondary btn-sm"
-          >
-            {loadMoreError ? "加载失败，点击重试" : loadingMore ? "加载中…" : "加载更多"}
-          </button>
-        )}
-      </div>
+      <>
+        {hasMore && <div ref={loadMoreSentinelRef} aria-hidden className="h-px w-full" />}
+        <div className="mt-6 flex items-center justify-between gap-3">
+          <span className="font-mono text-[11.5px] tabular-nums text-muted">
+            已显示 {items.length} / {total} 条
+          </span>
+          {hasMore && (
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              disabled={loadingMore}
+              className="btn btn-secondary btn-sm"
+            >
+              {loadMoreError ? "加载失败，点击重试" : loadingMore ? "加载中…" : "加载更多"}
+            </button>
+          )}
+        </div>
+      </>
     );
   }
 
@@ -364,6 +422,34 @@ export function CollectionView(props: Props) {
             />
           )}
 
+          {createFolderOpen && (
+            <FolderDialog
+              mode="create"
+              hint="选择上级目录后输入名称"
+              parentPicker={
+                <FolderPicker
+                  folders={visibleFolders}
+                  value={creatingFolderParent}
+                  onChange={setCreatingFolderParent}
+                  rootLabel="根目录"
+                  placeholder="根目录"
+                  ariaLabel="选择上级文件夹"
+                />
+              }
+              onCancel={() => setCreateFolderOpen(false)}
+              onSubmit={async (name) => {
+                const result = await createFolderAction(kind, name, creatingFolderParent);
+                if (!result.ok) return result;
+                addVisibleFolder({ id: result.id, name, parentId: creatingFolderParent });
+                clearCollectionCache();
+                void saved();
+                setCreateFolderOpen(false);
+                toast.success(`已创建文件夹「${name}」`);
+                return { ok: true };
+              }}
+            />
+          )}
+
           {readingItem && (
             <SiteDetailDialog
               item={readingItem}
@@ -444,18 +530,28 @@ export function CollectionView(props: Props) {
               </button>
             ))}
           </div>}
-          {!wallMode && (items.length > 0 || total > 0) && (
+          <div className="command-spacer flex items-center gap-2">
+            {!wallMode && (items.length > 0 || total > 0) && (
+              <button
+                type="button"
+                onClick={toggleSelecting}
+                className={cn(
+                  "btn btn-sm",
+                  selecting ? "btn-primary" : "btn-secondary",
+                )}
+              >
+                {selecting ? "取消选择" : "选择"}
+              </button>
+            )}
             <button
               type="button"
-              onClick={toggleSelecting}
-              className={cn(
-                "btn btn-sm command-spacer",
-                selecting ? "btn-primary" : "btn-secondary",
-              )}
+              onClick={openCreateFolder}
+              className="btn btn-secondary btn-sm"
             >
-              {selecting ? "取消选择" : "选择"}
+              <FolderIcon size={13} />
+              新建文件夹
             </button>
-          )}
+          </div>
         </div>
       </div>
 
@@ -463,7 +559,7 @@ export function CollectionView(props: Props) {
         <SelectionBar
           selected={selected}
           allSelected={allSelected}
-          onToggleAll={() => toggleAll(items)}
+          onToggleAll={() => void handleToggleAll()}
           folders={visibleFolders}
           moving={moving}
           onMove={(id) => void handleMove(id)}
@@ -473,7 +569,7 @@ export function CollectionView(props: Props) {
               title: `${selected.size} 条收藏`,
             })
           }
-          selectAllLabel="全选本页"
+          selectAllLabel="全选"
           total={total}
           selectingAll={selectingAll}
           onSelectAllResults={() => void selectAllResults()}

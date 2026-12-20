@@ -72,41 +72,38 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
       <Modal
         labelledBy="tag-manager-title"
         className="modal-backdrop"
+        dismissOnBackdrop={!busy}
         onEscape={busy ? undefined : editing ? () => setEditing(null) : onClose}
+        onBackdropClick={busy ? undefined : onClose}
       >
-        <div
-          className="flex h-full w-full items-end justify-center sm:items-center"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) onClose();
-          }}
-        >
-          <div className="modal-panel sheet-in max-w-[28rem]">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 id="tag-manager-title" className="modal-title">
-                  管理标签
-                </h2>
-                <p className="modal-hint">
-                  重命名为已有标签即合并，删除只移除标签本身。
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={busy}
-                aria-label="关闭"
-                className="icon-button -mr-1 -mt-1"
-              >
-                <CloseIcon size={16} />
-              </button>
+        <div className="modal-panel modal-panel--structured sheet-in max-w-[28rem]">
+          <div className="modal-header flex items-start justify-between gap-4">
+            <div>
+              <h2 id="tag-manager-title" className="modal-title">
+                管理标签
+              </h2>
+              <p className="modal-hint">
+                重命名为已有标签即合并，删除只移除标签本身。
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              aria-label="关闭"
+              className="icon-button -mr-1 -mt-1 shrink-0"
+            >
+              <CloseIcon size={16} />
+            </button>
+          </div>
 
+          <div className="modal-body">
             {tags.length === 0 ? (
-              <p className="mt-6 rounded-xl border border-border bg-bg px-4 py-8 text-center text-[13px] text-muted">
+              <p className="rounded-xl border border-border bg-bg px-4 py-8 text-center text-[13px] text-muted">
                 还没有标签。编辑收藏时添加标签后会出现在这里。
               </p>
             ) : (
-              <div className="mt-4 max-h-[46vh] overflow-y-auto rounded-xl border border-border">
+              <div className="overflow-hidden rounded-xl border border-border">
                 {tags.map((item) =>
                   editing?.from === item.name ? (
                     <form
@@ -123,6 +120,11 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
                         onChange={(event) =>
                           setEditing({ ...editing, value: event.target.value })
                         }
+                        onKeyDown={(event) => {
+                          if ((event.nativeEvent.isComposing || event.keyCode === 229) && event.key === "Enter") {
+                            event.preventDefault();
+                          }
+                        }}
                         maxLength={20}
                         aria-label={`把标签 ${item.name} 重命名为`}
                         className="field h-9 min-w-0 flex-1 text-[13px]"
@@ -192,12 +194,12 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
                 {error}
               </p>
             )}
+          </div>
 
-            <div className="modal-actions mt-6 flex flex-wrap justify-end gap-2 border-t border-border pt-5">
-              <button type="button" onClick={onClose} disabled={busy} className="btn btn-secondary">
-                关闭
-              </button>
-            </div>
+          <div className="modal-footer">
+            <button type="button" onClick={onClose} disabled={busy} className="btn btn-secondary">
+              关闭
+            </button>
           </div>
         </div>
       </Modal>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CheckIcon,
   ChevronIcon,
@@ -10,7 +10,12 @@ import {
   SearchIcon,
 } from "@/components/icons";
 import { Modal } from "@/components/modal";
-import { folderPathLabel, folderRowsInTreeOrder } from "@/features/collection/folders";
+import {
+  folderPathLabel,
+  folderPathOf,
+  folderRowsInTreeOrder,
+  groupByParent,
+} from "@/features/collection/folders";
 import { cn } from "@/lib/utils";
 import type { Folder } from "@/server/db/bookmarks";
 
@@ -37,17 +42,31 @@ export function FolderPicker({
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [keyword, setKeyword] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
+  const childrenByParent = useMemo(() => groupByParent(folders), [folders]);
   const rows = useMemo(() => folderRowsInTreeOrder(folders), [folders]);
+  const trimmedQuery = keyword.trim().toLowerCase();
+  const isSearching = trimmedQuery.length > 0;
   const filtered = useMemo(() => {
-    const query = keyword.trim().toLowerCase();
-    if (!query) return rows;
+    if (!isSearching) return rows;
     return rows.filter(
-      (row) => row.name.toLowerCase().includes(query) || row.path.toLowerCase().includes(query),
+      (row) => row.name.toLowerCase().includes(trimmedQuery) || row.path.toLowerCase().includes(trimmedQuery),
     );
-  }, [keyword, rows]);
+  }, [isSearching, rows, trimmedQuery]);
   const selected = value !== undefined;
   const currentPath = selected ? (value ? folderPathLabel(folders, value) : rootLabel) : null;
+
+  function openDialog() {
+    const next = new Set<string>();
+    if (value) {
+      for (const ancestor of folderPathOf(folders, value).slice(0, -1)) {
+        next.add(ancestor.id);
+      }
+    }
+    setExpandedIds(next);
+    setOpen(true);
+  }
 
   function close() {
     setOpen(false);
@@ -59,11 +78,69 @@ export function FolderPicker({
     close();
   }
 
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function renderTreeNodes(parentId: string | null, depth: number): ReactNode {
+    const list = childrenByParent.get(parentId) ?? [];
+    return list.map((node) => {
+      const childList = childrenByParent.get(node.id) ?? [];
+      const hasChildren = childList.length > 0;
+      const isExpanded = expandedIds.has(node.id);
+      const isSelected = selected && value === node.id;
+
+      return (
+        <div key={node.id}>
+          <div
+            style={{ paddingLeft: 4 + Math.min(depth, 6) * 16 }}
+            className={cn(
+              "flex items-center gap-1 rounded-xl pr-2 transition-colors hover:bg-subtle/60",
+              isSelected && "bg-subtle",
+            )}
+          >
+            {hasChildren ? (
+              <button
+                type="button"
+                onClick={() => toggleExpand(node.id)}
+                aria-expanded={isExpanded}
+                aria-label={isExpanded ? `收起 ${node.name}` : `展开 ${node.name}`}
+                className="grid size-6 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-subtle hover:text-ink"
+              >
+                <ChevronIcon
+                  size={12}
+                  className={cn("transition-transform", isExpanded && "rotate-90")}
+                />
+              </button>
+            ) : (
+              <span className="size-6 shrink-0" aria-hidden />
+            )}
+            <button
+              type="button"
+              onClick={() => select(node.id)}
+              className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 text-left"
+            >
+              <FolderIcon size={15} className="shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate text-[14px]">{node.name}</span>
+              {isSelected && <CheckIcon size={14} className="shrink-0 text-muted" />}
+            </button>
+          </div>
+          {hasChildren && isExpanded && renderTreeNodes(node.id, depth + 1)}
+        </div>
+      );
+    });
+  }
+
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={openDialog}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="dialog"
@@ -125,7 +202,7 @@ export function FolderPicker({
               </div>
 
               <div className="scroll-area mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-                {!keyword.trim() && (
+                {!isSearching && (
                   <button
                     type="button"
                     onClick={() => select(null)}
@@ -142,32 +219,34 @@ export function FolderPicker({
                   </button>
                 )}
 
-                {filtered.map((row) => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    onClick={() => select(row.id)}
-                    className={cn(
-                      "flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle/60",
-                      selected && value === row.id && "bg-subtle",
-                    )}
-                  >
-                    <FolderIcon size={15} className="mt-0.5 shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px]">{row.name}</span>
-                      {row.depth > 0 && (
-                        <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">
-                          {row.path}
+                {isSearching
+                  ? filtered.map((row) => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        onClick={() => select(row.id)}
+                        className={cn(
+                          "flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle/60",
+                          selected && value === row.id && "bg-subtle",
+                        )}
+                      >
+                        <FolderIcon size={15} className="mt-0.5 shrink-0 text-muted" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px]">{row.name}</span>
+                          {row.depth > 0 && (
+                            <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">
+                              {row.path}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                    {selected && value === row.id && (
-                      <CheckIcon size={14} className="mt-0.5 shrink-0 text-muted" />
-                    )}
-                  </button>
-                ))}
+                        {selected && value === row.id && (
+                          <CheckIcon size={14} className="mt-0.5 shrink-0 text-muted" />
+                        )}
+                      </button>
+                    ))
+                  : renderTreeNodes(null, 0)}
 
-                {filtered.length === 0 && (
+                {isSearching && filtered.length === 0 && (
                   <p className="px-3 py-10 text-center text-[13px] text-muted">没有匹配的文件夹</p>
                 )}
               </div>

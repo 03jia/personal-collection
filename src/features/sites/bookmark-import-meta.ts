@@ -26,11 +26,12 @@ export async function fetchMetaFor(
   metaRunRef: { current: number },
   cancelledRef: { current: boolean },
   onBatch: (progress: MetaProgress) => void,
-): Promise<{ meta: Map<string, Meta>; failed: string[] } | null> {
+): Promise<{ meta: Map<string, Meta>; failed: string[]; errorMessage: string | null } | null> {
   const chunks = chunkSiteUrls("importMeta", entries, (entry) => entry.url, META_BATCH_SIZE);
 
   const meta = new Map<string, Meta>();
   const failed: string[] = [];
+  let errorMessage: string | null = null;
   let cursor = 0;
   let completed = 0;
   let batchesDone = 0;
@@ -48,6 +49,9 @@ export async function fetchMetaFor(
 
       if (!result.ok) {
         if (result.code === "UNAUTHENTICATED") notifyFailure(result);
+        if (!errorMessage && result.message?.trim()) {
+          errorMessage = result.message.trim();
+        }
         failed.push(...chunk.map((entry) => entry.url));
       } else {
         const requested = new Map(chunk.map((entry) => [entry.url, entry.title]));
@@ -85,5 +89,5 @@ export async function fetchMetaFor(
   for (let index = cursor; index < chunks.length; index += 1) {
     failed.push(...chunks[index].map((entry) => entry.url));
   }
-  return { meta, failed };
+  return { meta, failed, errorMessage };
 }

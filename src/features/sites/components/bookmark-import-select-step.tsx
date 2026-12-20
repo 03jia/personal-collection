@@ -1,7 +1,7 @@
 "use client";
 
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { FolderIcon, UploadIcon } from "@/components/icons";
+import { UploadIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import {
   MAX_IMPORT_ENTRIES,
@@ -9,7 +9,6 @@ import {
   type ImportPreview,
 } from "../bookmark-import";
 import type { MetaProgress } from "../bookmark-import-meta";
-import type { Source } from "../bookmark-import-parse";
 import { ImportFilter } from "./import-filter";
 
 const STAT = "rounded-[12px] border border-border bg-bg/45 px-3.5 py-3";
@@ -22,9 +21,6 @@ function formatBytes(bytes: number): string {
 
 type Props = {
   phase: "idle" | "preview" | "meta";
-  tab: "file" | "local";
-  setTab: (tab: "file" | "local") => void;
-  sources: Source[];
   dragging: boolean;
   setDragging: (value: boolean) => void;
   reading: boolean;
@@ -40,7 +36,6 @@ type Props = {
   metaProgress: MetaProgress | null;
   selectedEntries: ImportEntry[];
   handleFile: (file: File | null) => Promise<void>;
-  handleLocal: (source: Source) => Promise<void>;
   handleFetchMeta: () => Promise<void>;
   startWriting: (entries: ImportEntry[], failedMeta: number) => Promise<void>;
   cancelMeta: () => void;
@@ -50,9 +45,6 @@ type Props = {
 
 export function BookmarkImportSelectStep({
   phase,
-  tab,
-  setTab,
-  sources,
   dragging,
   setDragging,
   reading,
@@ -68,7 +60,6 @@ export function BookmarkImportSelectStep({
   metaProgress,
   selectedEntries,
   handleFile,
-  handleLocal,
   handleFetchMeta,
   startWriting,
   cancelMeta,
@@ -79,8 +70,9 @@ export function BookmarkImportSelectStep({
   const selectedTotal = selectedEntries.length;
 
   return preview && filePanel ? (
-    <div className="mt-5">
-      <div className="flex items-center justify-between gap-3 rounded-[12px] border border-border bg-bg/45 px-4 py-3">
+    <>
+      <div className="modal-body">
+        <div className="flex items-center justify-between gap-3 rounded-[12px] border border-border bg-bg/45 px-4 py-3">
         <div className="min-w-0">
           <p className="truncate text-[13.5px] font-medium">{fileName}</p>
           <p className="mt-0.5 font-mono text-[11px] text-muted">
@@ -175,7 +167,9 @@ export function BookmarkImportSelectStep({
         </div>
       )}
 
-      <div className="mt-5 flex justify-end gap-2">
+      </div>
+
+      <div className="modal-footer">
         <button
           type="button"
           onClick={phase === "meta" ? cancelMeta : closeDialog}
@@ -205,9 +199,9 @@ export function BookmarkImportSelectStep({
           </span>
         )}
       </div>
-    </div>
+    </>
   ) : (
-    <div className="mt-5">
+    <div className="modal-body">
       <input
         ref={inputRef}
         type="file"
@@ -216,96 +210,43 @@ export function BookmarkImportSelectStep({
         onChange={(event) => void handleFile(event.target.files?.[0] ?? null)}
       />
 
-      {sources.length > 0 && (
-        <div role="tablist" aria-label="书签来源" className="segmented mb-4">
-          {(
-            [
-              ["file", "从文件导入"],
-              ["local", "本机浏览器"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              data-active={tab === key}
-              className="px-3.5 text-[12.5px]"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {tab === "local" && sources.length > 0 ? (
-        <div className="space-y-2">
-          {sources.map((source) => (
-            <button
-              key={source.id}
-              type="button"
-              disabled={reading}
-              onClick={() => void handleLocal(source)}
-              className="flex w-full items-center gap-3 rounded-[12px] border border-border bg-bg/35 px-4 py-3 text-left transition-colors hover:border-ink/25 hover:bg-subtle/40 disabled:opacity-60"
-            >
-              <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-subtle text-muted">
-                <FolderIcon size={16} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] font-medium">{source.browser}</span>
-                <span className="mt-0.5 block font-mono text-[11px] text-muted">
-                  {source.profile}
-                </span>
-              </span>
-              <span className="shrink-0 text-[11.5px] text-muted">读取</span>
-            </button>
-          ))}
-          <p className="pt-1 text-[11.5px] leading-[1.7] text-muted">
-            仅在本地开发时可用；部署到 Vercel 后无法读取你电脑上的书签文件，请改用导出文件。
-          </p>
-        </div>
-      ) : (
-        <>
-          <button
-            type="button"
-            autoFocus
-            disabled={reading}
-            onClick={() => inputRef.current?.click()}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setDragging(false);
-              void handleFile(event.dataTransfer.files[0] ?? null);
-            }}
-            className={cn(
-              "flex w-full flex-col items-center justify-center rounded-[16px] border border-dashed px-6 py-14 text-center transition-colors",
-              dragging
-                ? "border-ink/40 bg-subtle/70"
-                : "border-border bg-bg/30 hover:border-ink/30 hover:bg-subtle/40",
-              reading && "opacity-60",
-            )}
-          >
-            <span className="grid size-12 place-items-center rounded-[13px] bg-subtle text-muted">
-              <UploadIcon size={19} />
-            </span>
-            <span className="mt-4 text-[14.5px] font-medium">
-              {reading ? "正在解析…" : "选择文件或拖到这里"}
-            </span>
-            <span className="mt-1.5 text-[12px] text-muted">
-              HTML、JSON 或 Chromium Bookmarks，最大 5MB / 5000 条
-            </span>
-          </button>
-          <p className="mt-3.5 text-[11.5px] leading-[1.75] text-muted">
-            浏览器书签导出：Chrome / Edge 在「书签管理器 → 导出书签」，Safari 在「文件 → 导出 → 书签」。
-            Chromium 的 Bookmarks 文件没有扩展名，也可以直接选择。文件只在当前浏览器解析，确认前不会上传或写入数据库。
-          </p>
-        </>
-      )}
+      <button
+        type="button"
+        autoFocus
+        disabled={reading}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          void handleFile(event.dataTransfer.files[0] ?? null);
+        }}
+        className={cn(
+          "flex w-full flex-col items-center justify-center rounded-[16px] border border-dashed px-6 py-14 text-center transition-colors",
+          dragging
+            ? "border-ink/40 bg-subtle/70"
+            : "border-border bg-bg/30 hover:border-ink/30 hover:bg-subtle/40",
+          reading && "opacity-60",
+        )}
+      >
+        <span className="grid size-12 place-items-center rounded-[13px] bg-subtle text-muted">
+          <UploadIcon size={19} />
+        </span>
+        <span className="mt-4 text-[14.5px] font-medium">
+          {reading ? "正在解析…" : "选择文件或拖到这里"}
+        </span>
+        <span className="mt-1.5 text-[12px] text-muted">
+          HTML、JSON 或 Chromium Bookmarks，最大 5MB / 5000 条
+        </span>
+      </button>
+      <p className="mt-3.5 text-[11.5px] leading-[1.75] text-muted">
+        浏览器书签导出：Chrome / Edge 在「书签管理器 → 导出书签」，Safari 在「文件 → 导出 → 书签」。
+        Chromium 的 Bookmarks 文件没有扩展名，也可以直接选择。文件只在当前浏览器解析，确认前不会上传或写入数据库。
+      </p>
     </div>
   );
 }

@@ -254,6 +254,10 @@ describe("BookmarkDialog dialog layers", () => {
     );
 
     const cleanDialog = await screen.findByRole("dialog");
+    expect(cleanDialog.querySelector(".modal-panel--structured")).not.toBeNull();
+    expect(cleanDialog.querySelector(".modal-header")).not.toBeNull();
+    expect(cleanDialog.querySelector(".modal-body")).not.toBeNull();
+    expect(cleanDialog.querySelector(".modal-footer")).not.toBeNull();
     fireEvent.pointerDown(cleanDialog);
     fireEvent.click(cleanDialog);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -284,5 +288,33 @@ describe("BookmarkDialog dialog layers", () => {
     fireEvent.click(dirtyDialog);
     await user.click(screen.getByRole("button", { name: "放弃" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores IME composing Enter in the inline new folder input", async () => {
+    mocks.createFolderAction.mockClear();
+    mocks.createFolderAction.mockResolvedValueOnce({ ok: true, id: "f-new" });
+    const user = userEvent.setup();
+    render(
+      <BookmarkDialog
+        kind="site"
+        folders={[]}
+        tagSuggestions={[]}
+        editing={null}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建文件夹" }));
+    const input = screen.getByPlaceholderText("新文件夹名称");
+    await user.type(input, "工具");
+
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(mocks.createFolderAction).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "工具", null),
+    );
   });
 });

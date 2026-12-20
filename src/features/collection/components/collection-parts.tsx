@@ -119,10 +119,16 @@ export function SelectionBar({
 }) {
   return (
     <div className="selection-bar fade-in">
-      <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted">
+      <label
+        className={cn(
+          "flex cursor-pointer items-center gap-2 text-[13px] text-muted",
+          selectingAll && "cursor-not-allowed opacity-50",
+        )}
+      >
         <input
           type="checkbox"
           checked={allSelected}
+          disabled={selectingAll}
           onChange={onToggleAll}
           className="size-4 accent-[var(--ink)]"
         />
