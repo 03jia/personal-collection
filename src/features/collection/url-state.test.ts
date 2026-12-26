@@ -229,3 +229,23 @@ describe("prompt URL state", () => {
     expect(toCollectionQuery(invalid, folders, "prompt").sort).toBe("updated");
   });
 });
+
+it("round-trips the term list and keeps folder and skill-only filters separate", () => {
+  const state = parseCollectionUrlState({ sort: "oldest", all: "1", q: " CLS ", partial: "1" }, "term");
+  expect(serializeCollectionUrlState(state, "term")).toBe("?q=CLS&sort=oldest&all=1");
+  expect(serializeCollectionUrlState({ ...state, folder: "abc" }, "term")).not.toContain("all=");
+  expect(parseCollectionUrlState({ sort: "installs", folder: "abc", all: "1" }, "term"))
+    .toEqual({ folder: "abc", tag: null, q: "", sort: "updated" });
+});
+
+it("includes descendants and preserves the in-pack list only for terms", () => {
+  const params = { folder: "root", view: "list" };
+  const state = parseCollectionUrlState(params, "term");
+  expect(serializeCollectionUrlState(state, "term")).toBe("?folder=root&view=list");
+  expect(toCollectionQuery(state, folders, "term").folderIds).toEqual(["root", "child"]);
+  for (const kind of ["site", "skill", "prompt"] as const) {
+    expect(parseCollectionUrlState(params, kind).flat).toBeUndefined();
+    expect(serializeCollectionUrlState(state, kind)).not.toContain("view=");
+    expect(toCollectionQuery(state, folders, kind).folderIds).toEqual(["root"]);
+  }
+});

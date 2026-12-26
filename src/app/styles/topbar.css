@@ -21,6 +21,7 @@
 .topbar-trail[data-kind="site"] { --kind-color: var(--kind-site); }
 .topbar-trail[data-kind="prompt"],
 .topbar-trail[data-kind="skill"] { --kind-color: var(--kind-skill); }
+.topbar-trail[data-kind="term"] { --kind-color: var(--kind-term); }
 .topbar-trail[data-kind="memos"] { --kind-color: var(--kind-memo); }
 
 @media (min-width: 768px) {

@@ -18,6 +18,7 @@ export default async function MePage() {
     sites: kinds.site,
     skills: kinds.skill,
     prompts: kinds.prompt,
+    terms: kinds.term,
     memos: memoTotals.note + memoTotals.inbox + memoTotals.done,
     memosInbox: memoTotals.inbox,
   };

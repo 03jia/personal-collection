@@ -8,7 +8,7 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countBookmarksByKind, listCollectionDataset, listSitePreviews, updateBookmark } from "./bookmarks";
+import { countBookmarksByKind, listBookmarks, listCollectionDataset, listSitePreviews, updateBookmark } from "./bookmarks";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 const id = "22222222-2222-4222-8222-222222222222";
@@ -67,6 +67,7 @@ describe("collection list projection", () => {
     queryMock.mockResolvedValueOnce({ rows: [row] });
     await expect(updateBookmark(userId, "skill", id, { folderId: null, tags: [], note: "编辑备注" })).resolves.toMatchObject({ id, meta, updatedAt: timestamp });
     const [{ text }, params] = queryMock.mock.calls[0];
+    expect(text.split(" returning ")[0]).not.toContain('"external_id"');
     expect(text.split(" returning ")[0]).not.toContain('"title"');
     expect(text.split(" returning ")[0]).not.toContain('"summary"');
     expect(text.split(" returning ")[1]).not.toContain('"user_id"');
@@ -86,10 +87,31 @@ describe("collection list projection", () => {
       site: 12,
       skill: 0,
       prompt: 4,
+      term: 0,
     });
     const [{ text }, params] = queryMock.mock.calls[0];
     expect(text).toMatch(/where .*"user_id" = \$1/);
     expect(text).toContain('group by "bookmarks"."kind"');
     expect(params).toEqual([userId]);
   });
+});
+
+it("searches term metadata only for terms and scopes the query to its owner", async () => {
+  queryMock.mockReset().mockResolvedValue({ rows: [] });
+  await listBookmarks({ userId, kind: "term", q: "CLS" });
+  await listBookmarks({ userId, kind: "site", q: "CLS" });
+  const [{ text }, params] = queryMock.mock.calls[0];
+  expect(params.slice(0, 2)).toEqual([userId, "term"]);
+  for (const field of ["en", "whenToUse", "caution", "example", "aliases", "related"]) {
+    expect(text).toContain(`->>'${field}'`);
+    expect(queryMock.mock.calls[1][0].text).not.toContain(`->>'${field}'`);
+  }
+});
+
+it("updates a supplied term key without changing another owner's record", async () => {
+  queryMock.mockReset().mockResolvedValue({ rows: [] });
+  await updateBookmark(userId, "term", id, { externalId: "cls", folderId: null, tags: [], note: "检查" });
+  const [{ text }, params] = queryMock.mock.calls[0];
+  expect(text.split(" returning ")[0]).toContain('"external_id" =');
+  expect(params).toEqual(expect.arrayContaining(["cls", userId, "term", id]));
 });

@@ -44,6 +44,11 @@ export function filterCollection(sorted: Bookmark[], query: CollectionQuery) {
     if (query.partialOnly && String(item.meta.partial) !== "true") return false;
     return !matches || matches(item.title) || matches(item.summary) || matches(item.note) ||
       matches(item.url) || matches(item.siteName) || matches(item.meta.source) ||
-      matches(item.meta.skillId) || item.tags.some(matches);
+      matches(item.meta.skillId) || item.tags.some(matches) ||
+      (item.kind === "term" && (
+        matches(item.meta.en) || matches(item.meta.whenToUse) || matches(item.meta.caution) ||
+        matches(item.meta.example) || (Array.isArray(item.meta.aliases) && item.meta.aliases.some(matches)) ||
+        (Array.isArray(item.meta.related) && item.meta.related.some(matches))
+      ));
   });
 }

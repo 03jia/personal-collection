@@ -1,4 +1,4 @@
-export const collectionKinds = ["site", "skill", "prompt"] as const;
+export const collectionKinds = ["site", "skill", "prompt", "term"] as const;
 
 export type CollectionKind = (typeof collectionKinds)[number];
 
@@ -27,6 +27,12 @@ export const collectionKindMeta: Record<
     title: "Prompts 收藏",
     route: "/ai/prompts",
     description: "沉淀常用 AI 提示词，支持 Markdown 预览与一键复制。",
+  },
+  term: {
+    label: "术语",
+    title: "AI 术语库",
+    route: "/ai/terms",
+    description: "沉淀专业术语与口语反查词典，勾选即可组合专业 AI 指令。",
   },
 };
 

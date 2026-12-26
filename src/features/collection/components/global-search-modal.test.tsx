@@ -31,12 +31,12 @@ const memo: Memo = {
   id: "memo", userId, title: null, body: "test 随记", status: "note", tags: [], sourceUrl: null,
   doneAt: null, pinnedAt: null, createdAt: "2026-12-14", updatedAt: "2026-12-14",
 };
-function bookmark(kind: "site" | "skill" | "prompt", id: string): Bookmark {
+function bookmark(kind: "site" | "skill" | "prompt" | "term", id: string): Bookmark {
   return { kind, id, title: "test " + id, url: "https://example.org/" + id,
     tags: [], meta: {}, createdAt: id, updatedAt: id, externalId: null, folderId: null,
     summary: null, note: null, siteName: null, faviconUrl: null, coverUrl: null };
 }
-function setup(current: "site" | "skill" | "prompt" | "memos") {
+function setup(current: "site" | "skill" | "prompt" | "term" | "memos") {
   const onSearch = vi.fn();
   const onClose = vi.fn();
   render(<GlobalSearchModal userId={userId} current={current} onSearch={onSearch} onClose={onClose} />);
@@ -73,8 +73,9 @@ it("opens from slash, command or control K, respects editable focus and closes w
   }
 });
 
-it("searches all four first-render datasets locally, caps groups and opens the selected list", async () => {
+it("searches all five first-render datasets locally, caps groups and opens the selected list", async () => {
   const seed = { userId, initialFetchedAt: Date.now() };
+  renderHook(() => useCollectionDataset({ ...seed, initialDataset: [bookmark("term", "term")] }, "term"));
   const sites = Array.from({ length: 7 }, (_, i) => bookmark("site", String(i)));
   const skills = [bookmark("skill", "skill")];
   const notes = [memo];
@@ -93,6 +94,7 @@ it("searches all four first-render datasets locally, caps groups and opens the s
   expect(links[0]).toHaveAttribute("target", "_blank");
   expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.getByText("查看全部 7 条")).toBeVisible();
+  expect(screen.getByText("test term")).toBeVisible();
   expect(screen.getByText("test prompt")).toBeVisible();
   expect(screen.getByText(memo.body)).toBeVisible();
   expect(readBookmarks).not.toHaveBeenCalled();
@@ -111,7 +113,7 @@ it("never reuses another user's cache and reads the requested scopes with the cu
   await user.click(screen.getByRole("tab", { name: "全部" }));
   expect(await screen.findByText("没有匹配的结果")).toBeVisible();
   expect(readMemos).toHaveBeenCalledWith({ q: "test", offset: 0 }, userId);
-  for (const kind of ["site", "skill", "prompt"]) {
+  for (const kind of ["site", "skill", "prompt", "term"]) {
     expect(readBookmarks).toHaveBeenCalledWith(expect.objectContaining({
       kind, q: "test", sort: kind === "site" ? "recent" : "updated", page: 1, pageSize: 12, expectedUserId: userId,
     }));
@@ -333,4 +335,14 @@ it("uses the newly available site snapshot while typing and cancels the schedule
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("shows English names, explanations and tags, then opens the flat term results", async () => {
+  const term = { ...bookmark("term", "term"), meta: { en: "CLS" }, summary: "布局偏移", tags: ["抖动"] };
+  vi.mocked(readBookmarks).mockResolvedValue({ ...page, items: [term], total: 1 });
+  const { user } = setup("site");
+  await user.type(screen.getByRole("searchbox"), "CLS");
+  await user.click(screen.getByRole("tab", { name: "术语" }));
+  await user.click(await screen.findByText("CLS · 布局偏移 · 抖动"));
+  expect(push).toHaveBeenCalledWith("/ai/terms?q=CLS&all=1");
 });

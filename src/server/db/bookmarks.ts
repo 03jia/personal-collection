@@ -83,6 +83,14 @@ function listConditions(input: Omit<ListInput, "limit" | "offset">): SQL[] {
       sql`${bookmarks.siteName} ilike ${term}`,
       sql`${bookmarks.meta}->>'source' ilike ${term}`,
       sql`${bookmarks.meta}->>'skillId' ilike ${term}`,
+      input.kind === "term" ? or(
+        sql`${bookmarks.meta}->>'en' ilike ${term}`,
+        sql`${bookmarks.meta}->>'whenToUse' ilike ${term}`,
+        sql`${bookmarks.meta}->>'caution' ilike ${term}`,
+        sql`${bookmarks.meta}->>'example' ilike ${term}`,
+        sql`coalesce(${bookmarks.meta}->>'aliases', '') ilike ${term}`,
+        sql`coalesce(${bookmarks.meta}->>'related', '') ilike ${term}`,
+      ) : undefined,
       sql`exists (select 1 from unnest(${bookmarks.tags}) as tag where tag ilike ${term})`,
     );
     if (search) conditions.push(search);
@@ -202,7 +210,7 @@ export async function countBookmarksByKind(
     .from(bookmarks)
     .where(eq(bookmarks.userId, userId))
     .groupBy(bookmarks.kind);
-  const counts: Record<CollectionKind, number> = { site: 0, skill: 0, prompt: 0 };
+  const counts: Record<CollectionKind, number> = { site: 0, skill: 0, prompt: 0, term: 0 };
   for (const row of rows) {
     if (isCollectionKind(row.kind)) {
       counts[row.kind] = Number(row.value) || 0;
@@ -360,6 +368,7 @@ export async function updateBookmark(
   id: string,
   input: {
     folderId: string | null;
+    externalId?: string | null;
     title?: string;
     summary?: string | null;
     note: string | null;

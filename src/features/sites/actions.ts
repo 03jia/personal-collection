@@ -54,6 +54,7 @@ function revalidateCollection(kind?: CollectionKind) {
   if (!kind || kind === "site") revalidatePath("/sites");
   if (!kind || kind === "skill") revalidatePath("/ai/skills");
   if (!kind || kind === "prompt") revalidatePath("/ai/prompts");
+  if (!kind || kind === "term") revalidatePath("/ai/terms");
 }
 
 const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "sites" });

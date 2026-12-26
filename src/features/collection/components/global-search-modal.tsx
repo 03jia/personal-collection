@@ -5,7 +5,7 @@ import { startNavigationProgress } from "@/components/navigation-progress";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/modal";
-import { CloseIcon, GlobeIcon, NotebookPenIcon, SearchIcon, SparklesIcon, ToolCaseIcon } from "@/components/icons";
+import { BookmarkIcon, CloseIcon, GlobeIcon, NotebookPenIcon, SearchIcon, SparklesIcon, ToolCaseIcon } from "@/components/icons";
 import { notifyFailure } from "@/lib/action-feedback";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 import type { Memo } from "@/server/db/memos";
@@ -17,13 +17,13 @@ import { filterCollection, sortCollection } from "../local-collection";
 import { readBookmarks } from "../reads";
 import { getCachedCollectionDataset } from "./use-collection-dataset";
 
-const kinds = ["site", "skill", "prompt", "memos"] as const;
+const kinds = ["site", "skill", "prompt", "term", "memos"] as const;
 type Kind = typeof kinds[number];
 type Scope = "all" | Kind;
 const scopes: Scope[] = ["all", ...kinds];
-const labels = { all: "全部", site: "网站", skill: "Skills", prompt: "Prompts", memos: "随记" };
-const icons = { site: GlobeIcon, skill: ToolCaseIcon, prompt: SparklesIcon, memos: NotebookPenIcon };
-const paths = { site: "/sites", skill: "/ai/skills", prompt: "/ai/prompts", memos: "/memos" };
+const labels = { all: "全部", site: "网站", skill: "Skills", prompt: "Prompts", term: "术语", memos: "随记" };
+const icons = { site: GlobeIcon, skill: ToolCaseIcon, prompt: SparklesIcon, term: BookmarkIcon, memos: NotebookPenIcon };
+const paths = { site: "/sites", skill: "/ai/skills", prompt: "/ai/prompts", term: "/ai/terms", memos: "/memos" };
 type Row = { id: string; title: string; detail: string; url?: string };
 type Group = { kind: Kind; rows: Row[]; total: number };
 
@@ -43,7 +43,9 @@ function bookmarkGroup(kind: Exclude<Kind, "memos">, items: Bookmark[], total: n
     id: item.id, title: item.title,
     detail: kind === "prompt"
       ? [item.note?.slice(0, 120), ...item.tags].filter(Boolean).join(" · ")
-      : item.url,
+      : kind === "term"
+        ? [typeof item.meta.en === "string" && item.meta.en, item.summary, ...item.tags].filter(Boolean).join(" · ")
+        : item.url,
     url: kind === "site" ? item.url : undefined,
   }));
   return { kind, rows, total };
@@ -173,7 +175,7 @@ export function GlobalSearchModal({ userId, current, onSearch, onClose }: {
     if (kind === current) onSearch(q);
     else {
       startNavigationProgress();
-      router.push(paths[kind] + "?q=" + encodeURIComponent(q) + (kind === "site" ? "&all=1" : ""));
+      router.push(paths[kind] + "?q=" + encodeURIComponent(q) + (kind === "site" || kind === "term" ? "&all=1" : ""));
     }
   }
 
@@ -193,7 +195,7 @@ export function GlobalSearchModal({ userId, current, onSearch, onClose }: {
         <div className="global-search-input">
           <SearchIcon size={19} />
           <input ref={field} type="search" aria-label="搜索关键词" maxLength={120} autoComplete="off"
-            placeholder="搜索网站、Skills、Prompts 和随记" value={value} onChange={event => setValue(event.target.value)}
+            placeholder="搜索网站、Skills、Prompts、术语和随记" value={value} onChange={event => setValue(event.target.value)}
             onCompositionStart={() => setCompositionStart(value)}
             onCompositionEnd={event => {
               setValue(event.currentTarget.value);

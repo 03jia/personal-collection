@@ -18,15 +18,15 @@ users 1 ─── n sessions
 users 1 ─── n auth_tokens（邮箱验证与重置密码的一次性 token）
 users 1 ─── 1 user_settings（个人资料、当前账户与 Prompt）
 users 1 ─── n ai_accounts（每个账户一份加密 Key 与模型选择）
-users 1 ─── n folders ─── n folders（自引用 parent_id）
-users 1 ─── n bookmarks（kind = site / skill）
+users 1 ─── n folders ─── n folders（自引用 parent_id，kind = site / skill / prompt / term）
+users 1 ─── n bookmarks（kind = site / skill / prompt / term）
 users 1 ─── n memos（独立随记）
 folders 1 ─── n bookmarks（folder_id 可为 NULL）
 
 rate_limits（与业务表无外键，按 bucket + key 计数）
 ```
 
-`bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site` 或 `skill`；应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
+`bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site`、`skill`、`prompt` 或 `term`。应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
 
 ## 2. 表结构
 
@@ -79,7 +79,7 @@ create index sessions_user_idx on sessions (user_id);
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 文件夹 ID |
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
-| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` / `prompt` / `term` |
 | `name` | `text` | NOT NULL | 应用层限制 1–24 个字符 |
 | `parent_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE CASCADE` | 父文件夹；`NULL` 为根级 |
 | `position` | `integer` | NOT NULL，默认 `0` | 同一父级内的排序位置 |
@@ -113,18 +113,18 @@ create unique index folders_user_root_name_unique
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 收藏 ID |
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
-| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
-| `external_id` | `text` | 可空 | 外部唯一标识；Skills 为 `source/skillId` |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` / `prompt` / `term` |
+| `external_id` | `text` | 可空 | 分类去重键，Skills 为 `source/skillId`，术语为归一化名称 |
 | `folder_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE SET NULL` | 所属文件夹；`NULL` 为未分类 |
-| `url` | `text` | NOT NULL | 归一化后的 URL |
-| `title` | `text` | NOT NULL | 应用层限制 1–200 个字符 |
-| `summary` | `text` | 可空 | 应用层限制 500 个字符 |
-| `note` | `text` | 可空 | 应用层限制 2000 个字符 |
+| `url` | `text` | NOT NULL | 网站保存归一化 URL，术语保存内部标识 |
+| `title` | `text` | NOT NULL | 网站 1–200 字符，术语 1–80 字符 |
+| `summary` | `text` | 可空 | 网站最多 500 字符，术语必填 1–300 字符 |
+| `note` | `text` | 可空 | 网站最多 2000 字符，术语必填 1–4000 字符 |
 | `tags` | `text[]` | NOT NULL，默认 `'{}'` | 应用层限制最多 8 个，每个 1–20 字符 |
 | `site_name` | `text` | 可空 | 应用层限制 80 个字符 |
 | `favicon_url` | `text` | 可空 | 应用层要求合法 URL |
 | `cover_url` | `text` | 可空 | 应用层要求合法 URL |
-| `meta` | `jsonb` | NOT NULL，默认 `{}` | 分类扩展数据；Skills 存快照 |
+| `meta` | `jsonb` | NOT NULL，默认 `{}` | 分类扩展数据，含 Skills 快照或术语元数据 |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
 | `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
 
@@ -145,16 +145,16 @@ create index bookmarks_user_kind_folder_idx
 行为：
 
 - 同一用户、同一分类下 URL 唯一；不同用户可以收藏同一个链接。
-- Skills 使用部分唯一索引 `(user_id, kind, external_id)` 去重，`external_id` 为 `NULL` 的网站收藏不参与该约束。
+- Skills 与术语使用部分唯一索引 `(user_id, kind, external_id)` 去重，`external_id` 为 `NULL` 的网站收藏不参与该约束。
 - 同一账号重复保存同一个 Skill 会更新原记录，不会新增。
 - 删除文件夹时，`folder_id` 被置为 `NULL`，收藏本身保留，出现在“未分类”。
-- 批量导入在单个事务内按每 200 条插入，使用 `onConflictDoNothing` 兜底并发重复；文件夹按层级批量创建，同名同父级复用。
-- 导入前查重与事务内查重都按 `(user_id, kind, url)` 进行；URL 先去重，再按每 1000 条分块查询，避免 `IN` 参数过多。
+- 网站书签批量导入在单个事务内按每 200 条插入，使用 `onConflictDoNothing` 兜底并发重复；文件夹按层级批量创建，同名同父级复用。
+- 网站书签导入前查重与事务内查重都按 `(user_id, kind, url)` 进行；URL 先去重，再按每 1000 条分块查询，避免 `IN` 参数过多。
 - 批量移动按 `(user_id, kind, id IN (...))` 更新 `folder_id` 与 `updated_at`，单次最多 500 条；批量删除同样单次最多 500 条。
 - 删除用户时，其收藏随外键级联删除。
 - 没有 `ON UPDATE` 规则；主键不更新。
 - `tags` 使用 Postgres 数组，没有独立的标签表；标签筛选通过数组包含判断完成。
-- `meta` 目前只用于 Skills，结构由 `src/lib/kinds.ts` 的 `skillMetaSchema` 校验：
+- Skills 的 `meta` 由 `src/lib/skill-meta.ts` 中的 `skillMetaSchema` 校验。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -170,6 +170,23 @@ create index bookmarks_user_kind_folder_idx
 | `detailUrl` | string | skills.sh 详情页 |
 | `snapshotAt` | string | 快照时间（ISO） |
 | `partial` | boolean? | 详情页抓取失败时为 `true` |
+
+#### 术语字段映射
+
+术语库复用 `bookmarks` 和 `folders` 的 `kind = 'term'` 记录，无需新增表或 SQL 迁移。`folder_id` 指向同一账号的领域文件夹，未分类时为 `NULL`。`title` 存中文名称，`summary` 存通俗解释，`note` 存可发给 AI 的指令，`tags` 存最多 8 个口语场景标签。
+
+新建时生成 `url = term://<uuid>`，改名时保留。`external_id` 取 `normalizeTermKey(title, meta.en)`，优先用去首尾空白后的标题，空标题才回退英文名。合并连续空白、转小写后最多保留 160 字符。部分唯一索引 `bookmarks_user_kind_external_unique` 防止同账号的术语重名。
+
+`src/lib/term-meta.ts` 的 `termMetaSchema` 定义以下可选字段。字符串去首尾空白，数组校验后去重。读取缺失或非法元数据时 `parseTermMeta` 返回 `{}`。
+
+| `meta` 字段 | 类型与上限 | 用途 |
+| --- | --- | --- |
+| `en` | string，120 字符 | 英文名或缩写 |
+| `aliases` | string[]，最多 12 项，每项 1–30 字符 | 口语别名、症状词 |
+| `whenToUse` | string，600 字符 | 适用场景 |
+| `caution` | string，600 字符 | 注意事项与代价 |
+| `related` | string[]，最多 10 项，每项 1–40 字符 | 相关术语名称 |
+| `example` | string，800 字符 | 实践案例 |
 
 ### 2.5 `rate_limits`
 

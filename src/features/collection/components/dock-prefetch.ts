@@ -91,9 +91,9 @@ export function scheduleDockPrefetch(
     publish(new Set());
   }
 
-  const unsubscribe = userId ? (["site", "skill", "prompt", "memos"] as const).map(domain =>
+  const unsubscribe = userId ? (["site", "skill", "prompt", "term", "memos"] as const).map(domain =>
     subscribeChanges(userId, domain, () => {
-      const target = domain === "skill" || domain === "prompt" ? "ai" : domain;
+      const target = domain === "skill" || domain === "prompt" || domain === "term" ? "ai" : domain;
       recent.get(userId)?.delete(target);
       if (warmed.delete(target)) publish(new Set(warmed));
       if (target !== active) schedule();

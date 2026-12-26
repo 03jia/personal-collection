@@ -139,7 +139,7 @@
 
 @media (min-width: 640px) {
   .account-stats-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -182,6 +182,7 @@
 
 .account-stat-dot[data-kind="site"] { background: var(--kind-site); }
 .account-stat-dot[data-kind="skill"] { background: var(--kind-skill); }
+.account-stat-dot[data-kind="term"] { background: var(--kind-term); }
 .account-stat-dot[data-kind="memo"] { background: var(--kind-memo); }
 
 .account-stat-label {

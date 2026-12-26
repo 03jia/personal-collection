@@ -20,7 +20,7 @@ it("authenticates /me before reading the current user's public snapshot and libr
   vi.mocked(getPublicSettings).mockImplementation(async () => { order.push("settings"); return settings; });
   vi.mocked(countBookmarksByKind).mockImplementation(async () => {
     order.push("bookmarks");
-    return { site: 12, skill: 5, prompt: 8 };
+    return { site: 12, skill: 5, prompt: 8, term: 7 };
   });
   vi.mocked(countMemoTotals).mockImplementation(async () => {
     order.push("memos");
@@ -43,6 +43,7 @@ it("authenticates /me before reading the current user's public snapshot and libr
       sites: 12,
       skills: 5,
       prompts: 8,
+      terms: 7,
       memos: 9,
       memosInbox: 3,
     },

@@ -13,6 +13,8 @@
 - `src/features/collection/actions.ts`
 - `src/features/sites/actions.ts`
 - `src/features/skills/actions.ts`
+- `src/features/prompts/actions.ts`
+- `src/features/terms/actions.ts`
 - `src/features/settings/actions.ts`
 - `src/features/memos/actions.ts`
 
@@ -25,7 +27,7 @@
 收藏与文件夹写操作统一返回：
 
 ```ts
-type FailureCode = "UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN";
+type FailureCode = "UNAUTHENTICATED" | "DEMO_READ_ONLY" | "FOLDER_NAME_TAKEN" | "UNKNOWN";
 
 type ActionResult<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : T))
@@ -69,6 +71,7 @@ type AuthState = {
 | --- | --- | --- |
 | `requirePageUser(nextPath?)` | 页面取数前校验 | `redirect("/login")` 或携带 `next` 跳转 |
 | `requireUser()` | Server Action 和站内 GET 的会话校验 | 抛出 `UNAUTHENTICATED` |
+| `requireWritableUser()` | 写入前校验会话和账号写权限 | 会话失效抛出 `UNAUTHENTICATED`，Demo 写入由 `guard()` 转为 `DEMO_READ_ONLY` |
 | `guard()` | 包装 Action 和站内 GET 的处理逻辑（`src/features/collection/action-guard.ts`） | 返回 `{ ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" }` |
 
 站内读取、写操作和外部抓取均要求登录，数据归属来自会话。收藏、Skills、随记和 AI 设置 GET 还接受 `expectedUserId`（UUID）用于核对发起请求的页面账号；校验失败时停止读取。§2.1–§2.6 的注册、登录、验证与找回密码面向未登录用户，继续使用各自的限流、一次性 token 或邀请码约束。
@@ -82,7 +85,7 @@ type AuthState = {
 | 数据库或未知异常 | `{ ok: false, message: "操作失败，请稍后重试" }` | `UNKNOWN` |
 | 文件夹同级重名 | `{ ok: false, message: "已存在同名文件夹" }` | `FOLDER_NAME_TAKEN` |
 
-失败结构为 `{ ok: false; message: string; code?: FailureCode }`，`code` 取 `"UNAUTHENTICATED" | "FOLDER_NAME_TAKEN" | "UNKNOWN"`。客户端用 `code` 判断错误类型，展示文案以 `message` 为准。普通输入校验失败不带 `code`。
+失败结构为 `{ ok: false; message: string; code?: FailureCode }`，`code` 取 `"UNAUTHENTICATED" | "DEMO_READ_ONLY" | "FOLDER_NAME_TAKEN" | "UNKNOWN"`。客户端用 `code` 判断错误类型，展示文案以 `message` 为准。普通输入校验失败不带 `code`。
 
 `guard()` 会捕获所有未处理异常并返回通用提示；未知错误日志仅包含代码内的 `[scope]` 和固定 `{ code: "UNKNOWN" }`，不传递原始异常对象、message、SQL、params 或 cause。客户端同样不接收数据库错误细节。已知鉴权、文件夹重名和受控错误映射保持原有返回规则。
 
@@ -334,8 +337,8 @@ type SitePreview = {
 | 操作 | 重新校验的路径 |
 | --- | --- |
 | 网站新增、编辑 | `/sites` |
-| 批量删除、移动、新建文件夹 | `kind=site` 仅 `/sites`，`kind=skill` 仅 `/skills` |
-| 重命名、删除文件夹 | 签名不含 `kind`，保留 `/sites` 和 `/skills` |
+| 批量删除、移动、新建文件夹 | 仅对应分类的 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms` |
+| 重命名、删除文件夹 | 签名不含 `kind`，重新校验上述四条路径 |
 
 新增收藏。
 
@@ -413,7 +416,7 @@ deleteBookmarksAction(kind: CollectionKind, ids: string[]): Promise<ActionResult
 
 规则：
 
-- `kind` 只能是 `site` 或 `skill`；`ids` 必须为 1–500 个合法 UUID。
+- `kind` 只能是 `site`、`skill`、`prompt` 或 `term`；`ids` 必须为 1–500 个合法 UUID。
 - 删除条件为 `userId + kind + id IN (ids)`（Drizzle `inArray`），数组参数由驱动展开，不拼接字符串。
 - 删除是永久的，不进入回收站。
 
@@ -431,7 +434,7 @@ moveBookmarksAction(
 
 规则：
 
-- `kind` 必须为 `site` 或 `skill`。
+- `kind` 必须为 `site`、`skill`、`prompt` 或 `term`。
 - `ids` 必须为 1–500 个合法 UUID。
 - `folderId` 为 `null` 时移到未分类；非空时必须是当前用户、同一 `kind` 的文件夹。
 - 更新条件同时带 `userId`、`kind` 与 `id IN (ids)`，返回实际更新行数。
@@ -455,7 +458,7 @@ createFolderAction(
 
 | 项 | 规则 |
 | --- | --- |
-| `kind` | `site` 或 `skill`；决定文件夹归属的分类 |
+| `kind` | `site`、`skill`、`prompt` 或 `term`；决定文件夹归属的分类 |
 | `rawName` | trim 后 1–24 字符 |
 | `parentId` | `null` 或合法 UUID；非空时必须是当前用户、同一 `kind` 的文件夹 |
 | 排序 | 同级 `position` 取当前最大值 + 1 |
@@ -602,17 +605,19 @@ type ImportMetaResult =
 
 ### 3.15 `GET /api/collection` · `page`
 
+术语库复用 `GET /api/collection` 的 `page`、`ids` 和 `dataset` 三种模式，均在 `X-Collection-Query` 中传 `kind: "term"` 和 `expectedUserId`。进入领域时，`folderIds` 包含该领域及其子领域。
+
 完整数据超过上限或当前条件需使用数据库匹配时，按筛选条件分页读取。输入 `CollectionQuery & { mode: "page"; expectedUserId: string; page: number; pageSize?: number }`，成功返回 `{ ok: true, items: Bookmark[], total: number, page: number, pageSize: number }`。`items` 省略 `userId` 和 `meta.skillMd`。
 
 `CollectionQuery`：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `kind` | `site` / `skill` | 收藏分类 |
+| `kind` | `site` / `skill` / `prompt` / `term` | 收藏分类 |
 | `folderIds` | string[] \| string \| null | 最多 500 个文件夹 UUID，支持数组或将每个 UUID 编为 16 字节后拼接的 Base64URL 字符串 |
 | `unfiled` | boolean | 为 true 时只看未分类条目，优先于 `folderIds` |
 | `tag` | string \| null | 单标签精确匹配 |
-| `q` | string | 关键词 trim 后最多 120 字符，匹配标题、摘要、备注、URL、站点名、标签、Skill 来源与标识 |
+| `q` | string | 关键词 trim 后最多 120 字符，匹配标题、摘要、备注、URL、站点名、标签、Skill 来源与标识。术语还匹配 `meta` 的 `en`、`aliases`、`whenToUse`、`caution`、`related`、`example` |
 | `sort` | `recent` / `oldest` / `title` / `updated` / `installs` | 排序；`installs` 读取 `meta.installs` |
 | `partialOnly` | boolean? | 只看 Skills 信息不完整的条目 |
 
@@ -645,7 +650,7 @@ renameTagAction(
 - `kind` 必须是 `collectionKinds` 中的值；`from` 与 `to` 为 1–20 字符。
 - 只更新当前用户、当前分类下包含 `from` 的收藏；`array_replace` 后按首次出现顺序去重并截断到 8 个。
 - 返回更新条数；`from === to` 时返回 0，不写库。
-- 写入后仅重新校验该分类的路径，网站为 `/sites`，Skills 为 `/skills`。
+- 写入后仅重新校验该分类的路径，即 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms`。
 
 ### 3.18 `deleteTagAction`
 
@@ -659,11 +664,11 @@ deleteTagAction(
 ```
 
 - 只移除标签本身，不删除收藏。
-- 返回受影响条数，仅重新校验该分类的路径，网站为 `/sites`，Skills 为 `/skills`。
+- 返回受影响条数，仅重新校验该分类的路径，即 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms`。
 
 ### 3.19 `GET /api/collection` · `dataset`
 
-读取账号某一分类的完整列表和概览。输入 `{ mode: "dataset", expectedUserId: string, kind: "site" | "skill" | "prompt" }`。网站文件夹墙按需补全数据时复用该请求。`next.config.ts` 为 `/api/collection` 预置 `application/json`，本地 `next start` 可按客户端支持的编码自动压缩。缓存策略保持 `private, no-store`，客户端按 JSON 读取。
+读取账号某一分类的完整列表和概览。输入 `{ mode: "dataset", expectedUserId: string, kind: "site" | "skill" | "prompt" | "term" }`。`folders[].count` 已计入子树条目，术语卡包在分页模式下直接读取一级领域的计数。网站文件夹墙按需补全数据时复用该请求。`next.config.ts` 为 `/api/collection` 预置 `application/json`，本地 `next start` 可按客户端支持的编码自动压缩。缓存策略保持 `private, no-store`，客户端按 JSON 读取。
 
 ```ts
 {
@@ -678,6 +683,28 @@ deleteTagAction(
 ```
 
 每账号每分类最多返回 2,000 条，`items` 省略 `userId` 和 `meta.skillMd`。超过上限时 `items` 为 `null`，仍返回概览，Skills 还返回分页所需的 `savedExternalIds` 和 `partialCount`，客户端改用 §3.15 和 §3.16。`items: []` 表示分类中没有收藏。
+
+### 3.20 术语写入
+
+`src/features/terms/actions.ts` 中的三个 Action 均在 `guard()` 内调用 `requireWritableUser()`，用 Zod 校验输入，只写当前账号的 `term` 分类。会话失效返回 `UNAUTHENTICATED`，Demo 账号返回 `DEMO_READ_ONLY`，未识别异常返回 `UNKNOWN`。成功后重新校验 `/ai/terms`。
+
+```ts
+createTermAction(input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>>
+updateTermAction(id: string, input: unknown): Promise<ActionResult<{ bookmark: Bookmark }>>
+importTermsAction(input: unknown): Promise<ActionResult<{
+  created: number; updated: number; skipped: number; foldersCreated: number
+}>>
+```
+
+**新建与编辑**接收完整条目，成功返回列表投影。`title`、`summary`、`note` 去首尾空白后必填，长度分别为 1–80、1–300、1–4000 字符。`tags` 默认 `[]`，最多 8 项，每项 1–20 字符，校验后去重。`meta` 默认 `{}`，按 `termMetaSchema` 校验，字段和上限见 [术语字段映射](database.md#术语字段映射)。`folderId` 为 UUID 或 `null`，省略时默认 `null`。
+
+- 输入不合法返回“术语内容不完整或超出长度限制”。指定的领域不属于当前账号或分类时返回“文件夹不存在”。
+- 服务端按 `normalizeTermKey(title, meta.en)` 查重，编辑时排除自身。预查重名或并发命中唯一约束均返回“术语库中已存在同名术语”。
+- 更新按 `(id, userId, kind)` 定位。`id` 非 UUID 或未匹配到条目时返回“术语不存在”。
+
+**批量导入**接收 `{ entries, conflictMode: "skip" | "overwrite" }`。客户端先解析 JSON 或 Markdown，再提交 1–100 条结构化记录。每项沿用单条字段校验，以 `folderPath` 代替 `folderId`，默认 `[]`，最多 8 层，每层 1–24 字符。参数无效时整批返回“请检查术语内容和领域路径，每次可导入 1–100 条”。
+
+服务端重算去重键，在同一事务内保留批内每个键的第一条。已有条目按策略跳过或覆盖，覆盖时只有非空路径才改变领域。返回新增、更新、跳过和新建领域的数量，批内重复与并发插入冲突均计入跳过。
 
 ## 4. Skills 接口
 
@@ -1089,11 +1116,14 @@ generateTitleAction(input: unknown): Promise<Result<string>>
 | `/` | 公开 | 重定向到 `/sites` |
 | `/save` | 需要登录 | Bookmarklet 落点页，预填标题与链接 |
 | `/sites` | 需要登录 | 网站收藏页。未登录重定向 `/login` |
-| `/skills` | 需要登录 | Skills 收藏页。未登录重定向 `/login` |
+| `/skills` | 重定向 | 保留查询参数，跳转到 `/ai/skills` |
+| `/ai/skills` | 需要登录 | Skills 收藏页 |
+| `/ai/prompts` | 需要登录 | Prompt 库，接收保存的术语组合 |
+| `/ai/terms` | 需要登录 | AI 术语库，`requirePageUser()` 鉴权后加载 `term` 首屏 |
 | `/memos` | 需要登录 | 随记页。未登录跳 `/login?next=%2Fmemos`，登录后回到随记 |
 | `/me` | 需要登录 | 我的页面，进入 AI 设置时按需读取账户信息 |
 
-`/sites`、`/skills` 与 `/memos` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。`/memos` 依赖迁移 `0009`，该迁移已于 2026-11-28 在生产库执行并核验，见 `docs/database.md` §5。
+`/sites`、`/ai/skills`、`/ai/prompts`、`/ai/terms` 与 `/memos` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。`/memos` 依赖迁移 `0009`，该迁移已于 2026-11-28 在生产库执行并核验，见 `docs/database.md` §5。
 
 ### 6.1 `GET /api/export`
 
@@ -1118,7 +1148,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 | 路径 | 用途 | 详细契约 |
 | --- | --- | --- |
 | `/api/sites` | 网站预览、导入查重及抓取、本机书签 | §3.1、§3.11–§3.14 |
-| `/api/collection` | 网站与 Skills 的完整列表、分页和批选 ID | §3.15–§3.16、§3.19 |
+| `/api/collection` | 网站、Skills、Prompts 与术语的完整列表、分页和批选 ID | §3.15–§3.16、§3.19 |
 | `/api/skills` | 搜索、上游详情、保存状态、已收藏正文 | §4.1–§4.2、§4.6–§4.7 |
 | `/api/settings` | AI 账户与 Prompt | §5.2 |
 | `/api/memos` | 随记列表、统计和月历 | §8 |

@@ -45,7 +45,7 @@ beforeEach(() => vi.clearAllMocks());
 
 const id = "22222222-2222-4222-8222-222222222222";
 
-it.each([["site", "/sites"], ["skill", "/ai/skills"], ["prompt", "/ai/prompts"]] as const)("limits shared writes to %s", async (kind, path) => {
+it.each([["site", "/sites"], ["skill", "/ai/skills"], ["prompt", "/ai/prompts"], ["term", "/ai/terms"]] as const)("limits shared writes to %s", async (kind, path) => {
   for (const write of [
     () => deleteBookmarksAction(kind, [id]),
     () => moveBookmarksAction(kind, [id], null),
@@ -64,7 +64,7 @@ it("refreshes all paths for folder operations without a kind", async () => {
   for (const write of [() => renameFolderAction(id, "改名"), () => deleteFolderAction(id)]) {
     revalidatePathMock.mockClear();
     expect(await write()).toEqual({ ok: true });
-    expect(revalidatePathMock.mock.calls).toEqual([["/sites"], ["/ai/skills"], ["/ai/prompts"]]);
+    expect(revalidatePathMock.mock.calls).toEqual([["/sites"], ["/ai/skills"], ["/ai/prompts"], ["/ai/terms"]]);
   }
 });
 

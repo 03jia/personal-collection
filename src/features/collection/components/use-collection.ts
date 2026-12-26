@@ -34,6 +34,7 @@ export function useBookmarkSelection({
   patch,
   folders,
   clearSelectingOnDelete = false,
+  onDeleted,
   onChanged,
 }: {
   kind: CollectionKind;
@@ -41,6 +42,7 @@ export function useBookmarkSelection({
   patch?: ReturnType<typeof useCollectionDataset>["patch"];
   folders: Folder[];
   clearSelectingOnDelete?: boolean;
+  onDeleted?: (ids: string[]) => void;
   onChanged: () => void | Promise<void>;
 }) {
   function saved(bookmark?: Bookmark) {
@@ -117,6 +119,7 @@ export function useBookmarkSelection({
           : result);
         return;
       }
+      onDeleted?.(chunk);
       deleted += chunk.length;
     }
     toast.success(deleted > 1 ? `已删除 ${deleted} 条` : "已删除");

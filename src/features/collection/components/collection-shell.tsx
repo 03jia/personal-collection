@@ -41,7 +41,7 @@ function GlobalSearchTrigger({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", prompt: "全部 Prompts", memos: "随记" } as const;
+const ROOT_LABELS = { site: "全部收藏", skill: "全部 Skills", prompt: "全部 Prompts", term: "全部术语", memos: "随记" } as const;
 
 type ShellNavigation = ShellNavConfig & { userId: string; onFoldersChanged?: () => void };
 type Crumb = { id: string; name: string };
@@ -80,7 +80,7 @@ export function CollectionShell({
   useLayoutEffect(() => {
     if (!pending) previous.current = children;
   }, [children, pending]);
-  const dockKind = sidebar.kind === "skill" || sidebar.kind === "prompt" ? "ai" : sidebar.kind;
+  const dockKind = sidebar.kind === "skill" || sidebar.kind === "prompt" || sidebar.kind === "term" ? "ai" : sidebar.kind;
   const root = rootLabel ?? ROOT_LABELS[sidebar.kind];
   const current = path.at(-1);
   const ancestors = path.slice(0, -1);
@@ -181,16 +181,16 @@ export function CollectionShell({
   return <FolderGroups value={groups}>{shell}</FolderGroups>;
 }
 
-function AiSwitcher({ active, onReset }: { active: "skill" | "prompt"; onReset: () => void }) {
-  const [warmed, setWarmed] = useState(false);
+function AiSwitcher({ active, onReset }: { active: "skill" | "prompt" | "term"; onReset: () => void }) {
+  const [warmed, setWarmed] = useState<typeof active>();
   return (
     <nav className="top-nav-ai" aria-label="AI 子模块">
-      {(["skill", "prompt"] as const).map(kind => {
+      {(["skill", "prompt", "term"] as const).map(kind => {
         const current = active === kind;
-        const warm = current ? undefined : () => setWarmed(true);
+        const warm = current ? undefined : () => setWarmed(kind);
         return (
           <Link key={kind} href={collectionKindMeta[kind].route}
-            prefetch={!current && warmed} onMouseEnter={warm} onPointerDown={warm} onFocus={warm}
+            prefetch={!current && warmed === kind} onMouseEnter={warm} onPointerDown={warm} onFocus={warm}
             onClick={current ? (event) => { event.preventDefault(); onReset(); } : undefined}
             onNavigate={current ? undefined : startNavigationProgress}
             aria-current={current ? "page" : undefined} data-active={current}
@@ -252,7 +252,7 @@ function ShellNav({ sidebar, onRoot }: NavProps) {
   return (
     <nav aria-label="收藏导航" className="top-nav">
       <div className="top-nav-group">
-        {sidebar.kind === "skill" || sidebar.kind === "prompt" ? (
+        {sidebar.kind === "skill" || sidebar.kind === "prompt" || sidebar.kind === "term" ? (
           <AiSwitcher
             key={sidebar.userId + sidebar.kind}
             active={sidebar.kind}

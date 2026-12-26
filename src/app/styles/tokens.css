@@ -36,6 +36,7 @@
   --accent-ink: #fdf7f1;
   --kind-site: #8a9a82;
   --kind-skill: #7d8fa0;
+  --kind-term: #7e9e9a;
   --kind-memo: #b08c78;
   --topbar-h: 64px;
   --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.4);
@@ -83,6 +84,7 @@
   --accent-ink: #1b1109;
   --kind-site: #9fae96;
   --kind-skill: #93a5b6;
+  --kind-term: #93b2ae;
   --kind-memo: #c4a08c;
   --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --inner-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 0.35);
@@ -111,6 +113,7 @@
     --accent-ink: #1b1109;
     --kind-site: #9fae96;
     --kind-skill: #93a5b6;
+    --kind-term: #93b2ae;
     --kind-memo: #c4a08c;
     --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     --inner-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 0.35);

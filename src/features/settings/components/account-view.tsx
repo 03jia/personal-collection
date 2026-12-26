@@ -24,6 +24,7 @@ export type AccountStats = {
   sites: number;
   skills: number;
   prompts: number;
+  terms?: number;
   memos: number;
   memosInbox: number;
 };
@@ -88,6 +89,7 @@ export function AccountView({
     sites: 0,
     skills: 0,
     prompts: 0,
+    terms: 0,
     memos: 0,
     memosInbox,
   };
@@ -96,6 +98,7 @@ export function AccountView({
     { href: "/sites", label: "网站", count: resolvedStats.sites, kind: "site" },
     { href: "/ai/skills", label: "Skills", count: resolvedStats.skills, kind: "skill" },
     { href: "/ai/prompts", label: "Prompts", count: resolvedStats.prompts, kind: "skill" },
+    { href: "/ai/terms", label: "术语", count: resolvedStats.terms ?? 0, kind: "term" },
     {
       href: "/memos",
       label: "随记",

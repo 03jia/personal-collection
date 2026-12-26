@@ -8,7 +8,7 @@
 
 单体 Next.js 应用，部署在 Vercel；页面与 Server Actions 运行在 Node runtime；数据全部存放在 Supabase Postgres。
 
-网站收藏与 Skills 共用一套数据模型：`bookmarks` 与 `folders` 都带 `kind` 字段（`site` / `skill`），页面按分类过滤。这样新增分类不需要复制表结构与数据访问层。
+网站、Skills、Prompts 与术语共用 `bookmarks` 和 `folders`，按 `kind`（`site` / `skill` / `prompt` / `term`）过滤。这样新增分类不需要复制表结构与数据访问层。
 
 随记通过 `/memos` 提供独立记录页，使用 `memos` 表存储不要求 URL 的正文、标签、来源与处理状态，共用既有账号与 Session，不加入 `collectionKinds`。
 
@@ -33,7 +33,7 @@ Supabase Postgres                    api.deepseek.com
 - **不用 RLS 作为唯一隔离**：应用只通过服务端连接串访问数据库，所有 repository 方法强制传入 `userId`。RLS 关闭，隔离由代码保证；这要求任何新增查询都必须带归属条件。
 - **不用 Edge runtime**：`pg`、`node:crypto`、`node:dns` 都需要 Node runtime。
 - **不做静态导出**：页面依赖 Cookie 与实时数据库，必须动态渲染。
-- **统一表 + `kind` 分类**：不为网站和 Skills 各建一套表；分类差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
+- **统一表 + `kind` 分类**：四个分类共用收藏表和文件夹表。分类差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
 - **AI 生成走服务端、按用户自带 Key**：浏览器不直接调用 DeepSeek，Key 只在服务端解密使用；用户 Key 用 AES-256-GCM 加密存库，客户端只拿到末 4 位。代价是生成请求占用 Server Action 时长，页面需设置 `maxDuration = 60`。
 - **多账户而非单 Key**：每个用户可保存多个 DeepSeek 账户，分别记录可用模型与当前模型，便于切换额度与模型。代价是新增一张表与一层账户解析逻辑。
 - **只接 DeepSeek**：固定地址，不做多供应商抽象；模型列表从上游 `/models` 读取而不是硬编码，避免上游调整后失效。用户 Prompt 与生成结果长度都受限，避免长输出拖慢函数。
@@ -66,10 +66,13 @@ src/app
   styles/                 # 按段落拆分的全局样式，见下
   page.tsx                # 重定向到 /sites
   sites/page.tsx          # 网站收藏页，loadCollectionPageData 取首屏
-  skills/page.tsx         # Skills 收藏页，loadCollectionPageData 取首屏
+  skills/page.tsx         # 保留查询参数，重定向到 /ai/skills
+  ai/skills/page.tsx      # Skills 收藏页
+  ai/prompts/page.tsx     # Prompts 收藏页
+  ai/terms/page.tsx       # AI 术语库，鉴权后加载 term 首屏
   save/page.tsx           # Bookmarklet 保存页，服务端鉴权并预填
   memos/page.tsx          # 随记页，requirePageUser("/memos") 后取首屏与标签建议
-  me/page.tsx             # 个人中心，requirePageUser("/me") 后取当前用户公开资料与待办数
+  me/page.tsx             # 个人中心，requirePageUser("/me") 后取当前用户公开资料、四类收藏数与随记统计
   login/page.tsx          # 登录 / 注册页
   api/export/route.ts     # 数据导出（JSON / 浏览器书签 HTML）
   api/{collection,sites,skills,memos,settings}/route.ts  # 受保护的 GET 读取接口
@@ -79,18 +82,18 @@ src/features/auth
   components/auth-form.tsx
 
 src/features/collection
-  actions.ts              # 两类收藏的标签写入
+  actions.ts              # 四类收藏的标签写入
   reads.ts                # 完整快照、分页与批量选择 GET
   local-collection.ts     # 内存筛选、分组与排序
   folders.ts              # 文件夹树纯函数
   action-guard.ts         # Action 异常统一转换
   url-state.ts            # 筛选状态解析与序列化
   use-url-state.ts        # 客户端 URL 状态同步
-  page-data.ts            # /sites、/skills 共用首屏取数
+  page-data.ts            # 四类收藏共用首屏取数
   components/
     collection-shell.tsx  # 顶部栏（品牌 ｜ 类型导航 ｜ 视图工具）、路径条与底部 Dock
     shell-config.ts       # 外壳导航配置类型（ShellNavConfig）
-    app-dock.tsx          # 底部悬浮 Dock：网站 / Skills / 随记 / 我的 + 搜索槽 + 主操作槽
+    app-dock.tsx          # 底部悬浮 Dock：网站 / AI / 随记 / 我的 + 主操作槽
     folder-nav-menu.tsx   # 顶部「文件夹 ▾」级联浮层与文件夹新建 / 重命名 / 删除
     tag-nav-menu.tsx      # 顶部「标签 ▾」浮层
     use-folder-preview.ts # 浮层与文件夹墙复用分组或分页缓存
@@ -134,6 +137,15 @@ src/features/skills
     skills-library-list.tsx # 列表、空状态与分页
     skill-discovery.tsx   # skills.sh 搜索、结果列表与详情桥接
     skill-drawer.tsx      # 详情抽屉、保存表单与 AI 生成备注
+
+src/features/prompts
+  actions.ts              # 新建、编辑 Prompt，接收术语组合结果
+
+src/features/terms/
+  actions.ts              # 新建、编辑与批量导入术语
+  compose.ts              # 本地组合模板
+  import-parse.ts         # 提炼提示词、JSON / Markdown 解析和速查表导出
+  components/             # TermsView、卡包墙、翻牌台、平铺、组合条与弹窗
 
 src/features/memos
   schema.ts               # zod 校验、状态与每页 20 条常量
@@ -191,6 +203,7 @@ src/server/db
   bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks
   memos.ts                # 随记 CRUD、筛选分页、计数、listMemoTags 与 exportMemos，均带 userId
   bookmark-import.ts      # 书签批量导入（含文件夹路径解析与冲突重试）
+  terms-import.ts         # 术语批量导入事务、领域路径复用与冲突处理
   folders.ts              # 文件夹 CRUD、子树查询、重名检查；getCollectionOverview 一次返回文件夹计数、未分类数与统计
   tags.ts                 # 标签列表、重命名、删除
   stats.ts                # 统计卡片“本周”起点 weekStart()
@@ -200,7 +213,7 @@ src/server/db
   user-settings.ts        # 个人资料、Prompt 与公开设置快照
 
 src/lib
-  kinds.ts                # 分类定义、分类元数据、Skill meta schema
+  kinds.ts                # 分类定义与分类元数据
   format.ts               # 日期、安装量等展示格式化
   validation.ts           # URL 归一化、私有地址判断
   utils.ts                # cn()
@@ -210,6 +223,7 @@ src/lib
   use-dataset.ts          # 服务端快照、局部更新和跨页失效
   keyword-matcher.ts      # 收藏与随记共用的关键词匹配
   skill-meta.ts           # Skill 元数据运行时校验
+  term-meta.ts            # 术语元数据校验、宽容解析与去重键归一化
 
 src/components
   icons.tsx               # 共享 SVG 图标
@@ -234,11 +248,14 @@ src/components
 | `shell.css` | 顶部类型导航、路径条、底部 Dock、悬浮 / 级联菜单、发现弹窗、随记收起式记录区 |
 | `wall.css` | 网站首页文件夹墙 |
 | `controls.css` | 工具栏、按钮、表单控件、Tooltips |
-| `memos.css` | 随记快速记录、日期分组与响应式独立卡片，复用全局 token |
 | `collection.css` | 文件夹带、收藏卡片、列表行、选择栏、空状态 |
 | `overlays.css` | 弹窗与抽屉 |
 | `skills.css` | Skills 搜索、列表与切换器 |
 | `auth.css` | 登录页 |
+| `memos.css` | 随记快速记录、日期分组与响应式独立卡片，复用全局 token |
+| `markdown.css` | Markdown 编辑与阅读 |
+| `prompts.css` | 提示词网格、卡片与弹窗 |
+| `terms.css` | 术语卡包、翻牌台、平铺卡片、组合条与弹窗 |
 
 `globals.css` 只保留 `@import "tailwindcss";`、上述本地 `@import`，以及必须排在最末的 reduced-motion 覆盖块。
 
@@ -536,7 +553,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 重命名与合并共用一条 SQL：`array_replace(tags, from, to)` 后按首次出现顺序去重并截断到 8 个，只更新包含 `from` 的行。
 - 删除标签使用 `array_remove(tags, name)`，只移除标签，不删除收藏。
 - 标签不单独存表，因此不存在“未被引用的标签”；写入时已去空白、去重并截断到 8 个，不另外提供批量清理操作。
-- 标签操作只作用于当前 `(userId, kind)`，完成后刷新 `/sites` 与 `/skills`。
+- 标签操作只作用于当前 `(userId, kind)`，完成后通过 `collectionKindMeta[kind].route` 刷新对应分类。
 
 ### 5.8 AI 生成备注
 
@@ -591,16 +608,23 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 防编造分两层：服务端在调用模型前检查正文长度，Prompt 要求“只依据给定内容、不得推测、信息不足时只回复：信息不足”，返回后再次识别该标记并转成错误。因此抓取失败或正文缺失不会产生“看起来合理”的备注。
 
+### 5.9 AI 术语库
+
+- **存储与鉴权**　`/ai/terms` 复用 `bookmarks`、`folders` 和非空 `external_id` 的部分唯一索引，无新增表或迁移。写入经 `guard`、`requireWritableUser` 和 Zod，按会话用户与 `kind = "term"` 隔离。单条保存先验证领域归属，再以 `normalizeTermKey(title, meta.en)` 查重。
+- **卡包与检索**　`toCollectionQuery` 对术语领域始终展开子树。完整快照按当前排序把每条术语归入所属一级卡包，用分组长度计数，翻牌可访问全部匹配条目。分页时直接使用 `getCollectionOverview` 的一级领域子树总数，复用第一页缓存展示预览，翻至已加载的最后三张时预取下一页。未分类使用独立计数。搜索、标签或 `all=1` 进入平铺，卡包内平铺由 `view=list` 记录。
+- **离线组合**　`TermsView` 按账号重建，按条目 id 保留跨卡包选用，删除成功后移除相应项。`composeTermsPrompt` 在浏览器内组合，不调用模型。保存时调用 `createPromptAction` 写入 `kind = "prompt"`，服务端重新校验 `/ai/prompts`，客户端清除收藏缓存并广播该账号的 `prompt` 变更。
+- **批量导入**　客户端解析 JSON 或 Markdown 并按已知条目预览。`importTermsAction` 校验 1–100 条记录并重算去重键。`importTerms` 在一个事务中保留每个键的第一条，按用户和分类查重，仅为待写入项逐层复用或创建领域。新增批量插入并跳过并发冲突，覆盖按条目 id、用户、分类和原键更新，未提供路径时保留原领域。提交后刷新 `/ai/terms` 和客户端列表、概览。
+
 ## 6. 数据访问约定
 
-- 每个方法第一个参数是 `userId`，不接受由客户端直接决定的归属。
+- 数据访问方法通过参数或输入对象接收会话中的 `userId`，不接受由客户端直接决定的归属。
 - 分类查询同时带 `kind`；文件夹、标签、统计与去重都按 `(userId, kind)` 隔离。
 - 更新与删除必须同时匹配 `id` 与 `userId`。
 - 文件夹父级在创建前校验属于同一用户且 `kind` 相同。
 - 列表查询先按 `userId` 与 `kind` 过滤，再叠加文件夹、标签、关键词与信息完整性条件。
 - 列表查询统一支持 `limit` / `offset`；`countBookmarks` 复用同一组条件返回总数，`listBookmarkIds` 返回筛选结果的全部 id（上限 5000）。
 - 排序支持 `recent`、`oldest`、`title`、`updated` 与 `installs`（读取 `meta.installs`）；每种排序都以 `id` 作为稳定次序的次级键，避免翻页时条目跳动。
-- 关键词使用 `ilike` 匹配标题、摘要、备注、URL、站点名、标签以及 Skills 的 `meta.source` / `meta.skillId`。
+- 关键词使用 `ilike` 匹配标题、摘要、备注、URL、站点名、标签以及 Skills 的 `meta.source` / `meta.skillId`。术语另匹配 `meta` 的 `en`、`aliases`、`whenToUse`、`caution`、`related` 与 `example`，本地检索覆盖相同字段。
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
 - `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；`ai_accounts` 的读写同样带 `userId`，删除使用 `(id, userId)`。
 - 公开设置只包含显示名称、头像链接、Prompt 与账户摘要（末 4 位、模型、可用模型、添加时间），不包含任何密文。
@@ -615,10 +639,10 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
 - 标签摘要 `listMemoTags` 按 `status=note` 与 `inbox/done` 派生 note/todo，返回 `{type,name,count}`，不新增表或字段；记录/编辑建议按同一分组过滤。全部/今日的精确标签筛选额外使用 `tagType`，类型视图由 status 限定，旧无类型标签 URL 保持兼容。`renameMemoTagAction` 在 requireUser/guard/zod 后调用参数化更新，where 同时限定 userId、对应 status 与原标签；`array_replace` 后按首次位置去重。客户端提交前读取本机队列，存在该类型待上传项时保留输入并要求先同步；不改变不可变上传协议，也不改草稿。成功失效列表缓存、刷新摘要/已加载页并将当前原标签筛选替换为新名称。
 - 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
-- `/sites`、`/ai/skills` 与 `/ai/prompts` 用 `requirePageUser()` 鉴权后调用 `loadCollectionPageData`。先并行读取当前分类概览、标签、公开设置与待办数。无效文件夹回落到根级。除下述首页预览外，每账号每分类至多 2,000 条时按数据库标题与 id 顺序读取精简列表，查询再用 `LIMIT 2001` 防止并发新增造成截断。超过上限时按当前条件查首页 15 条与总数，Skills 额外查已存标识和信息不完整数。
+- `/sites`、`/ai/skills`、`/ai/prompts` 与 `/ai/terms` 用 `requirePageUser()` 鉴权后调用 `loadCollectionPageData`。先并行读取当前分类概览、标签、公开设置与待办数。无效文件夹回落到根级。除下述首页预览外，每账号每分类至多 2,000 条时按数据库标题与 id 顺序读取精简列表，查询再用 `LIMIT 2001` 防止并发新增造成截断。超过上限时按当前条件查首页 15 条与总数，Skills 额外查已存标识和信息不完整数。
 - `/sites` 根目录无筛选且未选「全部」时，121 至 2,000 条、非空根目录与未分类合计至多 30 组，首屏仅取文件夹预览。`listSitePreviews` 在当前用户的网站中按直属文件夹分组，复用列表排序和 id 次序，用 `row_number()` 每组取前 4 条。只选 id、目录、标题、网址、站点名、图标和封面。首屏最多 120 条预览，超过预算的首页沿用完整列表或分页路径。
 - `getCollectionOverview(userId, kind)` 并行执行两条查询：文件夹列表，以及按 `folder_id` 分组的收藏计数（同组用 `count(*) filter` 算本周新增，起点为 `weekStart()`：Asia/Shanghai 六天前零点，与服务器时区无关）。文件夹子树计数、未分类数（`folder_id is null` 组）、总数与本周数都由这一次分组结果在内存中得出；`listFolders` 复用它，签名不变。
-- 网站、Skills 与个人中心使用服务端待办数作为 Dock 角标初值。随记页按账号将最新待处理数写入 `memos-inbox-store`，各页通过 `useSyncExternalStore` 订阅。会话失效或清缓存时清除对应覆盖值。
+- 四类收藏与个人中心使用服务端待办数作为 Dock 角标初值。随记页按账号将最新待处理数写入 `memos-inbox-store`，各页通过 `useSyncExternalStore` 订阅。会话失效或清缓存时清除对应覆盖值。
 - `/memos` 用 `parseMemoUrlState` 恢复筛选。每账号至多 2,000 条时，`useMemoDataset` 复用首屏完整记录和较新的内存快照，在本地计算视图、搜索、标签、日历和加载更多。设备日期区间在挂载后确定。超限时使用每页 20 条的分页和独立摘要，按设备日期处理深链接。
 - 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；顶部导航将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
 - 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，隐藏入口不可聚焦；挂载、草稿恢复、入口切换与保存结束均不主动聚焦输入。正文保留原生 Enter 换行，仅按钮触发保存；标签面板展开和选择建议不自动聚焦输入，完成仍归还触发按钮焦点。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。顶部导航以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
@@ -630,17 +654,17 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 内存模式立即更新置顶状态，成功后用服务端时间校准，失败恢复该条记录。分页模式保留服务端对账。置顶和状态请求对同一条记录互斥，分区变化后恢复键盘焦点。
 - 随记的未置顶记录按创建时间倒序，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
 - `MemoDatePicker` 复用 `Modal`，内存模式直接计算日期分布，分页模式打开或切月时通过 `readMemoDays` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
-- `settings` 快照从 `/sites`、`/skills`、`/memos` 页面传给外壳；设置与退出入口集中在 `/me`，打开现有设置模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行读取 `getPublicSettings(user.id)` 与未完成待办数，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
+- `settings` 快照从四类收藏和随记页面传给外壳；设置与退出入口集中在 `/me`，打开现有设置模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行调用 `getPublicSettings`、`countBookmarksByKind` 和 `countMemoTotals`，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
 - 页面快照 `PublicSettings` 只含 `displayName`、`avatarUrl`，`getPublicSettings` 只读这两列，1 次查询。AI 账户、当前账户与 Prompt 由 `getAiSettings(userId)` 读取（`user_settings` 与 `ai_accounts` 并行各 1 次，不选密文列），只在设置弹窗第一次进入 AI 分页时经 `GET /api/settings` 获取。读取中原位显示“正在读取 AI 设置…”，失败原位显示原因与“重试”，登录失效另用 `notifyFailure()` 提示；同一次打开内切换分页不重复读取，弹窗关闭后不保留。
-- `CollectionView` 和 `SkillsView` 共用 `useCollectionDataset` 与 `usePagedBookmarks`。完整列表在渲染时计算匹配结果、总数和全选 id，每次展示 15 条。文件夹预览按直属目录分组复用。SQL 从列表排除 `userId` 与 `meta.skillMd`，导出与单条读取仍保留正文。已存正文通过 `GET /api/skills` 按需读取，以账号、id、更新时间为键复用在途请求与最多 50 份正文。整理操作只更新文件夹、标签和备注。
-- 筛选状态以 URL 为唯一来源：`/sites`、`/skills` 服务端用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（push：folder/tag/tab；replace：q/sort/partial），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进会恢复筛选条件，内存模式直接重算当前结果。
-- 网格 / 列表只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL，挂载后应用，接受首帧的一次切换。侧栏及其折叠偏好（`pc.sidebar`）已随布局重构移除。
+- `CollectionView`、`SkillsView`、`PromptsView` 和 `TermsView` 共用 `useCollectionDataset` 与 `usePagedBookmarks`。完整列表在渲染时计算匹配结果、总数和全选 id，平铺每次展示 15 条。文件夹预览按直属目录分组复用。SQL 从列表排除 `userId` 与 `meta.skillMd`，导出与单条读取仍保留正文。已存正文通过 `GET /api/skills` 按需读取，以账号、id、更新时间为键复用在途请求与最多 50 份正文。整理操作只更新文件夹、标签和备注。
+- 筛选状态以 URL 为唯一来源：四类收藏的服务端页面用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（文件夹、标签、Tab、术语搜索和视图切换用 push，排序和清除术语关键词用 replace），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进会恢复筛选条件，内存模式直接重算当前结果。
+- 网站网格 / 列表只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL，挂载后应用，接受首帧的一次切换。侧栏及其折叠偏好（`pc.sidebar`）已随布局重构移除。
 - 主题偏好存 `localStorage` 的 `pc.theme`（`light` / `dark`，缺失即跟随系统）；根布局 `<head>` 的内联脚本在首屏绘制前读取并设置 `<html data-theme>`，避免闪烁；`ThemedToaster` 监听 `data-theme` 同步 sonner 的明暗主题。
 - 共享 `ThemeToggle` 位于顶部栏右侧，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改与系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
 - 业务读取经 `src/lib/read-api.ts` 调用同源 GET，参数放在 `X-Collection-Query`，服务端按会话鉴权并校验输入，响应使用 `private, no-store`。读取不进入 Server Action 队列。随记上传、收藏写入、AI 生成及测试连接等有副作用的操作保留 Action。各接口见 [API 文档](./api.md)。
 - 完整列表复用服务端首屏和当前标签页内按账号与分类保存的较新 GET 快照。挂载或窗口聚焦时检查 30 秒新鲜期，过期才后台同步列表、目录、标签和计数。请求合并与写后失效共用 `collection-cache.ts`。同步发现超限则切到分页，旧响应无法跨越清缓存操作回填。
 - 分页回退按账号及完整查询保留最多 50 组结果（条目、总数、逻辑页数及写入时间），同查询、同页码且同页大小才共用在途请求。缓存命中直接显示，满 30 秒才后台复查已加载的各页。未命中时请求第一页，保留上次正文并暂时禁用旧条目。身份失效时清空缓存与旧视图。
-- 网站分页列表在后台复查和写后重载时，按已加载范围合并请求，每次最多 8 个逻辑页（120 条）。尾段按接口的页码和页大小对齐，不额外读取下一页。全部请求成功后按顺序合并并按 id 去重，使用首段总数。同一缓存版本中，较短的预览结果不能截断已缓存的长列表。首屏和加载更多仍每页 15 条，Skills、Prompts 和随记仍逐页刷新。
+- 网站分页列表在后台复查和写后重载时，按已加载范围合并请求，每次最多 8 个逻辑页（120 条）。尾段按接口的页码和页大小对齐，不额外读取下一页。全部请求成功后按顺序合并并按 id 去重，使用首段总数。同一缓存版本中，较短的预览结果不能截断已缓存的长列表。首屏和加载更多仍每页 15 条，Skills、Prompts、术语和随记仍逐页刷新。
 - `page-cache.ts` 按收藏和随记分别建缓存。各域总行数超过 4,000 时按 LRU 淘汰旧查询，始终保留最新查询的全部已加载页。超限淘汰只影响回访命中率。刷新旧页时 `refreshPagesInOrder` 每批最多并发 3 个请求，过期后不再分派剩余任务。切换查询即让旧请求失效，包括切回仍然新鲜的缓存。
 - `use-dataset.ts` 为列表与全局搜索维护同一份按账号和类型区分的快照。写入版本阻止旧请求回填。比较读取先后使用服务端时间，本机写入时间仅用于刷新节奏。完整列表按数组身份复用最近一次排序，变更条目时需创建新数组。
 - 文件夹墙的 `initialPreviews` 只用于同一排序的展示，`previewOnly` 阻止空数据写入「全部」第一页缓存。鼠标进入、键盘聚焦或打开搜索时复用 `GET /api/collection` 的 `dataset` 请求。无悬停能力且主指针为粗指针的设备在窗口加载完成后预取，离开时移除待触发的监听。预览已满 30 秒时在挂载或窗口聚焦时复查。隐藏页面、节省流量和 2G 网络跳过预取。等待期间和预取失败后仍可分页，完整列表到达时保留已翻页的显示数量。账号失效仍走统一清理流程。
@@ -653,8 +677,8 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - Dock 四个链接首帧均关闭预取。当前项始终保留查询参数并禁用预取。其他项在鼠标进入、指针按下或键盘聚焦时立即开启 [Next.js 15 Link 完整预取](https://nextjs.org/docs/15/app/api-reference/components/link#prefetch)。自动预热仅在页面可见且未启用省流量或 2G 限制时运行。首次等待 600 ms，再用 `requestIdleCallback` 调度，不支持时用定时器。每次只开启一项，间隔至少 800 ms，切后台或卸载时取消待执行任务。
   - 网站页依次预热我的、Skills、随记。Skills 页依次预热我的、网站、随记。随记页依次预热我的、网站、Skills。我的页依次预热网站、随记、Skills。用户意图可提前触发目标并顺延空闲任务。
   - 预热时间按账号和目的地在内存中去重 30 秒，未提供账号时仅在本次挂载生效。会话失效和 `clearDockPrefetch` 可清理时间戳。项目保留 `experimental.staleTimes.dynamic = 30`，完整预取使用 [Next.js 的 static 缓存窗口](https://nextjs.org/docs/15/app/api-reference/config/next-config-js/staleTimes)。调度时间戳只记录预取开关开启时间，无法判断请求完成或缓存命中。慢请求可能重叠，数据库连接池仍为 `max: 5`。
-- 网站新增、编辑和导入只重新校验 `/sites`。移动、删除收藏、新建文件夹与标签写入按分类校验 `/sites` 或 `/skills`。重命名、删除文件夹没有分类参数，仍校验两条路径。随记写入只校验 `/memos`。Action 响应可携带更新后的页面，客户端无需再调用 `router.refresh()`。Next.js 15 的 [revalidatePath](https://nextjs.org/docs/15/app/api-reference/functions/revalidatePath) 仍可能影响其他已访问页面的回访缓存，实际请求以生产构建核验为准。
-- 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（`/me`）、书签导入、Bookmarklet、标签管理（`/sites`、`/skills`）、Skills 发现弹窗。
+- 网站新增、编辑和导入只重新校验 `/sites`。移动、删除收藏、新建文件夹与标签写入按分类校验 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms`。重命名、删除文件夹没有分类参数，校验全部四条路径。随记写入只校验 `/memos`。Action 响应可携带更新后的页面，客户端无需再调用 `router.refresh()`。Next.js 15 的 [revalidatePath](https://nextjs.org/docs/15/app/api-reference/functions/revalidatePath) 仍可能影响其他已访问页面的回访缓存，实际请求以生产构建核验为准。
+- 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（`/me`）、书签导入、Bookmarklet、各收藏分类的标签管理、Skills 发现弹窗、术语编辑、阅读、组合与导入弹窗。
   - 仅搜索、网站详情与 Prompt 阅读器开启 `preloadOnIdle`。其余按需弹窗在首次打开时加载。等待代码期间使用原有 `nav-progress` 样式和可读状态提示，保留当前页面。
   - 加载失败时，调用 `notifyFailure()` 提示“加载失败，请检查网络后重试”，再调用弹窗的 `onClose`，下次打开时重新加载，不会进入 `error.tsx`。
   - 高频或体积小的弹窗保持静态导入：`BookmarkDialog`（快捷键 `n`，`/save` 也在用）、`SkillDrawer`、`FolderDialog`、随记小弹窗、随记全部标签弹窗。
@@ -663,7 +687,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 列表首次加载失败由 `usePagedBookmarks` 的 `error` / `errorCode` 原位呈现，`retry()` 与筛选变化共用同一个加载函数；`loadMore` 失败保留现有条目并单独标记 `loadMoreError`。
 - 客户端处理 Action 失败统一调用 `src/lib/action-feedback.ts` 的 `notifyFailure()`：`UNAUTHENTICATED` 使用固定 id 的持续提示与登录回跳，其他错误显示原可读文案。登录地址由同文件的 `loginHref()` 统一生成，保留当前路径与查询参数。
 - 五个只读 GET Route Handler 分别为 `/api/collection`、`/api/sites`、`/api/skills`、`/api/memos` 和 `/api/settings`。另有 `/api/export` 提供文件下载，使用 `getSessionUser()` 鉴权，未登录跳转 `/login`。
-- 网站、Skills 和随记各自以 2,000 条为内存上限。完整数据集在客户端筛选、排序和统计，超限时由 SQL 按条件分页，避免把截断的数据当作完整结果。
+- 四类收藏和随记各自以 2,000 条为内存上限。完整数据集在客户端筛选、排序和统计，超限时由 SQL 按条件分页，避免把截断的数据当作完整结果。
 
 ### 7.1 PWA 安装与公开离线回退
 
@@ -742,7 +766,7 @@ npm run build    # 生产构建
 | 关闭 RLS | 应用不使用 Supabase 客户端，连接串为服务端专用 | 隔离完全依赖代码纪律 |
 | 收藏筛选下沉到 SQL | 大数据量下只取当前页，统计与全选结果准确 | 每次筛选变化都要求请求服务端，需要防抖与丢弃过期响应 |
 | 删除文件夹保留收藏 | 避免误删用户资料 | 与参考项目语义不同，需在 UI 明确说明 |
-| 统一 `bookmarks` 表 + `kind` | 网站、Skills 与未来模型共用文件夹、标签与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
+| 统一 `bookmarks` 表 + `kind` | 网站、Skills、Prompts 与术语共用文件夹、标签与搜索逻辑 | 每条查询都必须显式带 `kind`，遗漏会导致分类混串 |
 | Skills 快照存 `meta` JSONB | 上游字段可能变化，JSONB 无需频繁迁移 | 读取时需要 schema 校验，无法用 SQL 直接检索内部字段 |
 | 用户 API Key 加密存库 | 浏览器不接触明文，泄库时不能直接使用 | 需要稳定配置 `AI_KEY_SECRET`，更换密钥会使旧 Key 无法解密 |
 | AI 生成同步返回、不落库 | 输出短，避免后台任务与状态表 | 占用函数时长，失败需要用户重试；生成结果必须由用户保存 |

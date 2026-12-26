@@ -1,0 +1,270 @@
+@layer components {
+  .terms { min-width: 0; }
+
+  .term-toolbar, .term-actions, .term-tags, .term-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .term-toolbar, .term-actions, .term-tags, .term-dialog > footer {
+    flex-wrap: wrap;
+  }
+
+  .term-toolbar .segmented > button { padding-inline: 12px; }
+  .term-tags .chip { max-width: 100%; }
+  .term-name {
+    font: 600 21px/1.35 var(--font-display);
+    overflow-wrap: anywhere;
+  }
+
+  .term-en {
+    font: 12px/1.6 var(--font-mono);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  /* 卡包沿用文件夹墙的前片、纸纹和厚度线。 */
+  .term-wall {
+    gap: 32px;
+    padding-top: 36px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  }
+
+  .term-pack {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1.72;
+    min-height: 210px;
+    isolation: isolate;
+    text-align: left;
+    border-radius: var(--radius-card);
+    cursor: pointer;
+  }
+
+  .term-pack-back {
+    position: absolute;
+    inset: 20% 2% 4%;
+    border-radius: var(--radius-card);
+    background: color-mix(in srgb, var(--folder) var(--pocket-back-mix), var(--surface));
+    box-shadow: var(--inner-highlight);
+  }
+
+  .term-fan {
+    position: absolute;
+    inset: 8% 8% 26%;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 2%;
+    pointer-events: none;
+  }
+
+  .term-slip {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 32%;
+    min-width: 0;
+    padding: 13px 9px;
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--folder);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: var(--inner-highlight), var(--sheet-shadow);
+    transform-origin: 50% 85%;
+    font: 600 15px/1.4 var(--font-display);
+  }
+
+  .term-slip .term-en { font-size: 11px; }
+  .term-pack-empty {
+    position: absolute;
+    top: 39%;
+    transform: translateY(-50%);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 12px;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+  }
+  .term-pack-face {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    height: 52%;
+    padding: 8px 20px 22px;
+    color: var(--ink);
+  }
+  .term-pack-face > :last-child { color: color-mix(in srgb, var(--ink) 72%, transparent); }
+  .term-pack:focus-visible .term-pack-face { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  /* 平铺与翻牌共用纸边和领域色索引。 */
+  .term-paper {
+    position: relative;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .term-paper::before {
+    content: "";
+    position: absolute;
+    top: 20px;
+    bottom: 20px;
+    left: 0;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--folder, var(--kind-term));
+  }
+  .term-badge {
+    flex-shrink: 0;
+    max-width: 40%;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--kind-term) 13%, var(--surface));
+    color: color-mix(in srgb, var(--ink) 74%, var(--kind-term));
+    font-size: 12px;
+  }
+  .term-actions {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    gap: 4px;
+  }
+  .term-actions .btn { gap: 5px; padding-inline: 10px; }
+  .term-stage {
+    max-width: 76rem;
+    margin: 28px auto 0;
+    min-width: 0;
+  }
+  .term-deck {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+  }
+  .term-main, .term-neighbor {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius-card);
+    box-shadow: var(--inner-highlight), var(--sheet-edge), var(--sheet-shadow);
+  }
+  .term-main {
+    width: 100%;
+    max-width: 44rem;
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: clamp(18px, 3vw, 36px);
+    padding-bottom: 18px;
+    box-shadow: var(--inner-highlight), var(--sheet-edge), var(--sheet-shadow-lifted);
+    touch-action: pan-y pinch-zoom;
+  }
+  .term-main .term-name { font-size: clamp(26px, 2.3vw, 34px); }
+  .term-main .term-en { font-size: 14px; }
+  .term-main .term-actions { margin-top: auto; }
+  .term-instruction {
+    padding: 16px;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--folder, var(--kind-term)) 10%, var(--surface));
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  .term-instruction p { white-space: pre-wrap; }
+  .term-main .term-instruction p {
+    max-height: 14rem;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .term-neighbor { display: none; }
+  .term-jump {
+    position: relative;
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    margin: 20px auto 0;
+    padding: 6px;
+  }
+  .term-jump > button { flex-shrink: 0; max-width: min(80%, 16rem); }
+  @media (min-width: 768px) {
+    .term-deck {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 3.8fr) minmax(0, 1fr);
+      perspective: 80rem;
+    }
+    .term-main { grid-column: 2; z-index: 1; min-height: 24rem; }
+    .term-neighbor {
+      display: flex;
+      min-width: 0;
+      min-height: 16rem;
+      justify-content: center;
+      flex-direction: column;
+      gap: 12px;
+      text-align: left;
+      padding: 14px;
+      background: color-mix(in srgb, var(--bg) 46%, var(--surface));
+      transform: rotateY(14deg) translateX(6%);
+      transition: background-color 180ms ease, transform 180ms ease;
+    }
+    .term-neighbor:last-child { transform: rotateY(-14deg) translateX(-6%); text-align: right; align-items: end; }
+    .term-neighbor:is(:hover, :focus-visible) { transform: none; background: var(--surface); }
+    .term-neighbor .term-name { font-size: 18px; }
+  }
+
+  /* 组合条低于 Dock 的操作菜单，与正文中的同高留白配对。 */
+  .terms[data-composing="true"] { padding-bottom: 80px; }
+  .term-composer-bar {
+    position: fixed;
+    z-index: 35;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inset-inline: 0;
+    bottom: calc(var(--dock-h) + 20px + env(safe-area-inset-bottom));
+    margin-inline: auto;
+    width: fit-content;
+    max-width: min(calc(100% - 24px), 42rem);
+    padding: 8px 10px 8px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--inner-highlight), var(--shadow-float);
+  }
+  .term-composer-bar .btn { flex-shrink: 0; }
+  :root:has(.term-composer-bar) {
+    --toast-offset-bottom: calc(var(--dock-h) + 92px + env(safe-area-inset-bottom));
+    --toast-offset-bottom-mobile: calc(var(--dock-h) + 92px + env(safe-area-inset-bottom));
+  }
+
+  .term-dialog textarea.field { height: auto; padding-block: 10px; resize: vertical; line-height: 1.6; }
+  .term-option { min-height: 44px; cursor: pointer; }
+  .term-option input { accent-color: var(--ink); width: 16px; height: 16px; flex-shrink: 0; }
+  .term-import-row { padding-block: 10px; border-top: 1px solid var(--border); }
+
+  @media (max-width: 767px) {
+    .term-toolbar { gap: 4px; }
+    .term-toolbar .segmented > button { padding-inline: 6px; font-size: 13px; }
+    .term-toolbar .select { padding-inline: 5px; }
+    .term-toolbar .btn { padding-inline: 6px; gap: 2px; }
+    .term-dialog > footer .btn, .term-composer-bar .btn { padding-inline: 10px; gap: 5px; }
+    .term-composer-bar { gap: 6px; padding: 6px 8px 6px 12px; }
+    .term-stage { margin-top: 12px; }
+    .term-main { gap: 12px; padding-bottom: 12px; }
+    .term-main .term-actions { padding-top: 8px; }
+    .term-jump { margin-top: 10px; }
+    .term-dialog .field { font-size: 16px; }
+    .term-tags .pc-tag--filter { min-height: 36px; }
+    :is(.terms, .term-dialog, .term-composer-bar) :is(button:not(.pc-tag, .pc-tag-remove), select, input[type="file"]) {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    .term-main .term-actions { justify-content: center; }
+    .term-dialog > footer { gap: 6px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .term-neighbor, .term-neighbor:last-child, .term-pack, .term-slip, .terms .btn:hover {
+      transform: none;
+      transition: none;
+    }
+  }
+}

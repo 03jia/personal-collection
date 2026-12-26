@@ -194,13 +194,13 @@ it.each([
   expect(tagTrigger).toHaveFocus();
 });
 
-it.each(["skill", "prompt"] as const)("marks AI and the %s subpage as current", kind => {
+it.each(["skill", "prompt", "term"] as const)("marks AI and the %s subpage as current", kind => {
   renderShell({ sidebar: { ...site, kind } });
   expect(screen.getByRole("link", { name: "AI" })).toHaveAttribute("aria-current", "page");
   const links = within(screen.getByRole("navigation", { name: "AI 子模块" })).getAllByRole("link");
-  expect(links.map(link => link.getAttribute("href"))).toEqual(["/ai/skills", "/ai/prompts"]);
+  expect(links.map(link => link.getAttribute("href"))).toEqual(["/ai/skills", "/ai/prompts", "/ai/terms"]);
   expect(links.filter(link => link.getAttribute("aria-current") === "page").map(link => link.textContent))
-    .toEqual([kind === "skill" ? "Skills" : "Prompts"]);
+    .toEqual([kind === "skill" ? "Skills" : kind === "prompt" ? "Prompts" : "术语"]);
 });
 
 it.each([site, memos])("hides the AI switcher on $kind", sidebar => {

@@ -347,6 +347,7 @@ html[data-navigating="true"] .app-shell > main {
 :is(.path-bar, .kind-dot)[data-kind="site"] { --kind-color: var(--kind-site); }
 :is(.path-bar, .kind-dot)[data-kind="prompt"],
 :is(.path-bar, .kind-dot)[data-kind="skill"] { --kind-color: var(--kind-skill); }
+:is(.path-bar, .kind-dot)[data-kind="term"] { --kind-color: var(--kind-term); }
 :is(.path-bar, .kind-dot)[data-kind="memos"] { --kind-color: var(--kind-memo); }
 
 .path-bar .topbar-crumbs {
