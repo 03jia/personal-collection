@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
 import { COLLECTION_MEMORY_LIMIT, COLLECTION_PAGE_SIZE } from "@/lib/kinds";
-import { countBookmarks, countPartialBookmarks, listBookmarks, listCollectionDataset, listExternalIds, type Bookmark } from "@/server/db/bookmarks";
+import { countBookmarks, countPartialBookmarks, listBookmarks, listCollectionDataset, listExternalIds, listSitePreviews, type Bookmark } from "@/server/db/bookmarks";
 import { getCollectionOverview } from "@/server/db/folders";
 
 const mocks = vi.hoisted(() => ({ requirePageUser: vi.fn() }));
@@ -11,6 +11,7 @@ vi.mock("@/features/skills/components/skills-view", () => ({ SkillsView: () => n
 vi.mock("@/server/db/bookmarks", () => ({
   countBookmarks: vi.fn(async () => 0), listBookmarks: vi.fn(async () => []),
   listCollectionDataset: vi.fn(async () => []),
+  listSitePreviews: vi.fn(async () => []),
   countPartialBookmarks: vi.fn(async () => 0), listExternalIds: vi.fn(async () => []),
 }));
 vi.mock("@/server/db/folders", () => ({
@@ -79,6 +80,47 @@ describe("collection page ownership", () => {
     expect(listCollectionDataset).toHaveBeenCalledExactlyOnceWith("account-a", "site");
     expect(listBookmarks).not.toHaveBeenCalled();
     expect(element.props).toMatchObject({ initialUrlState: { folder: "f1" } });
+  });
+
+  it("only reads wall previews for a large site homepage and excludes nested folders", async () => {
+    mocks.requirePageUser.mockResolvedValue({ id: "account-a", email: "fixture@example.com" });
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({
+      folders: [
+        { id: "root", name: "根目录", parentId: null, position: 0, count: 1990 },
+        { id: "nested", name: "子目录", parentId: "root", position: 0, count: 1000 },
+      ],
+      unfiledCount: 10, stats: { total: 2000, thisWeek: 0 },
+    });
+    const result = await SitesPage({ searchParams: Promise.resolve({ sort: "oldest" }) });
+    expect(listSitePreviews).toHaveBeenCalledExactlyOnceWith("account-a", ["root"], "oldest");
+    expect(listCollectionDataset).not.toHaveBeenCalled();
+    expect(listBookmarks).not.toHaveBeenCalled();
+    expect(countBookmarks).not.toHaveBeenCalled();
+    expect(result.props.initialPreviews).toEqual([]);
+    expect(result.props.initialDataset).toBeUndefined();
+  });
+
+  it.each([{}, { all: "1" }, { q: "设计" }, { tag: "设计" }])("keeps the local snapshot for small or filtered views %o", async params => {
+    mocks.requirePageUser.mockResolvedValue({ id: "owner" });
+    const total = Object.keys(params).length ? 2000 : 120;
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({
+      folders: [], unfiledCount: total, stats: { total, thisWeek: 0 },
+    });
+    await SitesPage({ searchParams: Promise.resolve(params) });
+    expect(listSitePreviews).not.toHaveBeenCalled();
+    expect(listCollectionDataset).toHaveBeenCalledExactlyOnceWith("owner", "site");
+  });
+
+  it("counts unfiled toward the preview budget when there are many root folders", async () => {
+    mocks.requirePageUser.mockResolvedValue({ id: "owner" });
+    vi.mocked(getCollectionOverview).mockResolvedValueOnce({
+      folders: Array.from({ length: 30 }, (_, i) => ({
+        id: String(i), name: String(i), parentId: null, position: i, count: 5,
+      })), unfiledCount: 1, stats: { total: 151, thisWeek: 0 },
+    });
+    await SitesPage({ searchParams: Promise.resolve({}) });
+    expect(listSitePreviews).not.toHaveBeenCalled();
+    expect(listCollectionDataset).toHaveBeenCalledExactlyOnceWith("owner", "site");
   });
 
   it("sends the complete projected data only once when the collection is at the limit", async () => {
@@ -153,4 +195,15 @@ describe("collection page ownership", () => {
     expect(listExternalIds).not.toHaveBeenCalled();
     expect(countPartialBookmarks).not.toHaveBeenCalled();
   });
+});
+
+it("starts list loading once the overview resolves even if settings are pending", async () => {
+  const { getPublicSettings } = await import("@/server/db/user-settings");
+  const settings = Promise.withResolvers<Awaited<ReturnType<typeof getPublicSettings>>>();
+  vi.mocked(getPublicSettings).mockReturnValueOnce(settings.promise);
+  mocks.requirePageUser.mockResolvedValue({ id: "parallel", email: "fixture@example.com" });
+  const page = SitesPage({ searchParams: Promise.resolve({}) });
+  await vi.waitFor(() => expect(listCollectionDataset).toHaveBeenCalledWith("parallel", "site"));
+  settings.resolve({ displayName: null, avatarUrl: null });
+  expect((await page).props.settings).toEqual({ displayName: null, avatarUrl: null });
 });

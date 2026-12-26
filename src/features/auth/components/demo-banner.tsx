@@ -4,7 +4,7 @@ import { LogoutIcon } from "@/components/icons";
 import { logoutAction } from "@/features/auth/actions";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { clearMemoCache } from "@/features/memos/components/memo-cache";
-import { clearMemoDrafts } from "@/features/memos/components/use-memo-draft";
+import { clearMemoDrafts } from "@/features/memos/draft-storage";
 
 export function DemoBanner() {
   function handleLogout() {

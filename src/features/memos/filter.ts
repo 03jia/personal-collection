@@ -1,38 +1,7 @@
+import { keywordMatcher } from "@/lib/keyword-matcher";
 import type { Memo, MemoDayCount, MemoTag } from "@/server/db/memos";
 import type { MemoDateRange } from "./schema";
 import type { MemoQuery } from "./url-state";
-
-// 与数据库 ILIKE '%关键词%' 对齐。按 % 拆成顺序查找的片段，避免连续通配符回溯。
-function keywordMatcher(keyword: string) {
-  const pattern = `%${keyword}%`;
-  const parts: RegExp[] = [];
-  let fragment = "";
-  let escaped = false;
-  for (const ch of pattern) {
-    if (!escaped && ch === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (!escaped && ch === "%") {
-      if (fragment) parts.push(new RegExp(fragment, "isu"));
-      fragment = "";
-    } else {
-      fragment += !escaped && ch === "_" ? "." : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }
-    escaped = false;
-  }
-  if (fragment) parts.push(new RegExp(fragment + "$", "isu"));
-  return (value: unknown) => {
-    if (typeof value !== "string") return false;
-    let start = 0;
-    for (const part of parts) {
-      const match = part.exec(value.slice(start));
-      if (!match) return false;
-      start += match.index + match[0].length;
-    }
-    return true;
-  };
-}
 
 export function filterMemos(items: Memo[], query: MemoQuery) {
   const keyword = query.q?.trim();
@@ -45,8 +14,10 @@ export function filterMemos(items: Memo[], query: MemoQuery) {
       if (!item.tags.includes(query.tag)) return false;
       if (!query.status && query.tagType && (item.status === "note" ? "note" : "todo") !== query.tagType) return false;
     }
-    const created = Date.parse(item.createdAt);
-    if (created < from || created >= before) return false;
+    if (query.createdFrom || query.createdBefore) {
+      const created = Date.parse(item.createdAt);
+      if (created < from || created >= before) return false;
+    }
     return !matches || matches(item.title) || matches(item.body) || matches(item.sourceUrl);
   }).sort((a, b) =>
     (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||

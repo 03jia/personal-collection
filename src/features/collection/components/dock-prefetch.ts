@@ -1,3 +1,4 @@
+import { allowPrefetch } from "@/lib/allow-prefetch";
 import { subscribeChanges } from "@/lib/cache-sync";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
 
@@ -28,14 +29,6 @@ if (typeof window !== "undefined") {
   });
 }
 
-function allowIdle() {
-  const { connection } = navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
-  };
-  return document.visibilityState === "visible" && !connection?.saveData &&
-    connection?.effectiveType !== "slow-2g" && connection?.effectiveType !== "2g";
-}
-
 export function scheduleDockPrefetch(
   active: DockDestination,
   userId: string | undefined,
@@ -54,14 +47,14 @@ export function scheduleDockPrefetch(
 
   function schedule() {
     cancel();
-    if (!allowIdle()) return;
+    if (!allowPrefetch()) return;
     const waiting = priority[active].filter(key => !warmed.has(key));
     if (!waiting.length) return;
     const stamps = userId ? recent.get(userId) : undefined;
     const earliest = Math.min(...waiting.map(key => (stamps?.get(key) ?? -Infinity) + FRESH_MS));
     const delay = Math.max(INITIAL_MS, Math.max(earliest, last + GAP_MS) - Date.now());
     timer = window.setTimeout(() => {
-      if (!allowIdle()) return;
+      if (!allowPrefetch()) return;
       if (window.requestIdleCallback) idle = window.requestIdleCallback(next);
       else next();
     }, delay);
@@ -69,7 +62,7 @@ export function scheduleDockPrefetch(
 
   function next() {
     idle = undefined;
-    if (!allowIdle()) return;
+    if (!allowPrefetch()) return;
     const stamps = userId ? recent.get(userId) : undefined;
     const target = priority[active].find(key =>
       !warmed.has(key) && Date.now() - (stamps?.get(key) ?? -Infinity) >= FRESH_MS,

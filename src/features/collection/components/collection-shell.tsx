@@ -28,7 +28,7 @@ import { TagNavMenu } from "./tag-nav-menu";
 import { MemoTagNavMenu } from "@/features/memos/components/memo-tag-nav-menu";
 import type { ShellNavConfig } from "./shell-config";
 
-const GlobalSearchModal = lazyDialog(() => import("./global-search-modal").then(m => m.GlobalSearchModal));
+const GlobalSearchModal = lazyDialog(() => import("./global-search-modal").then(m => m.GlobalSearchModal), { preloadOnIdle: true });
 
 function GlobalSearchTrigger({ onOpen }: { onOpen: () => void }) {
   useHotkey("/", onOpen);
@@ -51,7 +51,7 @@ type Crumb = { id: string; name: string };
  * 侧栏已退役；文件夹、标签与管理入口都在顶部悬浮浮层里（手机为底部面板）。
  */
 export function CollectionShell({
-  sidebar, path, onRoot, onPathFolder, count, onSearch, primary, tools, overlay, children,
+  sidebar, path, onRoot, onPathFolder, count, onSearch, onSearchOpen, primary, tools, overlay, children,
   groups, pending, rootLabel, contentClassName = "page-content", isDemo = false,
 }: {
   groups?: ReadonlyMap<string, Bookmark[]>;
@@ -63,6 +63,7 @@ export function CollectionShell({
   /** 当前视图条数；null 表示加载中（显示 —），undefined 表示不显示。 */
   count?: number | null;
   onSearch: (q: string) => void;
+  onSearchOpen?: () => void;
   primary: PrimaryActionConfig;
   /** 顶部栏右侧的视图工具（排序、视图、日期）。 */
   tools?: React.ReactNode;
@@ -108,7 +109,7 @@ export function CollectionShell({
           )}
           <div className="app-topbar-tools">
             {tools}
-            <GlobalSearchTrigger onOpen={() => setSearchOpen(true)} />
+            <GlobalSearchTrigger onOpen={() => { setSearchOpen(true); onSearchOpen?.(); }} />
             <ThemeToggle />
             <Link
               href="/me"

@@ -25,7 +25,7 @@ import {
 } from "@/features/collection/url-state";
 import { useCollectionUrlState } from "@/features/collection/use-url-state";
 import type { PublicSettings } from "@/features/settings/types";
-import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
+import type { Bookmark, Folder, SitePreview, SortKey } from "@/server/db/bookmarks";
 import { createFolderAction } from "../actions";
 import {
   BookmarkCard,
@@ -52,7 +52,7 @@ import { usePagedBookmarks } from "@/features/collection/components/use-paged-bo
 
 const BookmarkImportDialog = lazyDialog(() => import("./bookmark-import-dialog").then((m) => m.BookmarkImportDialog));
 const BookmarkletDialog = lazyDialog(() => import("./bookmarklet-dialog").then((m) => m.BookmarkletDialog));
-const SiteDetailDialog = lazyDialog(() => import("./site-detail-dialog").then((m) => m.SiteDetailDialog));
+const SiteDetailDialog = lazyDialog(() => import("./site-detail-dialog").then((m) => m.SiteDetailDialog), { preloadOnIdle: true });
 const TagManagerDialog = lazyDialog(() =>
   import("@/features/collection/components/tag-manager-dialog").then((m) => m.TagManagerDialog),
 );
@@ -63,6 +63,7 @@ type Props = {
   email: string;
   settings: PublicSettings;
   initialDataset?: Bookmark[];
+  initialPreviews?: SitePreview[];
   initialFetchedAt?: number;
   initialItems: Bookmark[];
   initialTotal: number;
@@ -84,7 +85,7 @@ const SITE_URL_FALLBACK: CollectionUrlState = {
 };
 
 export function CollectionView(props: Props) {
-  const { dataset, fresh, expired, refresh, patch } = useCollectionDataset(props, "site");
+  const { dataset, fresh, expired, refresh, patch, prefetch } = useCollectionDataset(props, "site");
   const {
     userId,
     kind,
@@ -140,6 +141,10 @@ export function CollectionView(props: Props) {
     setView(readPreference("pc.view.site", ["grid", "list"] as const, "grid"));
   }, []);
 
+  // 根目录 = 文件夹墙；「全部」(all=1) 才是全部收藏列表。
+  const wallMode = kind === "site" && folder === null && !appliedQuery.trim() && !tag && !state.all;
+  const initialPreviews = wallMode && !fresh && initialUrlState.sort === sort
+    ? props.initialPreviews : undefined;
   const pageState = useMemo(
     () => (folder === state.folder ? state : { ...state, folder }),
     [state, folder],
@@ -170,7 +175,8 @@ export function CollectionView(props: Props) {
     userId,
     initialItems,
     initialTotal,
-    initialKey: props.initialDataset ? null : initialKey,
+    initialKey: props.initialDataset || props.initialPreviews ? null : initialKey,
+    previewOnly: Boolean(initialPreviews),
     query: pagedQuery,
   });
 
@@ -194,7 +200,7 @@ export function CollectionView(props: Props) {
     patch: dataset ? patch : undefined,
     folders: visibleFolders,
     clearSelectingOnDelete: true,
-    onChanged: reload,
+    onChanged: props.initialPreviews && !fresh ? refresh : reload,
   });
 
   const readingItem = useMemo(() => {
@@ -228,8 +234,6 @@ export function CollectionView(props: Props) {
       ? selected.size >= total ||
         (items.length >= total && items.every((item) => selected.has(item.id)))
       : items.length > 0 && items.every((item) => selected.has(item.id));
-  // 根目录 = 文件夹墙；「全部」(all=1) 才是全部收藏列表。
-  const wallMode = kind === "site" && folder === null && !appliedQuery.trim() && !tag && !state.all;
   const allMode = Boolean(state.all) && folder === null;
 
   useEffect(() => {
@@ -371,6 +375,7 @@ export function CollectionView(props: Props) {
       }}
       path={trail}
       count={wallMode ? stats.total : loading ? null : total}
+      onSearchOpen={prefetch}
       onSearch={(q) => update({ q, all: true, tag: null, folder: null }, "push")}
       primary={{
         label: "新增收藏",
@@ -596,6 +601,8 @@ export function CollectionView(props: Props) {
         ) : (
           <FolderWall
             key={wallKey}
+            initialPreviews={initialPreviews}
+            onBrowse={prefetch}
             userId={userId}
             folders={visibleFolders}
             unfiledCount={unfiledCount}

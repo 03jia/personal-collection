@@ -42,6 +42,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Next 15 的压缩中间件按字符串识别 MIME。路由默认追加的数组形式会跳过 JSON 压缩。
+      { source: "/api/collection", headers: [{ key: "Content-Type", value: "application/json" }] },
       {
         source: "/sw.js",
         headers: [

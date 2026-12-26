@@ -19,7 +19,7 @@ import { PromptList } from "./prompt-list";
 
 const TagManagerDialog = lazyDialog(() => import("@/features/collection/components/tag-manager-dialog").then(m => m.TagManagerDialog));
 const PromptEditorDialog = lazyDialog(() => import("./prompt-editor-dialog").then(m => m.PromptEditorDialog));
-const PromptReaderDialog = lazyDialog(() => import("./prompt-reader-dialog").then(m => m.PromptReaderDialog));
+const PromptReaderDialog = lazyDialog(() => import("./prompt-reader-dialog").then(m => m.PromptReaderDialog), { preloadOnIdle: true });
 
 const fallback: CollectionUrlState = { folder: null, tag: null, q: "", sort: "updated" };
 

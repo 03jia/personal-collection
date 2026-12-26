@@ -3,10 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { MEMO_BODY_MAX, MEMO_TITLE_MAX } from "../schema";
+import { prefix, resetEvent, resetKey } from "../draft-storage";
 
-const prefix = "pc.memos.draft.v1:";
-const resetKey = "pc.memos.draft-reset";
-const resetEvent = "pc:memo-drafts-cleared";
 const emptyDraft = { title: "", body: "", tags: [] as string[] };
 const draftSchema = z.object({
   title: z.string().max(MEMO_TITLE_MAX).optional().default(""),
@@ -16,17 +14,6 @@ const draftSchema = z.object({
 }).strict();
 type Draft = z.infer<typeof draftSchema>;
 type StorageStatus = "saved" | "restored" | "unavailable" | null;
-
-export function clearMemoDrafts() {
-  try {
-    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
-    for (const key of keys) if (key?.startsWith(prefix)) localStorage.removeItem(key);
-    localStorage.setItem(resetKey, String(Date.now()));
-  } catch {
-    // Browser storage may be disabled; logout must remain available.
-  }
-  window.dispatchEvent(new Event(resetEvent));
-}
 
 export function useMemoDraft(userId: string, entry: "note" | "todo") {
   const key = `${prefix}${userId}:${entry}`;

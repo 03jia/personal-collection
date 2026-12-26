@@ -64,6 +64,7 @@ export function faviconCandidates(item: Pick<Bookmark, "faviconUrl" | "url">): s
 }
 
 const failedFaviconUrls = new Set<string>();
+const MAX_FAILED_FAVICONS = 512;
 
 export function resetFailedFaviconCache() {
   failedFaviconUrls.clear();
@@ -121,6 +122,9 @@ function FaviconImage({
           onLoad={() => setLoadedSrc(src)}
           onError={() => {
             failedFaviconUrls.add(src);
+            if (failedFaviconUrls.size > MAX_FAILED_FAVICONS) {
+              failedFaviconUrls.delete(failedFaviconUrls.values().next().value!);
+            }
             setAttempt((prev) => prev + 1);
           }}
           className={cn(
@@ -133,7 +137,7 @@ function FaviconImage({
   );
 }
 
-export function Favicon({ item, size = 18, plain = false }: { item: Bookmark; size?: number; plain?: boolean }) {
+export function Favicon({ item, size = 18, plain = false }: { item: Pick<Bookmark, "url" | "faviconUrl" | "siteName">; size?: number; plain?: boolean }) {
   const candidates = faviconCandidates(item);
   const sourceKey = `${item.faviconUrl ?? ""}|${item.url}`;
 

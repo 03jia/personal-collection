@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => {
   const order: string[] = [];
   return {
     order,
-    logoutAction: vi.fn(async (_data?: FormData) => {
+    logoutAction: vi.fn<(data?: FormData) => Promise<void>>(async () => {
       order.push("logout");
     }),
     clearCollectionCache: vi.fn(() => {
@@ -27,7 +27,7 @@ vi.mock("./collection-cache", () => ({
   clearCollectionCache: mocks.clearCollectionCache,
 }));
 vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: mocks.clearMemoCache }));
-vi.mock("@/features/memos/components/use-memo-draft", () => ({ clearMemoDrafts: mocks.clearMemoDrafts }));
+vi.mock("@/features/memos/draft-storage", () => ({ clearMemoDrafts: mocks.clearMemoDrafts }));
 vi.mock("@/features/memos/local-outbox", () => ({ countLocalMemos: mocks.countLocalMemos }));
 
 describe("LogoutButton", () => {

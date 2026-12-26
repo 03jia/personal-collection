@@ -8,3 +8,10 @@ describe("client router cache", () => {
     expect(nextConfig.experimental?.staleTimes).toEqual({ dynamic: 30 });
   });
 });
+
+it("declares the collection JSON MIME type before the Next compression middleware runs", async () => {
+  const headers = await nextConfig.headers!();
+  expect(headers.find(rule => rule.source === "/api/collection")?.headers).toContainEqual({
+    key: "Content-Type", value: "application/json",
+  });
+});

@@ -1,5 +1,5 @@
 import { memoDayRange } from "./dates";
-import { MEMO_SEARCH_MAX } from "./schema";
+import { MEMO_SEARCH_MAX } from "./limits";
 import type { MemoDateRange, MemoStatus, MemoViewFilter } from "./schema";
 import type { MemoTagType } from "@/server/db/memos";
 

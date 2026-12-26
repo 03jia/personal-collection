@@ -17,7 +17,7 @@ vi.mock("@/features/collection/components/collection-cache", () => ({
 vi.mock("@/features/memos/components/memo-cache", () => ({
   clearMemoCache: mocks.clearMemoCache,
 }));
-vi.mock("@/features/memos/components/use-memo-draft", () => ({
+vi.mock("@/features/memos/draft-storage", () => ({
   clearMemoDrafts: mocks.clearMemoDrafts,
 }));
 

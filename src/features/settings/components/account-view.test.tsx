@@ -11,7 +11,7 @@ vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction
 vi.mock("@/features/auth/actions", () => ({ logoutAction: vi.fn() }));
 vi.mock("@/features/collection/components/collection-cache", () => ({ clearCollectionCache: vi.fn() }));
 vi.mock("@/features/memos/components/memo-cache", () => ({ clearMemoCache: vi.fn(), subscribeMemoCache: vi.fn() }));
-vi.mock("@/features/memos/components/use-memo-draft", () => ({ clearMemoDrafts: vi.fn() }));
+vi.mock("@/features/memos/draft-storage", () => ({ clearMemoDrafts: vi.fn() }));
 vi.mock("@/features/memos/local-outbox", () => ({ countLocalMemos: vi.fn(async () => 0) }));
 
 const settings: PublicSettings = { displayName: "收藏者", avatarUrl: null };

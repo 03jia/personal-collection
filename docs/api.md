@@ -663,7 +663,7 @@ deleteTagAction(
 
 ### 3.19 `GET /api/collection` · `dataset`
 
-读取账号某一分类的完整列表和概览。输入 `{ mode: "dataset", expectedUserId: string, kind: "site" | "skill" }`。
+读取账号某一分类的完整列表和概览。输入 `{ mode: "dataset", expectedUserId: string, kind: "site" | "skill" | "prompt" }`。网站文件夹墙按需补全数据时复用该请求。`next.config.ts` 为 `/api/collection` 预置 `application/json`，本地 `next start` 可按客户端支持的编码自动压缩。缓存策略保持 `private, no-store`，客户端按 JSON 读取。
 
 ```ts
 {

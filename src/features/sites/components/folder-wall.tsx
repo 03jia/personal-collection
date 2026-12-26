@@ -4,16 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Variants } from "motion/react";
 import * as m from "motion/react-m";
 import { FolderIcon } from "@/components/icons";
+import { SITE_PREVIEW_SIZE } from "@/lib/kinds";
+import { groupCollection } from "@/features/collection/local-collection";
 import { spring } from "@/lib/motion";
 import { safeHttpUrl, siteDomain } from "@/lib/validation";
-import { UNFILED } from "@/features/collection/folders";
-import { useFolderPreview, type FolderPreview } from "@/features/collection/components/use-folder-preview";
-import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
+import { groupByParent, UNFILED } from "@/features/collection/folders";
+import { useFolderPreview } from "@/features/collection/components/use-folder-preview";
+import type { SitePreview, Folder, SortKey } from "@/server/db/bookmarks";
 import { Favicon } from "./bookmark-card";
 
 /** 同时加载的文件夹预览数（布局重构需求 §2：最多 3 个并发）。 */
 export const WALL_PREVIEW_CONCURRENCY = 3;
-const PREVIEW_CARDS = 4;
 const FOLDER_COLORS = 6;
 
 type Pocket = { id: string; name: string; count: number; color: string; subfolders: Folder[] };
@@ -38,27 +39,38 @@ const CARD_VARIANTS: Variants = {
 
 /**
  * 网站首页文件夹墙（布局重构步骤 4）：一级文件夹 + 未分类各画成一个实体文件夹，
- * 进入视口才加载袋中预览（复用单文件夹查询与列表缓存，最多 3 个并发）。
+ * 优先展示首屏预览或本地分组，缺少时进入视口才加载（复用单文件夹查询与列表缓存，最多 3 个并发）。
  */
 export function FolderWall({
   userId,
   folders,
   unfiledCount,
+  initialPreviews,
+  onBrowse,
   sort,
   onOpen,
 }: {
   userId?: string;
   folders: Folder[];
   unfiledCount: number;
+  initialPreviews?: SitePreview[];
+  onBrowse?: () => void;
   sort: SortKey;
   onOpen: (id: string) => void;
 }) {
   const preview = useFolderPreview({ userId, kind: "site", folders, sort });
+  // 袋口数据只有展示字段，不能作为浮层、搜索或列表的完整数据。
+  const seed = useMemo(() => initialPreviews && groupCollection(initialPreviews), [initialPreviews]);
   const ensureRef = useRef(preview.ensure);
   ensureRef.current = preview.ensure;
   const queue = useRef<string[]>([]);
   const requested = useRef(new Set<string>());
   const running = useRef(0);
+
+  useEffect(() => () => {
+    queue.current = [];
+    requested.current = new Set();
+  }, []);
 
   const pump = useCallback(() => {
     while (running.current < WALL_PREVIEW_CONCURRENCY && queue.current.length > 0) {
@@ -82,15 +94,8 @@ export function FolderWall({
   );
 
   const pockets = useMemo<Pocket[]>(() => {
-    const ids = new Set(folders.map((item) => item.id));
-    const children = new Map<string, Folder[]>();
-    for (const item of folders) {
-      if (!item.parentId || !ids.has(item.parentId)) continue;
-      const list = children.get(item.parentId) ?? [];
-      list.push(item);
-      children.set(item.parentId, list);
-    }
-    const roots = folders.filter((item) => !item.parentId || !ids.has(item.parentId));
+    const children = groupByParent(folders);
+    const roots = children.get(null) ?? [];
     const list: Pocket[] = roots.map((item, index) => ({
       id: item.id,
       name: item.name,
@@ -105,14 +110,18 @@ export function FolderWall({
   }, [folders, unfiledCount]);
 
   return (
-    <div className="folder-wall" role="list" aria-label="文件夹">
+    <div
+      className="folder-wall" role="list" aria-label="文件夹"
+      onPointerEnter={e => { if (e.pointerType !== "touch") onBrowse?.(); }}
+      onFocus={e => { if (e.target.matches(":focus-visible")) onBrowse?.(); }}
+    >
       {pockets.map((pocket, index) => (
         <div key={pocket.id} role="listitem">
           <FolderPocket
             pocket={pocket}
             index={index}
-            preview={preview.get(pocket.id)}
-            onVisible={preview.local ? undefined : request}
+            preview={seed ? { items: seed.get(pocket.id) ?? [] } : preview.get(pocket.id)}
+            onVisible={seed || preview.local ? undefined : request}
             onOpen={onOpen}
           />
         </div>
@@ -130,7 +139,7 @@ function FolderPocket({
 }: {
   pocket: Pocket;
   index: number;
-  preview: FolderPreview;
+  preview: { items: SitePreview[]; loading?: boolean; error?: string | null };
   onVisible?: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
@@ -152,8 +161,8 @@ function FolderPocket({
     return () => observer.disconnect();
   }, [pocket.id, pocket.count, onVisible]);
 
-  const items = preview.items.slice(0, PREVIEW_CARDS);
-  const fillers = pocket.subfolders.slice(0, PREVIEW_CARDS - items.length);
+  const items = preview.items.slice(0, SITE_PREVIEW_SIZE);
+  const fillers = pocket.subfolders.slice(0, SITE_PREVIEW_SIZE - items.length);
   const shown = items.length + fillers.length;
   const ghosts = preview.loading && shown === 0 ? 3 : 0;
   const total = shown || ghosts;
@@ -228,7 +237,7 @@ function FolderPocket({
   );
 }
 
-function PreviewCard({ item, custom }: { item: Bookmark; custom: CardCustom }) {
+function PreviewCard({ item, custom }: { item: SitePreview; custom: CardCustom }) {
   const [broken, setBroken] = useState(false);
   const cover = safeHttpUrl(item.coverUrl);
   const letter = (item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase();

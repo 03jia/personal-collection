@@ -54,11 +54,13 @@ describe("lazyDialog", () => {
     const user = userEvent.setup();
     render(<Host Lazy={Lazy} />);
     expect(loads).toBe(0);
+    expect(idle).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: "打开" }));
     expect(loads).toBe(1);
     expect(screen.getByRole("button", { name: "打开" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("正在加载");
 
     await act(async () => resolve(Dialog));
     expect(await screen.findByRole("dialog", { name: "设置" })).toBeInTheDocument();
@@ -70,7 +72,7 @@ describe("lazyDialog", () => {
     const Lazy = lazyDialog<DialogProps>(async () => {
       loads += 1;
       return Dialog;
-    });
+    }, { preloadOnIdle: true });
     expect(idle).toHaveLength(1);
     expect(loads).toBe(0);
 
@@ -108,7 +110,7 @@ describe("lazyDialog", () => {
     const Lazy = lazyDialog<DialogProps>(() => {
       loads += 1;
       return loads === 1 ? Promise.reject(new Error("offline")) : Promise.resolve(Dialog);
-    });
+    }, { preloadOnIdle: true });
     await act(async () => idle[0]());
     expect(loads).toBe(1);
 

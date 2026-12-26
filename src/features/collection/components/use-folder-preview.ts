@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { FolderGroups } from "./use-collection-dataset";
 import { readBookmarks } from "@/features/collection/reads";
 import { collectionCacheKey, toCollectionQuery } from "@/features/collection/url-state";
@@ -42,8 +42,14 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
   foldersRef.current = folders;
   const inflight = useRef(new Set<string>());
 
-  useEffect(() => {
+  const reset = useCallback(() => {
+    inflight.current = new Set();
     setEntries({});
+  }, []);
+
+  useLayoutEffect(() => {
+    setEntries(entries => Object.keys(entries).length ? {} : entries);
+    return () => { inflight.current = new Set(); };
   }, [userId, kind, sort]);
 
   const patch = useCallback((id: string, next: Partial<FolderPreview>) => {
@@ -60,13 +66,15 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
       if (!userId || inflight.current.has(id)) return;
       const query = queryOf(id);
       const key = collectionCacheKey(userId, query);
-      inflight.current.add(id);
+      const batch = inflight.current;
+      batch.add(id);
       patch(id, page === 1 ? { loading: true, error: null, loadMoreError: false } : { loading: true, loadMoreError: false });
 
       const response = await requestCollectionPage(key, page, () =>
         readBookmarks({ expectedUserId: userId, ...query, page, pageSize: COLLECTION_PAGE_SIZE }),
       );
-      inflight.current.delete(id);
+      if (batch !== inflight.current) return;
+      batch.delete(id);
       if (!isCollectionCacheEpochCurrent(response.epoch)) {
         patch(id, { loading: false });
         return;
@@ -118,9 +126,6 @@ export function useFolderPreview({ userId, kind, folders, sort }: {
     },
     [groups, loadPage, patch],
   );
-
-  /** 浮层关闭时清掉内存里的预览；下次打开先查缓存（增删改后缓存已清空，会重新请求）。 */
-  const reset = useCallback(() => setEntries({}), []);
 
   const get = useCallback((id: string) => {
     if (!groups) return entries[id] ?? EMPTY;

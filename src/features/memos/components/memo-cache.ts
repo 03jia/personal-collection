@@ -1,99 +1,24 @@
 "use client";
 
+import { createPageCache, type PageEntry } from "@/lib/page-cache";
+import { MEMO_PAGE_SIZE } from "../limits";
 import type { Memo } from "@/server/db/memos";
 
-export type MemoCacheEntry = {
-  items: Memo[];
-  total: number;
-  pages: number;
-};
-
-type PageResponse<T> = {
-  result: T;
-  epoch: number;
-};
-
+export type MemoCacheEntry = PageEntry<Memo>;
 export type StoredMemoCacheEntry = MemoCacheEntry & { savedAt: number };
 
-const MAX_ENTRIES = 50;
-/** 与路由缓存 staleTimes.dynamic 相同：30 秒内写入的条目重新挂载时直接使用，不再后台复查。 */
-const FRESH_MS = 30_000;
-const cache = new Map<string, StoredMemoCacheEntry>();
-const inFlight = new Map<string, { promise: Promise<PageResponse<unknown>>; epoch: number }>();
-let epoch = 0;
-const listeners = new Set<() => void>();
+// 随记以 offset 定位，不合并不同大小的页。
+export const memoCache = createPageCache<Memo>(MEMO_PAGE_SIZE);
 
-export function subscribeMemoCache(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-function isBrowser() {
-  return typeof window !== "undefined";
-}
-
-export function getMemoCache(key: string): StoredMemoCacheEntry | undefined {
-  if (!isBrowser()) return undefined;
-  const entry = cache.get(key);
-  if (!entry) return undefined;
-  cache.delete(key);
-  cache.set(key, entry);
-  return entry;
-}
-
-export function setMemoCache(
-  key: string,
-  entry: MemoCacheEntry,
-  expectedEpoch = epoch,
-): boolean {
-  if (!isBrowser() || expectedEpoch !== epoch) return false;
-  cache.delete(key);
-  cache.set(key, { ...entry, savedAt: Date.now() });
-  while (cache.size > MAX_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
-    cache.delete(oldest);
-  }
-  return true;
-}
-
-export function clearMemoCache(): void {
-  cache.clear();
-  inFlight.clear();
-  epoch += 1;
-  listeners.forEach((listener) => listener());
-}
-
-export function isMemoCacheFresh(entry: { savedAt: number }): boolean {
-  return Date.now() - entry.savedAt < FRESH_MS;
-}
-
-export function isMemoCacheEpochCurrent(value: number): boolean {
-  return value === epoch;
-}
-
-export function requestMemoPage<T>(
-  key: string,
-  page: number,
-  task: () => Promise<T>,
-): Promise<PageResponse<T>> {
-  if (!isBrowser()) {
-    return task().then((result) => ({ result, epoch }));
-  }
-
-  const requestKey = `${key}\u0000${page}`;
-  const existing = inFlight.get(requestKey);
-  if (existing) return existing.promise as Promise<PageResponse<T>>;
-
-  const requestEpoch = epoch;
-  const promise = task().then((result) => ({ result, epoch: requestEpoch }));
-  inFlight.set(requestKey, { promise, epoch: requestEpoch });
-  const cleanup = () => {
-    if (inFlight.get(requestKey)?.promise === promise) inFlight.delete(requestKey);
-  };
-  promise.then(cleanup, cleanup);
-  return promise;
-}
+export const {
+  get: getMemoCache,
+  set: setMemoCache,
+  clear: clearMemoCache,
+  request: requestMemoPage,
+  subscribe: subscribeMemoCache,
+  isCurrent: isMemoCacheEpochCurrent,
+  isFresh: isMemoCacheFresh,
+} = memoCache;
 
 export function memoCacheKey(userId: string, query: object): string {
   return JSON.stringify([userId, query]);

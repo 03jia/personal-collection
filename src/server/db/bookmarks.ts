@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { COLLECTION_MEMORY_LIMIT, isCollectionKind, type CollectionKind } from "@/lib/kinds";
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { COLLECTION_MEMORY_LIMIT, SITE_PREVIEW_SIZE, isCollectionKind, type CollectionKind } from "@/lib/kinds";
 import { getDb } from "./client";
 import { bookmarks, folders } from "./schema";
 
@@ -139,6 +139,33 @@ export async function listBookmarks(input: ListInput): Promise<Bookmark[]> {
     : await base;
 
   return rows.map(toBookmark);
+}
+
+export type SitePreview = Pick<Bookmark,
+  "id" | "folderId" | "title" | "url" | "siteName" | "faviconUrl" | "coverUrl">;
+
+/** 每个根目录和未分类各取前几项，只返回袋口显示的字段。 */
+export async function listSitePreviews(userId: string, roots: string[], sort: SortKey): Promise<SitePreview[]> {
+  const db = getDb();
+  const ordering = sql.join(orderBy(sort), sql`, `);
+  const ranked = db.select({
+    id: bookmarks.id,
+    folderId: bookmarks.folderId,
+    title: bookmarks.title,
+    url: bookmarks.url,
+    siteName: bookmarks.siteName,
+    faviconUrl: bookmarks.faviconUrl,
+    coverUrl: bookmarks.coverUrl,
+    position: sql<number>`row_number() over (partition by ${bookmarks.folderId} order by ${ordering})`.as("position"),
+  }).from(bookmarks).where(and(
+    eq(bookmarks.userId, userId),
+    eq(bookmarks.kind, "site"),
+    or(isNull(bookmarks.folderId), roots.length ? inArray(bookmarks.folderId, roots) : undefined),
+  )).as("ranked");
+  return db.select({
+    id: ranked.id, folderId: ranked.folderId, title: ranked.title, url: ranked.url,
+    siteName: ranked.siteName, faviconUrl: ranked.faviconUrl, coverUrl: ranked.coverUrl,
+  }).from(ranked).where(lte(ranked.position, SITE_PREVIEW_SIZE)).orderBy(asc(ranked.position));
 }
 
 export async function listCollectionDataset(

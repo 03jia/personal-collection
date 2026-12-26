@@ -1,12 +1,9 @@
 import { z } from "zod";
 
-export const MEMO_MEMORY_LIMIT = 2000;
-export const MEMO_PAGE_SIZE = 20;
-export const MEMO_TITLE_MAX = 120;
-export const MEMO_BODY_MAX = 5000;
-export const MEMO_SOURCE_MAX = 2000;
-export const MEMO_SEARCH_MAX = 120;
-export const MEMO_OFFSET_MAX = 100000;
+import {
+  MEMO_BODY_MAX, MEMO_OFFSET_MAX, MEMO_SEARCH_MAX, MEMO_SOURCE_MAX, MEMO_TITLE_MAX,
+} from "./limits";
+export * from "./limits";
 
 export const memoStatuses = ["note", "inbox", "done"] as const;
 export type MemoStatus = (typeof memoStatuses)[number];

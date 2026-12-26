@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshPagesInOrder } from "@/lib/refresh-pages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COLLECTION_PAGE_SIZE } from "@/lib/kinds";
 import { filterCollection, groupCollection, sortCollection } from "../local-collection";
@@ -40,7 +41,8 @@ export function usePagedBookmarks({
   userId,
   initialItems,
   initialTotal,
-  initialKey,
+  initialKey: seedKey,
+  previewOnly = false,
   dataset,
   refreshDataset,
   query,
@@ -50,10 +52,13 @@ export function usePagedBookmarks({
   initialTotal: number;
   /** 全量首屏没有可供分页回退复用的第一页。 */
   initialKey: string | null;
+  /** 预览不属于「全部」列表，不能当成已加载的第一页。 */
+  previewOnly?: boolean;
   dataset?: Bookmark[];
   refreshDataset?: () => Promise<void>;
   query: CollectionQuery;
 }) {
+  const initialKey = previewOnly ? null : seedKey;
   const sorted = useMemo(() => dataset && sortCollection(dataset, query.sort), [dataset, query.sort]);
   const groups = useMemo(() => sorted && groupCollection(sorted), [sorted]);
   const filtered = useMemo(() => sorted && filterCollection(sorted, query), [sorted, query]);
@@ -155,15 +160,12 @@ export function usePagedBookmarks({
     }
 
     const query = queryRef.current;
-    const responses = await Promise.all(
-      refreshRanges(pages, query.kind).map(({ page, pageSize }) =>
-        requestCollectionPage(
-          cacheKey, page,
-          () => readBookmarks({ expectedUserId: userId, ...query, page, pageSize }),
-          pageSize,
-        ),
-      ),
-    );
+    const ranges = refreshRanges(pages, query.kind);
+    const responses = await refreshPagesInOrder(ranges.length, index => {
+      const { page, pageSize } = ranges[index];
+      return requestCollectionPage(cacheKey, page,
+        () => readBookmarks({ expectedUserId: userId, ...query, page, pageSize }), pageSize);
+    }, () => activeRef.current && token === requestRef.current);
     if (!activeRef.current || token !== requestRef.current) return;
     revalidatingRef.current = false;
     if (!silent) setLoading(false);
@@ -180,13 +182,6 @@ export function usePagedBookmarks({
     const first = responses[0];
     if (!first || !first.result.ok) return;
     const requestEpoch = first.epoch;
-    if (
-      !responses.every((response) => response.epoch === requestEpoch) ||
-      !isCollectionCacheEpochCurrent(requestEpoch)
-    ) {
-      return;
-    }
-
     const seen = new Set<string>();
     const nextItems: Bookmark[] = [];
     for (const response of responses) {
@@ -221,12 +216,16 @@ export function usePagedBookmarks({
   }, [initialItems, initialTotal, initialKey, mountedEntry, refreshPages, dataset]);
 
   useEffect(() => {
-    if (dataset) {
+    if (dataset || previewOnly) {
       keyRef.current = null;
       requestRef.current += 1;
       return;
     }
     if (key === keyRef.current) return;
+    // 新查询即使命中新鲜缓存而不发请求，也必须使上个查询的所有响应失效。
+    requestRef.current += 1;
+    revalidatingRef.current = false;
+    setSelectingAll(false);
     keyRef.current = key;
 
     const cached = getCollectionCache(key);
@@ -234,6 +233,7 @@ export function usePagedBookmarks({
       pageRef.current = cached.pages;
       itemsRef.current = cached.items;
       setItems(cached.items);
+      setWindowSize({ key, count: cached.pages * COLLECTION_PAGE_SIZE });
       setTotal(cached.total);
       setLoading(false);
       setLoadingMore(false);
@@ -244,7 +244,7 @@ export function usePagedBookmarks({
       return;
     }
     void loadFirstPage();
-  }, [key, loadFirstPage, refreshPages, dataset]);
+  }, [key, loadFirstPage, refreshPages, dataset, previewOnly]);
 
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || revalidatingRef.current || keyRef.current !== key) return;
@@ -262,10 +262,7 @@ export function usePagedBookmarks({
         pageSize: COLLECTION_PAGE_SIZE,
       }),
     );
-    if (!activeRef.current || token !== requestRef.current) {
-      setLoadingMore(false);
-      return;
-    }
+    if (!activeRef.current || token !== requestRef.current) return;
     setLoadingMore(false);
     if (!isCollectionCacheEpochCurrent(response.epoch)) return;
 
@@ -288,6 +285,7 @@ export function usePagedBookmarks({
     itemsRef.current = merged;
     pageRef.current = next;
     setItems(merged);
+    setWindowSize({ key, count: next * COLLECTION_PAGE_SIZE });
     setTotal(result.total);
   }, [loading, loadingMore, userId, expireSession, key]);
 
@@ -336,7 +334,7 @@ export function usePagedBookmarks({
     groups,
     items,
     total,
-    loading: loading || keyRef.current !== key,
+    loading: !previewOnly && (loading || keyRef.current !== key),
     loadingMore,
     loadMoreError,
     selectingAll,

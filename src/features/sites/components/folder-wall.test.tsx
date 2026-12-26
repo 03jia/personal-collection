@@ -50,6 +50,22 @@ describe("FolderWall", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(6);
   });
 
+  it("renders the server previews immediately without priming the first page", async () => {
+    const user = userEvent.setup();
+    const onBrowse = vi.fn();
+    const onOpen = vi.fn();
+    render(<FolderWall userId="u1" folders={folders} unfiledCount={2} sort="recent" onOpen={onOpen}
+      initialPreviews={[bookmark("root", "f0"), bookmark("free", null)]} onBrowse={onBrowse} />);
+    expect(screen.getByText("条目root")).toBeInTheDocument();
+    expect(screen.getByText("条目free")).toBeInTheDocument();
+    expect(onBrowse).not.toHaveBeenCalled();
+    await user.tab();
+    expect(onBrowse).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "打开文件夹 未分类，2 条" }));
+    expect(onOpen).toHaveBeenCalledWith(UNFILED);
+    expect(readBookmarks).not.toHaveBeenCalled();
+  });
+
   it("loads at most three previews at a time and fills pockets as they arrive", async () => {
     const pending: ((value: unknown) => void)[] = [];
     vi.mocked(readBookmarks).mockImplementation(
@@ -90,4 +106,15 @@ describe("FolderWall", () => {
     await user.click(screen.getByRole("button", { name: "打开文件夹 未分类，2 条" }));
     expect(onOpen).toHaveBeenLastCalledWith(UNFILED);
   });
+});
+
+it("stops the pending preview queue on unmount", async () => {
+  const page = Promise.withResolvers<Awaited<ReturnType<typeof readBookmarks>>>();
+  vi.mocked(readBookmarks).mockReturnValue(page.promise);
+  const view = render(<FolderWall userId="u1" folders={folders} unfiledCount={2} sort="recent" onOpen={vi.fn()} />);
+  expect(readBookmarks).toHaveBeenCalledTimes(WALL_PREVIEW_CONCURRENCY);
+  view.unmount();
+  page.resolve({ ok: true, items: [], total: 0, page: 1, pageSize: 15 });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(readBookmarks).toHaveBeenCalledTimes(WALL_PREVIEW_CONCURRENCY);
 });

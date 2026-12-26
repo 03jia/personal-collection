@@ -100,7 +100,7 @@ src/features/collection
     folder-picker.tsx
     folder-dialog.tsx
     tag-manager-dialog.tsx
-    sidebar-tags-dialog.tsx
+    global-search-modal.tsx # 多分类本地检索与远端补全
     use-collection.ts     # 文件夹导航、选择与批量操作 Hook
     use-collection-dataset.ts # 复用首屏、按账号和分类同步快照
     use-paged-bookmarks.ts # 本地展示窗口与分页回退
@@ -205,6 +205,11 @@ src/lib
   validation.ts           # URL 归一化、私有地址判断
   utils.ts                # cn()
   motion.ts               # 弹簧参数（spring / springSnappy）与 motion 特性懒加载
+  page-cache.ts           # 按业务域创建分页缓存、请求合并与失效版本
+  refresh-pages.ts        # 分组并发调度，按输入顺序返回
+  use-dataset.ts          # 服务端快照、局部更新和跨页失效
+  keyword-matcher.ts      # 收藏与随记共用的关键词匹配
+  skill-meta.ts           # Skill 元数据运行时校验
 
 src/components
   icons.tsx               # 共享 SVG 图标
@@ -214,6 +219,7 @@ src/components
   topbar-search.tsx       # 全站唯一的搜索框，位于 Dock（提交式 / live，`/` 与 ⌘K 聚焦，手机收为图标）
   primary-action.tsx      # 每页唯一的主操作按钮 + ▾ 次操作菜单
   motion-provider.tsx     # LazyMotion（strict）+ MotionConfig reducedMotion="user"
+  lazy-dialog.tsx         # 弹窗按需加载与可选空闲预取
   use-media-query.ts      # 媒体查询订阅（服务端与首次水合为 false）
 ```
 
@@ -609,15 +615,16 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
 - 标签摘要 `listMemoTags` 按 `status=note` 与 `inbox/done` 派生 note/todo，返回 `{type,name,count}`，不新增表或字段；记录/编辑建议按同一分组过滤。全部/今日的精确标签筛选额外使用 `tagType`，类型视图由 status 限定，旧无类型标签 URL 保持兼容。`renameMemoTagAction` 在 requireUser/guard/zod 后调用参数化更新，where 同时限定 userId、对应 status 与原标签；`array_replace` 后按首次位置去重。客户端提交前读取本机队列，存在该类型待上传项时保留输入并要求先同步；不改变不可变上传协议，也不改草稿。成功失效列表缓存、刷新摘要/已加载页并将当前原标签筛选替换为新名称。
 - 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
-- `/sites` 与 `/skills` 用 `requirePageUser()` 鉴权后调用 `loadCollectionPageData`。先并行读取当前分类概览、标签、公开设置与待办数。无效文件夹回落到根级。每账号每分类至多 2,000 条时按数据库标题与 id 顺序读取精简列表，查询再用 `LIMIT 2001` 防止并发新增造成截断。超过上限时按当前条件查首页 15 条与总数，Skills 额外查已存标识和信息不完整数。
+- `/sites`、`/ai/skills` 与 `/ai/prompts` 用 `requirePageUser()` 鉴权后调用 `loadCollectionPageData`。先并行读取当前分类概览、标签、公开设置与待办数。无效文件夹回落到根级。除下述首页预览外，每账号每分类至多 2,000 条时按数据库标题与 id 顺序读取精简列表，查询再用 `LIMIT 2001` 防止并发新增造成截断。超过上限时按当前条件查首页 15 条与总数，Skills 额外查已存标识和信息不完整数。
+- `/sites` 根目录无筛选且未选「全部」时，121 至 2,000 条、非空根目录与未分类合计至多 30 组，首屏仅取文件夹预览。`listSitePreviews` 在当前用户的网站中按直属文件夹分组，复用列表排序和 id 次序，用 `row_number()` 每组取前 4 条。只选 id、目录、标题、网址、站点名、图标和封面。首屏最多 120 条预览，超过预算的首页沿用完整列表或分页路径。
 - `getCollectionOverview(userId, kind)` 并行执行两条查询：文件夹列表，以及按 `folder_id` 分组的收藏计数（同组用 `count(*) filter` 算本周新增，起点为 `weekStart()`：Asia/Shanghai 六天前零点，与服务器时区无关）。文件夹子树计数、未分类数（`folder_id is null` 组）、总数与本周数都由这一次分组结果在内存中得出；`listFolders` 复用它，签名不变。
 - 网站、Skills 与个人中心使用服务端待办数作为 Dock 角标初值。随记页按账号将最新待处理数写入 `memos-inbox-store`，各页通过 `useSyncExternalStore` 订阅。会话失效或清缓存时清除对应覆盖值。
 - `/memos` 用 `parseMemoUrlState` 恢复筛选。每账号至多 2,000 条时，`useMemoDataset` 复用首屏完整记录和较新的内存快照，在本地计算视图、搜索、标签、日历和加载更多。设备日期区间在挂载后确定。超限时使用每页 20 条的分页和独立摘要，按设备日期处理深链接。
 - 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；顶部导航将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
 - 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，隐藏入口不可聚焦；挂载、草稿恢复、入口切换与保存结束均不主动聚焦输入。正文保留原生 Enter 换行，仅按钮触发保存；标签面板展开和选择建议不自动聚焦输入，完成仍归还触发按钮焦点。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。顶部导航以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
-- 随记分页模式的 `memo-cache.ts` 使用当前标签页模块级 Map，最多 50 组、按 LRU 淘汰；键为当前用户 id 和 `toMemoQuery` 构造的完整查询（含实际 ISO 日期区间），值为 items / total / pages。同键同 offset 的请求通过 Promise 去重；`clearMemoCache()` 清 Map、在途表并递增 epoch，使写入前响应无法重新填缓存。初次 SSR 保留服务端快照；条目带写入时间 `savedAt`，重新挂载时 30 秒内写入的条目直接恢复、不发请求（与 `staleTimes.dynamic` 相同），更早的条目恢复后后台重校验，页内切换筛选命中缓存时也照常后台重校验；全部成功才写缓存，后台失败保留已有内容。创建、编辑、处理、撤销、删除成功后清空缓存，乐观处理开始时也清空，结束再次失效；退出表单同时清空收藏和随记缓存，不改服务端退出 Action。
-- `useMemoDraft(userId, entry)` 只持久化两个新建入口的正文和已选标签，键为 `pc.memos.draft.v1:<userId>:<note|todo>`。SSR 和首次 hydration 保持空稿，挂载后用 zod 校验并恢复；编辑事件立即写入，不依赖离页计时器。空稿移除，成功只清除对应快照，不删除其他页面更新后的草稿。退出表单调用 `clearMemoDrafts()` 清理此站点全部随记草稿，保留主题等其他键；同页自定义事件与跨页 `pc.memos.draft-reset` 存储事件清空已挂载草稿并停止后续写回。存储异常只影响本机保护提示，不阻止正式创建或退出。草稿不加密、不跨设备、不进入导出、URL 或数据库；同账号多页并行编辑以最后一次编辑写入为准，不提供合并或历史版本。
-- 随记分页列表在成功读取时记录查询键与已加载页数；写后按同一查询的已加载页数并行重读（每页 20 条），全部成功才去重、整体替换，后台刷新期间暂禁加载更多。未命中的新查询保留旧列表并请求第一页，失败复用 `CollectionLoadError` 原位重试；分页/后台失败保留现有内容，传输异常映射为可读提示。处理开始时使旧读取失效，失败只恢复原筛选内的本地条目及数量；编辑成功后也重新对账，使先前读取无法覆盖新正文。侧栏状态总数以独立摘要及本地写入反馈维护，列表结果只更新当前筛选总数。
+- 随记分页模式的 `memo-cache.ts` 使用当前标签页模块级 Map，按 50 组和 4,000 行两个预算独立执行 LRU 淘汰，至少保留最新一组；键为当前用户 id 和 `toMemoQuery` 构造的完整查询（含实际 ISO 日期区间），值为 items / total / pages。同键同 offset 的请求通过 Promise 去重；`clearMemoCache()` 清 Map、在途表并递增 epoch，使写入前响应无法重新填缓存。初次 SSR 保留服务端快照；条目带写入时间 `savedAt`，重新挂载时 30 秒内写入的条目直接恢复、不发请求（与 `staleTimes.dynamic` 相同），更早的条目恢复后后台重校验，页内切换筛选命中缓存时也照常后台重校验；全部成功才写缓存，后台失败保留已有内容。创建、编辑、处理、撤销、删除成功后清空缓存，乐观处理开始时也清空，结束再次失效；退出表单同时清空收藏和随记缓存，不改服务端退出 Action。
+- `useMemoDraft(userId, entry)` 只持久化两个新建入口的标题、正文和已选标签，键为 `pc.memos.draft.v1:<userId>:<note|todo>`。SSR 和首次 hydration 保持空稿，挂载后用 zod 校验并恢复；编辑事件立即写入，不依赖离页计时器。空稿移除，成功只清除对应快照，不删除其他页面更新后的草稿。退出表单调用 `clearMemoDrafts()` 清理此站点全部随记草稿，保留主题等其他键；同页自定义事件与跨页 `pc.memos.draft-reset` 存储事件清空已挂载草稿并停止后续写回。存储异常只影响本机保护提示，不阻止正式创建或退出。草稿不加密、不跨设备、不进入导出、URL 或数据库；同账号多页并行编辑以最后一次编辑写入为准，不提供合并或历史版本。
+- 随记分页列表在成功读取时记录查询键与已加载页数；写后按同一查询的已加载页数最多 3 路并行重读（每页 20 条），全部成功才去重、整体替换，后台刷新期间暂禁加载更多。未命中的新查询保留旧列表并请求第一页，失败复用 `CollectionLoadError` 原位重试；分页/后台失败保留现有内容，传输异常映射为可读提示。处理开始时使旧读取失效，失败只恢复原筛选内的本地条目及数量；编辑成功后也重新对账，使先前读取无法覆盖新正文。侧栏状态总数以独立摘要及本地写入反馈维护，列表结果只更新当前筛选总数。
 - 设备挂载后以本地零点和下一日零点生成 ISO 半开区间，今日列表查询全部三种状态；定时器在跨午夜时刷新区间、摘要和当前今日列表。分页模式的只读 `readMemoSummary` 对当前用户统计 note、inbox、done、today（`countMemoTotals` 一条查询）与全部标签，不受搜索/分页影响；挂载时设备当天区间与 `initialToday` 相同就直接使用服务端计数、不请求摘要，不同（设备不在 UTC+8 或已跨日）才请求；成功写入后重新读取，并以独立请求序号丢弃旧摘要。
 - 置顶使用 `memos.pinned_at` 可空时间（`0010_memo_pins.sql` 已于 2026-12-01 在当前应用连接的生产库执行并只读核验，详见 database 迁移记录）。`setMemoPinned` 原子限定 `(id, userId, status=note)`，置顶用 `coalesce(pinned_at, now())` 保留首次时间、取消置空；普通编辑保留，待办状态更新不能命中笔记。列表先应用完整筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，避免只排序首屏；JSON 白名单包含 pinnedAt。其他环境仍须先应用新列再部署对应查询代码；真实置顶写入交互未在本轮验收。
 - 内存模式立即更新置顶状态，成功后用服务端时间校准，失败恢复该条记录。分页模式保留服务端对账。置顶和状态请求对同一条记录互斥，分区变化后恢复键盘焦点。
@@ -632,8 +639,13 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 共享 `ThemeToggle` 位于顶部栏右侧，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改与系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
 - 业务读取经 `src/lib/read-api.ts` 调用同源 GET，参数放在 `X-Collection-Query`，服务端按会话鉴权并校验输入，响应使用 `private, no-store`。读取不进入 Server Action 队列。随记上传、收藏写入、AI 生成及测试连接等有副作用的操作保留 Action。各接口见 [API 文档](./api.md)。
 - 完整列表复用服务端首屏和当前标签页内按账号与分类保存的较新 GET 快照。挂载或窗口聚焦时检查 30 秒新鲜期，过期才后台同步列表、目录、标签和计数。请求合并与写后失效共用 `collection-cache.ts`。同步发现超限则切到分页，旧响应无法跨越清缓存操作回填。
-- 分页回退按账号及完整查询保留最近 50 组结果（条目、总数、逻辑页数及写入时间），同查询、同页码且同页大小才共用在途请求。缓存命中直接显示，满 30 秒才后台复查已加载的各页。未命中时请求第一页，保留上次正文并暂时禁用旧条目。身份失效时清空缓存与旧视图。
+- 分页回退按账号及完整查询保留最多 50 组结果（条目、总数、逻辑页数及写入时间），同查询、同页码且同页大小才共用在途请求。缓存命中直接显示，满 30 秒才后台复查已加载的各页。未命中时请求第一页，保留上次正文并暂时禁用旧条目。身份失效时清空缓存与旧视图。
 - 网站分页列表在后台复查和写后重载时，按已加载范围合并请求，每次最多 8 个逻辑页（120 条）。尾段按接口的页码和页大小对齐，不额外读取下一页。全部请求成功后按顺序合并并按 id 去重，使用首段总数。同一缓存版本中，较短的预览结果不能截断已缓存的长列表。首屏和加载更多仍每页 15 条，Skills、Prompts 和随记仍逐页刷新。
+- `page-cache.ts` 按收藏和随记分别建缓存。各域总行数超过 4,000 时按 LRU 淘汰旧查询，始终保留最新查询的全部已加载页。超限淘汰只影响回访命中率。刷新旧页时 `refreshPagesInOrder` 每批最多并发 3 个请求，过期后不再分派剩余任务。切换查询即让旧请求失效，包括切回仍然新鲜的缓存。
+- `use-dataset.ts` 为列表与全局搜索维护同一份按账号和类型区分的快照。写入版本阻止旧请求回填。比较读取先后使用服务端时间，本机写入时间仅用于刷新节奏。完整列表按数组身份复用最近一次排序，变更条目时需创建新数组。
+- 文件夹墙的 `initialPreviews` 只用于同一排序的展示，`previewOnly` 阻止空数据写入「全部」第一页缓存。鼠标进入、键盘聚焦或打开搜索时复用 `GET /api/collection` 的 `dataset` 请求。无悬停能力且主指针为粗指针的设备在窗口加载完成后预取，离开时移除待触发的监听。预览已满 30 秒时在挂载或窗口聚焦时复查。隐藏页面、节省流量和 2G 网络跳过预取。等待期间和预取失败后仍可分页，完整列表到达时保留已翻页的显示数量。账号失效仍走统一清理流程。
+- `loadCollectionPageData` 在目录概览的两条查询完成后即可加载预览、数据集或分页和计数，标签、用户设置与待办数并行读取。首屏同时占用的查询不超过 5 条。
+- 全局搜索在当前账号的完整快照中立即匹配，缺少的分类在输入停顿 220ms 后才请求。切换范围直接查询。输入法组词期间取消待发请求。远端分组插入后，按原结果行保留选中项。
 - Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后从本地分组显示前 30 条直属收藏，超限时按两页预取并复用列表缓存，直接渲染紧凑收藏行，仅有更多条目时显示“加载更多”，不提供底部“进入文件夹”。没有直属收藏且无加载或错误状态时，不渲染预览容器或空操作栏，仍保留子文件夹。有子文件夹的非根层级使用该组件（根目录为文件夹墙）；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，文件夹从顶部「文件夹 ▾」浮层进入。
 - `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
 - 内存模式下，网站与 Skills 新增、编辑及单条 Skill 刷新直接合并 Action 返回的列表记录。随记编辑和本机同步用返回记录更新。移动、确认删除、待办状态和置顶先在本地更新，失败按记录回滚。写入版本阻止迟到的 GET 覆盖新状态。收藏同步重算目录、未分类、标签、总量及 Skills 统计。文件夹、标签管理、导入、批量刷新及部分分块成功后仍需对账。超限保留分页刷新。
@@ -643,7 +655,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
   - 预热时间按账号和目的地在内存中去重 30 秒，未提供账号时仅在本次挂载生效。会话失效和 `clearDockPrefetch` 可清理时间戳。项目保留 `experimental.staleTimes.dynamic = 30`，完整预取使用 [Next.js 的 static 缓存窗口](https://nextjs.org/docs/15/app/api-reference/config/next-config-js/staleTimes)。调度时间戳只记录预取开关开启时间，无法判断请求完成或缓存命中。慢请求可能重叠，数据库连接池仍为 `max: 5`。
 - 网站新增、编辑和导入只重新校验 `/sites`。移动、删除收藏、新建文件夹与标签写入按分类校验 `/sites` 或 `/skills`。重命名、删除文件夹没有分类参数，仍校验两条路径。随记写入只校验 `/memos`。Action 响应可携带更新后的页面，客户端无需再调用 `router.refresh()`。Next.js 15 的 [revalidatePath](https://nextjs.org/docs/15/app/api-reference/functions/revalidatePath) 仍可能影响其他已访问页面的回访缓存，实际请求以生产构建核验为准。
 - 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（`/me`）、书签导入、Bookmarklet、标签管理（`/sites`、`/skills`）、Skills 发现弹窗。
-  - 所在模块在浏览器加载后，空闲时预取这些 chunk。还没就绪时原位渲染 `null`，不使用 Suspense，所以挂起不会冒泡到路由 `loading.tsx`。
+  - 仅搜索、网站详情与 Prompt 阅读器开启 `preloadOnIdle`。其余按需弹窗在首次打开时加载。等待代码期间使用原有 `nav-progress` 样式和可读状态提示，保留当前页面。
   - 加载失败时，调用 `notifyFailure()` 提示“加载失败，请检查网络后重试”，再调用弹窗的 `onClose`，下次打开时重新加载，不会进入 `error.tsx`。
   - 高频或体积小的弹窗保持静态导入：`BookmarkDialog`（快捷键 `n`，`/save` 也在用）、`SkillDrawer`、`FolderDialog`、随记小弹窗、随记全部标签弹窗。
   - 不用 `next/dynamic`：`ssr: true` 且不传 `loading` 时它不加 Suspense 边界。
@@ -659,7 +671,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 实际生产浏览器验收发现 Next.js 15 的流式 metadata 把 manifest 放入 body，Chrome 报 `no-manifest`；使用官方 `htmlLimitedBots: /.*/` 配置关闭 metadata 流式输出，使 manifest 与 Apple 标签位于初始 head。当前页面 metadata 均为静态声明，没有新增取数；今后引入异步 `generateMetadata` 时需同时评估其阻塞首字节的代价。
 - 根布局的客户端 `PwaProvider` 在设置未打开时也接收 `beforeinstallprompt`，只在用户点击后使用一次安装事件；处理取消、失败、`appinstalled`、`display-mode: standalone` 和 iOS `navigator.standalone`，卸载时移除监听。支持情况不影响页面取数、认证或原同步。
 - 只在 production 且支持 Service Worker 时注册 `/sw.js`，scope 为 `/`，`updateViaCache: none`；注册失败不阻断原功能。`/sw.js` 下发 JavaScript 内容类型、`no-cache, no-store, must-revalidate` 和局部 worker CSP，其他安全头保留。
-- `pc.pwa.public.v1` 只预缓存 `/offline.html` 与四个专用 PNG 图标。导航先网络，响应只透传不缓存；连接失败才读取本版本公开离线页。非 GET、跨域、RSC / `_rsc`、Next-Action、API 和导出请求不被离线回退接管。没有缓存受保护 HTML、登录/token 响应或动态数据，也没有运行时缓存任意资源。
+- `pc.pwa.public.v2` 只预缓存 `/offline.html` 与四个专用 PNG 图标。导航先网络，响应只透传不缓存；连接失败才读取本版本公开离线页。非 GET、跨域、RSC / `_rsc`、Next-Action、API 和导出请求不被离线回退接管。没有缓存受保护 HTML、登录/token 响应或动态数据，也没有运行时缓存任意资源。
 - 修改离线页或图标时同步递增 `sw.js` 缓存版本。升级不调用 `skipWaiting`，等待旧页面退出后激活，只删除 `pc.pwa.public.` 前缀的其他版本；不修改 IndexedDB、localStorage、内存列表或待上传协议，不强制 reload。开发环境不新注册，也不擅自注销已有 worker；开发/生产预览使用独立来源避免互相控制。
 - 公开离线页为自包含 HTML，复用现有主题配色和字体栈，仅读取 `pc.theme`。它不含账号、列表或编辑器；「重新连接」重载原地址，「进入随记」走正常受保护路由。恢复联网后仍由原服务端鉴权决定页面，不以离线缓存代替认证。
 - 不提供离线冷启动录入、关页后台同步、推送或完整离线镜像；已打开随记页的 IndexedDB 队列行为保持不变。没有新增 Action、数据库字段、迁移、权限或环境变量。

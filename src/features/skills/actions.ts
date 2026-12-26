@@ -13,7 +13,7 @@ import {
   updateBookmark,
 } from "@/server/db/bookmarks";
 import { folderBelongsTo } from "@/server/db/folders";
-import { skillMetaSchema, type SkillMeta } from "@/lib/kinds";
+import { skillMetaSchema, type SkillMeta } from "@/lib/skill-meta";
 import { isSafeGithubRepository } from "@/lib/skill-url";
 import { guard, type Failure } from "@/features/collection/action-guard";
 import {

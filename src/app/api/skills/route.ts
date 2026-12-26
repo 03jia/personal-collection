@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { guard } from "@/features/collection/action-guard";
 import { fetchSkillDetail, searchSkills, SkillsError } from "@/features/skills/skills";
-import { skillMetaSchema } from "@/lib/kinds";
+import { skillMetaSchema } from "@/lib/skill-meta";
 import { readInput, readResponse } from "@/lib/read-api";
 import { isSafeSkillId, isSafeSource } from "@/lib/skill-url";
 import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";

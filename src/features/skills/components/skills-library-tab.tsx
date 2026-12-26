@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { RefreshIcon } from "@/components/icons";
 import { copyText } from "@/lib/clipboard";
 import { notifyFailure } from "@/lib/action-feedback";
-import { parseSkillMeta } from "@/lib/kinds";
+import { parseSkillMeta } from "@/lib/skill-meta";
 import { cn } from "@/lib/utils";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import type { CollectionUrlState } from "@/features/collection/url-state";

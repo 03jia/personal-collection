@@ -88,3 +88,115 @@ it("updates skill counts and ignores a late read even when its timestamp is newe
     tags: [{ name: "tag", count: 1 }], stats: { total: 1, thisWeek: 1 },
   });
 });
+
+it("keeps the latest snapshot when a refresh returns an older dataset", async () => {
+  const initial = seed();
+  const hook = renderHook(() => useCollectionDataset(initial, "site"));
+  const newer = { ok: true, items: [{ id: "current" }], fetchedAt: initial.initialFetchedAt + 2 };
+  read.mockResolvedValueOnce(newer).mockResolvedValueOnce({ ...newer, items: [], fetchedAt: newer.fetchedAt - 1 });
+  await act(() => hook.result.current.refresh());
+  await act(() => hook.result.current.refresh());
+  expect(hook.result.current.dataset).toBe(newer.items);
+});
+
+it("does not retain the previous account's last sync time when the owner changes", async () => {
+  const initial = seed();
+  const first = renderHook((userId: string) => useCollectionDataset({
+    ...initial, userId, initialFetchedAt: userId === "a" ? initial.initialFetchedAt : initial.initialFetchedAt - 31000,
+  }, "site"), { initialProps: "a" });
+  read.mockResolvedValue({ ok: true, items: [], fetchedAt: Date.now() + 1 });
+  await act(() => first.result.current.refresh());
+  await act(async () => first.rerender("b"));
+  expect(read).toHaveBeenLastCalledWith("b", "site");
+});
+
+it("accepts a post-write server refresh when the client clock is ahead", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const initial = seed();
+  const { result } = renderHook(() => useCollectionDataset(initial, "prompt"));
+  vi.advanceTimersByTime(5_000);
+  act(() => { result.current.patch(items => items); });
+  const server = { ok: true, items: [{ id: "saved" }], fetchedAt: initial.initialFetchedAt + 100 };
+  read.mockResolvedValueOnce(server);
+  await act(() => result.current.refresh());
+  expect(result.current.dataset).toBe(server.items);
+});
+
+it("waits for browsing intent, shares a single request and only publishes complete data", async () => {
+  const initial = { userId: "a", initialPreviews: [], initialFetchedAt: Date.now() };
+  const pending = Promise.withResolvers<unknown>();
+  read.mockReturnValueOnce(pending.promise);
+  const hook = renderHook(() => useCollectionDataset(initial, "site"));
+  expect(read).not.toHaveBeenCalled();
+  expect(hook.result.current.dataset).toBeUndefined();
+  hook.result.current.prefetch!();
+  hook.result.current.prefetch!();
+  expect(read).toHaveBeenCalledExactlyOnceWith("a", "site");
+  expect(hook.result.current.dataset).toBeUndefined();
+  const complete = [{ id: "full" }];
+  await act(async () => pending.resolve({ ok: true, items: complete, fetchedAt: initial.initialFetchedAt + 1 }));
+  expect(hook.result.current.dataset).toBe(complete);
+  expect(hook.result.current.prefetch).toBeUndefined();
+});
+
+it("skips hidden pages and metered connections, then retries after a failed prefetch", async () => {
+  const initial = { userId: "a", initialPreviews: [], initialFetchedAt: Date.now() };
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const connection = { saveData: false, effectiveType: "4g" };
+  vi.stubGlobal("navigator", { connection });
+  try {
+    const hook = renderHook(() => useCollectionDataset(initial, "site"));
+    hook.result.current.prefetch!();
+    visibility.mockReturnValue("visible");
+    connection.saveData = true;
+    hook.result.current.prefetch!();
+    connection.saveData = false;
+    connection.effectiveType = "2g";
+    hook.result.current.prefetch!();
+    expect(read).not.toHaveBeenCalled();
+    connection.effectiveType = "4g";
+    read.mockResolvedValueOnce({ ok: false, message: "网络错误" });
+    await act(async () => hook.result.current.prefetch!());
+    expect(hook.result.current.dataset).toBeUndefined();
+    read.mockResolvedValueOnce({ ok: true, items: [], fetchedAt: initial.initialFetchedAt + 1 });
+    await act(async () => hook.result.current.prefetch!());
+    expect(hook.result.current.dataset).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    visibility.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not repopulate a cleared collection with an old wall response", async () => {
+  const pending = Promise.withResolvers<unknown>();
+  read.mockReturnValueOnce(pending.promise);
+  const initial = { userId: "a", initialPreviews: [], initialFetchedAt: Date.now() };
+  const hook = renderHook(() => useCollectionDataset(initial, "site"));
+  hook.result.current.prefetch!();
+  clearCollectionCache();
+  await act(async () => pending.resolve({ ok: true, items: [{ id: "stale" }], fetchedAt: Date.now() + 1 }));
+  expect(hook.result.current.dataset).toBeUndefined();
+});
+
+it("warms a touch-only wall after load and never starts a delayed read after unmount", async () => {
+  const initial = { userId: "a", initialPreviews: [], initialFetchedAt: Date.now() };
+  const ready = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse") }));
+  try {
+    const first = renderHook(() => useCollectionDataset(initial, "site"));
+    first.unmount();
+    window.dispatchEvent(new Event("load"));
+    expect(read).not.toHaveBeenCalled();
+    const active = renderHook(() => useCollectionDataset(initial, "site"));
+    expect(read).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce({ ok: true, items: [], fetchedAt: initial.initialFetchedAt + 1 });
+    ready.mockReturnValue("complete");
+    await act(async () => { window.dispatchEvent(new Event("load")); });
+    expect(read).toHaveBeenCalledExactlyOnceWith("a", "site");
+    expect(active.result.current.dataset).toEqual([]);
+  } finally {
+    ready.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

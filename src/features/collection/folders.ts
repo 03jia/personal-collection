@@ -4,9 +4,9 @@ export const UNFILED = "__unfiled";
 
 export type FolderOption = Pick<Folder, "id" | "name" | "parentId" | "count">;
 
-export function groupByParent(folders: FolderOption[]) {
+export function groupByParent<T extends FolderOption>(folders: T[]) {
   const ids = new Set(folders.map((folder) => folder.id));
-  const children = new Map<string | null, FolderOption[]>();
+  const children = new Map<string | null, T[]>();
   for (const folder of folders) {
     const parent = folder.parentId && ids.has(folder.parentId) ? folder.parentId : null;
     const list = children.get(parent) ?? [];
@@ -22,6 +22,7 @@ export function collectSubtreeIds(folders: FolderOption[], rootId: string): Set<
   const stack = [rootId];
   while (stack.length > 0) {
     const current = stack.pop()!;
+    if (ids.has(current)) continue;
     ids.add(current);
     for (const child of children.get(current) ?? []) stack.push(child.id);
   }
@@ -34,11 +35,11 @@ export function folderPathOf(folders: FolderOption[], id: string): FolderOption[
   let current = byId.get(id);
   const guard = new Set<string>();
   while (current && !guard.has(current.id)) {
-    path.unshift(current);
+    path.push(current);
     guard.add(current.id);
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
-  return path;
+  return path.reverse();
 }
 
 export function folderPathLabel(folders: FolderOption[], id: string | null): string {
@@ -53,13 +54,15 @@ export function folderPathLabel(folders: FolderOption[], id: string | null): str
 export function folderRowsInTreeOrder(folders: FolderOption[]) {
   const children = groupByParent(folders);
   const rows: { id: string; name: string; depth: number; path: string }[] = [];
-  function visit(parentId: string | null, depth: number, parentPath: string) {
-    for (const folder of children.get(parentId) ?? []) {
-      const path = parentPath ? `${parentPath} / ${folder.name}` : folder.name;
-      rows.push({ id: folder.id, name: folder.name, depth, path });
-      visit(folder.id, depth + 1, path);
+  const stack = (children.get(null) ?? []).map(folder => ({ folder, depth: 0, parentPath: "" })).reverse();
+  while (stack.length) {
+    const { folder, depth, parentPath } = stack.pop()!;
+    const path = parentPath ? `${parentPath} / ${folder.name}` : folder.name;
+    rows.push({ id: folder.id, name: folder.name, depth, path });
+    const kids = children.get(folder.id) ?? [];
+    for (let i = kids.length - 1; i >= 0; i--) {
+      stack.push({ folder: kids[i], depth: depth + 1, parentPath: path });
     }
   }
-  visit(null, 0, "");
   return rows;
 }

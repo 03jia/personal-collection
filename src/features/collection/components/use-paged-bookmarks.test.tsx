@@ -74,6 +74,20 @@ describe("usePagedBookmarks", () => {
     toastError.mockReset();
   });
 
+  it("does not let a pending filter replace a fresh cache hit", async () => {
+    const other = { ...initialQuery, tag: "other" };
+    const pending = Promise.withResolvers<unknown>();
+    readBookmarks.mockReturnValueOnce(pending.promise);
+    const { result, rerender } = renderHook((query: CollectionQuery) => usePagedBookmarks({
+      userId, initialItems: [bookmark("initial")], initialTotal: 1, initialKey: cacheKey(initialQuery), query,
+    }), { initialProps: initialQuery });
+    rerender(other);
+    rerender(initialQuery);
+    expect(result.current.items[0].id).toBe("initial");
+    await act(async () => pending.resolve({ ok: true, items: [bookmark("late")], total: 1 }));
+    expect(result.current.items[0].id).toBe("initial");
+  });
+
   it("fetches page one on returning to a snapshot that overflowed after SSR", async () => {
     readBookmarks.mockResolvedValue({ ok: true, items: [bookmark("page-one")], total: 2001 });
     const { result } = renderHook(() => usePagedBookmarks({
@@ -670,4 +684,27 @@ describe("complete collection", () => {
     expect(library.result.current.items.map((item) => item.id)).toEqual(["42", "12"]);
     expect(readBookmarks).not.toHaveBeenCalled();
   });
+});
+
+it("never treats a wall preview as the first all-items page and keeps pagination across warmup", async () => {
+  clearCollectionCache();
+  readBookmarks.mockReset();
+  const all = Array.from({ length: 42 }, (_, i) => bookmark(String(i).padStart(2, "0"))).reverse();
+  const key = cacheKey(initialQuery);
+  const view = renderHook(({ previewOnly, dataset }: { previewOnly: boolean; dataset?: Bookmark[] }) =>
+    usePagedBookmarks({
+      userId, query: initialQuery, initialItems: [], initialTotal: 0, initialKey: key, previewOnly, dataset,
+    }), { initialProps: { previewOnly: true } as { previewOnly: boolean; dataset?: Bookmark[] } });
+  expect(view.result.current.loading).toBe(false);
+  expect(getCollectionCache(key)).toBeUndefined();
+  expect(readBookmarks).not.toHaveBeenCalled();
+  readBookmarks.mockResolvedValueOnce({ ok: true, items: all.slice(0, 15), total: 42 })
+    .mockResolvedValueOnce({ ok: true, items: all.slice(15, 30), total: 42 });
+  view.rerender({ previewOnly: false });
+  await waitFor(() => expect(view.result.current.items).toHaveLength(15));
+  await act(() => view.result.current.loadMore());
+  expect(getCollectionCache(key)).toMatchObject({ total: 42, pages: 2 });
+  view.rerender({ previewOnly: false, dataset: all });
+  expect(view.result.current.items).toEqual(all.slice(0, 30));
+  expect(readBookmarks).toHaveBeenCalledTimes(2);
 });

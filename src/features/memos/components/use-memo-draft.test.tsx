@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearMemoDrafts, useMemoDraft } from "./use-memo-draft";
+import { clearMemoDrafts } from "../draft-storage";
+import { useMemoDraft } from "./use-memo-draft";
 
 const key = (user = "user-a", entry = "note") => `pc.memos.draft.v1:${user}:${entry}`;
 const saved = { title: "", body: "一闪而过的灵感\n第二行", tags: ["灵感"] };

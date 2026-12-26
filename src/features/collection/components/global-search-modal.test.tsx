@@ -239,3 +239,98 @@ it("prefers memo title over body in global search results", async () => {
   expect(await screen.findByText("季度复盘摘要")).toBeVisible();
   expect(screen.getByText("详细复盘正文内容 · 复盘")).toBeVisible();
 });
+
+it("renders cached search results without waiting for the network debounce", async () => {
+  vi.useFakeTimers();
+  try {
+    renderHook(() => useCollectionDataset({
+      userId, initialDataset: [bookmark("site", "instant")], initialFetchedAt: Date.now(),
+    }, "site"));
+    setup("site");
+    await act(async () => {
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "instant" } });
+    });
+    expect(screen.getByText("test instant")).toBeVisible();
+    expect(readBookmarks).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows cached groups while other scopes are offline or still loading", async () => {
+  renderHook(() => useCollectionDataset({
+    userId, initialDataset: [bookmark("site", "visible")], initialFetchedAt: Date.now(),
+  }, "site"));
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof readMemos>>>();
+  vi.mocked(readMemos).mockReturnValue(pending.promise);
+  const { user } = setup("site");
+  await user.type(screen.getByRole("searchbox"), "visible");
+  await user.click(screen.getByRole("tab", { name: "全部" }));
+  expect(screen.getByText("test visible")).toBeVisible();
+  await act(async () => pending.resolve({ ok: false, message: "离线" }));
+  expect(screen.getByText("test visible")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("离线");
+  expect(readBookmarks).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "site" }));
+});
+
+it("keeps the highlighted local result when earlier groups finish loading", async () => {
+  const items = [memo, { ...memo, id: "two", body: "test second" }];
+  renderHook(() => useMemoDataset({ userId, initialDataset: items, initialFetchedAt: Date.now() }));
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof readBookmarks>>>();
+  vi.mocked(readBookmarks).mockReturnValueOnce(pending.promise);
+  const { user, onSearch } = setup("memos");
+  const input = screen.getByRole("searchbox");
+  await user.type(input, "test");
+  await user.click(screen.getByRole("tab", { name: "全部" }));
+  await user.keyboard("{ArrowDown}");
+  const selected = document.getElementById("search-item-1");
+  expect(selected).toBeTruthy();
+  await act(async () => pending.resolve({ ...page, items: [bookmark("site", "new")], total: 1 }));
+  expect(screen.getByText("test new")).toBeVisible();
+  expect(input).toHaveAttribute("aria-activedescendant", "search-item-2");
+  expect(document.getElementById("search-item-2")).toBe(selected);
+  await user.keyboard("{Enter}");
+  expect(onSearch).toHaveBeenCalledWith("test");
+});
+
+it("waits for the IME to commit before searching and cancels the prior debounce", async () => {
+  vi.useFakeTimers();
+  try {
+    setup("site");
+    const field = screen.getByRole("searchbox");
+    fireEvent.change(field, { target: { value: "产品" } });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "产品sheji" } });
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(readBookmarks).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "产品设计" } });
+    fireEvent.compositionEnd(field);
+    await act(() => vi.advanceTimersByTimeAsync(220));
+    expect(readBookmarks).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ q: "产品设计" }));
+    fireEvent.compositionStart(field);
+    fireEvent.compositionEnd(field);
+    await act(() => vi.advanceTimersByTimeAsync(220));
+    expect(readBookmarks).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("uses the newly available site snapshot while typing and cancels the scheduled remote lookup", async () => {
+  vi.useFakeTimers();
+  try {
+    const props = { userId, current: "site" as const, onSearch: vi.fn(), onClose: vi.fn() };
+    const view = render(<GlobalSearchModal {...props} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "test" } });
+    expect(screen.queryByText("test match")).toBeNull();
+    renderHook(() => useCollectionDataset({
+      userId, initialDataset: [bookmark("site", "match")], initialFetchedAt: Date.now(),
+    }, "site"));
+    view.rerender(<GlobalSearchModal {...props} />);
+    expect(screen.getByText("test match")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(readBookmarks).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

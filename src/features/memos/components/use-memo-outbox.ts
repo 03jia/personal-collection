@@ -1,5 +1,6 @@
 "use client";
 
+import { resetEvent, resetKey } from "../draft-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Memo } from "@/server/db/memos";
 import { notifyFailure } from "@/lib/action-feedback";
@@ -140,7 +141,7 @@ export function useMemoOutbox(
       setPaused(true);
     }
     function onStorage(event: StorageEvent) {
-      if (event.key === "pc.memos.draft-reset" || event.key === null) stop();
+      if (event.key === resetKey || event.key === null) stop();
       else if (event.key === OUTBOX_STORAGE_KEY) wake();
     }
     const onChange = () => wake();
@@ -150,7 +151,7 @@ export function useMemoOutbox(
     window.addEventListener("focus", resume);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("storage", onStorage);
-    window.addEventListener("pc:memo-drafts-cleared", stop);
+    window.addEventListener(resetEvent, stop);
     void run();
     return () => {
       alive = false;
@@ -161,7 +162,7 @@ export function useMemoOutbox(
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pc:memo-drafts-cleared", stop);
+      window.removeEventListener(resetEvent, stop);
     };
   }, [userId, readOnly]);
 

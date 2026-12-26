@@ -24,7 +24,7 @@ import { saveProfile } from "@/server/db/user-settings";
 import { findUserById, updatePasswordHash } from "@/server/db/users";
 import { deleteUserAuthTokens } from "@/server/db/auth-tokens";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
-import { parseSkillMeta } from "@/lib/kinds";
+import { parseSkillMeta } from "@/lib/skill-meta";
 import { isLocalAvatarUrl, normalizeUrl } from "@/lib/validation";
 import { fetchSiteContent, PreviewError } from "@/features/sites/preview";
 import {

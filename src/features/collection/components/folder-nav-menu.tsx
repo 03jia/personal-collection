@@ -12,7 +12,7 @@ import { safeHttpUrl } from "@/lib/validation";
 import type { Folder, SortKey } from "@/server/db/bookmarks";
 import { createFolderAction, deleteFolderAction, renameFolderAction } from "@/features/sites/actions";
 import { Favicon } from "@/features/sites/components/bookmark-card";
-import { UNFILED } from "@/features/collection/folders";
+import { groupByParent, UNFILED } from "@/features/collection/folders";
 import { clearCollectionCache } from "./collection-cache";
 import { FolderDialog } from "./folder-dialog";
 import { useFolderPreview } from "./use-folder-preview";
@@ -51,17 +51,7 @@ export function FolderNavMenu({
   const [renaming, setRenaming] = useState<Folder | null>(null);
   const [confirming, setConfirming] = useState<Folder | null>(null);
 
-  const children = useMemo(() => {
-    const ids = new Set(folders.map((item) => item.id));
-    const map = new Map<string | null, Folder[]>();
-    for (const item of folders) {
-      const parent = item.parentId && ids.has(item.parentId) ? item.parentId : null;
-      const list = map.get(parent) ?? [];
-      list.push(item);
-      map.set(parent, list);
-    }
-    return map;
-  }, [folders]);
+  const children = useMemo(() => groupByParent(folders), [folders]);
 
   async function submitCreate(name: string) {
     const parentId = creating?.parentId ?? null;

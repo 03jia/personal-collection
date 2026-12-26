@@ -8,7 +8,7 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countBookmarksByKind, listCollectionDataset, updateBookmark } from "./bookmarks";
+import { countBookmarksByKind, listCollectionDataset, listSitePreviews, updateBookmark } from "./bookmarks";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 const id = "22222222-2222-4222-8222-222222222222";
@@ -33,6 +33,27 @@ describe("collection list projection", () => {
     expect(text).toMatch(/where .*"user_id" = \$1 and .*"kind" = \$2/);
     expect(text).toContain('order by "bookmarks"."title" asc, "bookmarks"."id" asc');
     expect(params).toEqual([userId, "skill", COLLECTION_MEMORY_LIMIT + 1]);
+  });
+
+  it.each(["recent", "oldest", "title"] as const)("ranks only the owner's direct site previews in %s order", async sort => {
+    queryMock.mockResolvedValueOnce({ rows: [] });
+    await listSitePreviews(userId, [id], sort);
+    const [{ text }, params] = queryMock.mock.calls[0];
+    expect(text).toContain('row_number() over (partition by "folder_id"');
+    expect(text).toMatch(/"user_id" = \$1 and .*"kind" = \$2/);
+    expect(text).toMatch(/"folder_id" is null or .*"folder_id" in/);
+    expect(text).not.toMatch(/"(note|summary|meta|tags|external_id)"/);
+    expect(text).toContain(sort === "title" ? '"title" asc' : sort === "oldest" ? '"created_at" asc' : '"created_at" desc');
+    expect(params).toEqual([userId, "site", id, 4]);
+  });
+
+  it("can preview unfiled sites without generating an empty IN clause", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] });
+    await listSitePreviews(userId, [], "recent");
+    const [{ text }, params] = queryMock.mock.calls[0];
+    expect(text).toContain('"folder_id" is null');
+    expect(text).not.toContain(' in (');
+    expect(params).toEqual([userId, "site", 4]);
   });
 
   it("accepts exactly the in-memory limit and does not return a partial dataset above it", async () => {

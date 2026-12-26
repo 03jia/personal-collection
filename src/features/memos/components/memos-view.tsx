@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshPagesInOrder } from "@/lib/refresh-pages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
@@ -263,10 +264,10 @@ export function MemosView({
 
     let responses: { result: Awaited<ReturnType<typeof readMemos>>; epoch: number }[];
     try {
-      responses = await Promise.all(Array.from({ length: offset > 0 ? 1 : pages }, (_, index) => {
+      responses = await refreshPagesInOrder(offset > 0 ? 1 : pages, index => {
         const pageOffset = offset > 0 ? offset : index * MEMO_PAGE_SIZE;
         return requestMemoPage(key, pageOffset, () => readMemos({ ...query, offset: pageOffset }, userId));
-      }));
+      }, () => requestId === requestRef.current);
     } catch {
       responses = [{ result: { ok: false, message: "随记暂时无法加载，请重试" }, epoch: -1 }];
     }
