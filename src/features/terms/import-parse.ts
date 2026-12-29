@@ -65,7 +65,7 @@ function parseRow(value: unknown, index: number): ParsedTermImport {
   const title = clean(row.title, 80);
   const summary = clean(row.summary, 300);
   const note = clean(row.note, 4000);
-  const missing = [!title && "中文名称 (title)", !summary && "通俗解释 (summary)", !note && "指令 (note)"].filter(Boolean);
+  const missing = [!title && "术语名称 (title)", !summary && "通俗解释 (summary)", !note && "指令 (prompt 或 note)"].filter(Boolean);
   if (missing.length) throw new Error(`第 ${index} 条缺少${missing.join("、")}`);
   const meta = termMetaSchema.parse({
     en: clean(row.en, 120),
@@ -139,8 +139,10 @@ export function parseTermImportInput(raw: string): { items: ParsedTermImport[]; 
   let rows: unknown[];
   try {
     const json = JSON.parse(source);
-    rows = Array.isArray(json) ? json : json?.terms;
-    if (!Array.isArray(rows)) return { items: [], errors: ["请提供 JSON 数组或包含 terms 数组的对象"] };
+    if (Array.isArray(json)) rows = json;
+    else if (Array.isArray(json?.terms)) rows = json.terms;
+    else if (json && typeof json === "object" && Object.keys(json).some(key => fieldName(key) === "title")) rows = [json];
+    else return { items: [], errors: ["请提供单条术语、JSON 数组或包含 terms 数组的对象"] };
   } catch {
     rows = markdownRows(source);
     if (!rows.length) return { items: [], errors: ["未识别术语，请检查 JSON 格式、Markdown 二级标题或表格"] };

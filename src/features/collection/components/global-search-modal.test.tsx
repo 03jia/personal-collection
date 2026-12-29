@@ -93,13 +93,14 @@ it("searches all five first-render datasets locally, caps groups and opens the s
   expect(links).toHaveLength(5);
   expect(links[0]).toHaveAttribute("target", "_blank");
   expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
-  expect(screen.getByText("查看全部 7 条")).toBeVisible();
-  expect(screen.getByText("test term")).toBeVisible();
-  expect(screen.getByText("test prompt")).toBeVisible();
-  expect(screen.getByText(memo.body)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "网站 7" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "在网站列表查看全部结果" })).toHaveTextContent("查看全部");
+  expect(screen.getByRole("button", { name: /test term/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /test prompt/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: memo.body })).toBeVisible();
   expect(readBookmarks).not.toHaveBeenCalled();
   expect(readMemos).not.toHaveBeenCalled();
-  await user.click(screen.getByText("test skill"));
+  await user.click(screen.getByRole("button", { name: /test skill/ }));
   expect(onSearch).toHaveBeenCalledWith("test");
   expect(onClose).toHaveBeenCalled();
 });
@@ -118,7 +119,7 @@ it("never reuses another user's cache and reads the requested scopes with the cu
       kind, q: "test", sort: kind === "site" ? "recent" : "updated", page: 1, pageSize: 12, expectedUserId: userId,
     }));
   }
-  expect(screen.queryByText(memo.body)).toBeNull();
+  expect(screen.queryByRole("button", { name: memo.body })).toBeNull();
 });
 
 it("discards late responses and supports arrow selection and Enter across scopes", async () => {
@@ -131,7 +132,7 @@ it("discards late responses and supports arrow selection and Enter across scopes
   await user.click(screen.getByRole("tab", { name: "随记" }));
   await screen.findByText(memo.body);
   await act(async () => resolve({ ...page, items: [bookmark("site", "old")], total: 1 }));
-  expect(screen.queryByText("test old")).toBeNull();
+  expect(screen.queryByRole("link", { name: /test old/ })).toBeNull();
   const results = within(screen.getByRole("tabpanel"));
   await user.keyboard("{ArrowDown}");
   expect(results.getByText("test 2").closest(".global-search-row")).toHaveAttribute("data-active", "true");
@@ -144,7 +145,7 @@ it("locates sites in the complete listing and clears the search field", async ()
   const { user } = setup("memos");
   await user.type(screen.getByRole("searchbox"), "test");
   await user.click(screen.getByRole("tab", { name: "网站" }));
-  await user.click(await screen.findByText("在列表定位"));
+  await user.click(await screen.findByRole("button", { name: "在网站列表查看全部结果" }));
   expect(push).toHaveBeenCalledWith("/sites?q=test&all=1");
   await user.click(screen.getByLabelText("清空搜索"));
   expect(screen.getByRole("searchbox")).toHaveValue("");
@@ -201,7 +202,7 @@ it("debounces typing for 220ms and applies the memo list without navigating away
     expect(readMemos).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(readMemos).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText(memo.body));
+    fireEvent.click(screen.getByRole("button", { name: memo.body }));
     expect(onSearch).toHaveBeenCalledWith("test");
     expect(onClose).toHaveBeenCalledOnce();
     expect(push).not.toHaveBeenCalled();
@@ -224,10 +225,11 @@ it("shows prompt text and tags without linking to the internal URI", async () =>
 });
 
 it("applies prompt searches locally on the prompt page", async () => {
+  vi.mocked(readBookmarks).mockResolvedValue({ ...page, items: [bookmark("prompt", "1")], total: 1 });
   const { user, onSearch } = setup("prompt");
   expect(screen.getByRole("tab", { name: "Prompts" })).toHaveAttribute("aria-selected", "true");
   await user.type(screen.getByRole("searchbox"), "test");
-  await user.click(screen.getByRole("button", { name: "在Prompts列表查看全部结果" }));
+  await user.click(await screen.findByRole("button", { name: "在Prompts列表查看全部结果" }));
   expect(onSearch).toHaveBeenCalledWith("test");
   expect(startNavigationProgress).not.toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
@@ -238,8 +240,9 @@ it("prefers memo title over body in global search results", async () => {
   vi.mocked(readMemos).mockResolvedValue({ ok: true, items: [titled], total: 1 });
   const { user } = setup("memos");
   await user.type(screen.getByRole("searchbox"), "复盘");
-  expect(await screen.findByText("季度复盘摘要")).toBeVisible();
-  expect(screen.getByText("详细复盘正文内容 · 复盘")).toBeVisible();
+  const row = await screen.findByRole("button", { name: /季度复盘摘要/ });
+  expect(row).toHaveTextContent("详细复盘正文内容 · 复盘");
+  expect(row.querySelector("mark")).toHaveTextContent("复盘");
 });
 
 it("renders cached search results without waiting for the network debounce", async () => {
@@ -252,7 +255,7 @@ it("renders cached search results without waiting for the network debounce", asy
     await act(async () => {
       fireEvent.change(screen.getByRole("searchbox"), { target: { value: "instant" } });
     });
-    expect(screen.getByText("test instant")).toBeVisible();
+    expect(screen.getByRole("link", { name: /test instant/ })).toBeVisible();
     expect(readBookmarks).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
@@ -268,9 +271,9 @@ it("shows cached groups while other scopes are offline or still loading", async 
   const { user } = setup("site");
   await user.type(screen.getByRole("searchbox"), "visible");
   await user.click(screen.getByRole("tab", { name: "全部" }));
-  expect(screen.getByText("test visible")).toBeVisible();
+  expect(screen.getByRole("link", { name: /test visible/ })).toBeVisible();
   await act(async () => pending.resolve({ ok: false, message: "离线" }));
-  expect(screen.getByText("test visible")).toBeVisible();
+  expect(screen.getByRole("link", { name: /test visible/ })).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent("离线");
   expect(readBookmarks).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "site" }));
 });
@@ -288,7 +291,7 @@ it("keeps the highlighted local result when earlier groups finish loading", asyn
   const selected = document.getElementById("search-item-1");
   expect(selected).toBeTruthy();
   await act(async () => pending.resolve({ ...page, items: [bookmark("site", "new")], total: 1 }));
-  expect(screen.getByText("test new")).toBeVisible();
+  expect(screen.getByRole("link", { name: /test new/ })).toBeVisible();
   expect(input).toHaveAttribute("aria-activedescendant", "search-item-2");
   expect(document.getElementById("search-item-2")).toBe(selected);
   await user.keyboard("{Enter}");
@@ -324,12 +327,12 @@ it("uses the newly available site snapshot while typing and cancels the schedule
     const props = { userId, current: "site" as const, onSearch: vi.fn(), onClose: vi.fn() };
     const view = render(<GlobalSearchModal {...props} />);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "test" } });
-    expect(screen.queryByText("test match")).toBeNull();
+    expect(screen.queryByRole("link", { name: /test match/ })).toBeNull();
     renderHook(() => useCollectionDataset({
       userId, initialDataset: [bookmark("site", "match")], initialFetchedAt: Date.now(),
     }, "site"));
     view.rerender(<GlobalSearchModal {...props} />);
-    expect(screen.getByText("test match")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /test match/ })).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(300));
     expect(readBookmarks).not.toHaveBeenCalled();
   } finally {
@@ -343,6 +346,59 @@ it("shows English names, explanations and tags, then opens the flat term results
   const { user } = setup("site");
   await user.type(screen.getByRole("searchbox"), "CLS");
   await user.click(screen.getByRole("tab", { name: "术语" }));
-  await user.click(await screen.findByText("CLS · 布局偏移 · 抖动"));
+  await user.click(await screen.findByRole("button", { name: /CLS · 布局偏移 · 抖动/ }));
   expect(push).toHaveBeenCalledWith("/ai/terms?q=CLS&all=1");
+});
+
+it("suggests only current tags, keeps focus after filling and offers a broader search on no match", async () => {
+  const user = userEvent.setup();
+  const tags = [{ name: "图片", count: 2 }, { name: "打开慢", count: 5 }];
+  render(<GlobalSearchModal userId={userId} current="term" onClose={vi.fn()} onSearch={vi.fn()} tags={tags} />);
+  const field = screen.getByRole("searchbox");
+  expect(field).toHaveAttribute("placeholder", "搜索术语、缩写或使用场景");
+  expect(readBookmarks).not.toHaveBeenCalled();
+  const suggestions = screen.getAllByRole("button", { name: /^搜索 / });
+  expect(suggestions[0]).toHaveTextContent("打开慢");
+  await user.click(suggestions[0]);
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("打开慢");
+  await user.click(await screen.findByRole("button", { name: "在全部分类中搜索" }));
+  expect(field).toHaveValue("打开慢");
+  expect(field).toHaveFocus();
+  expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByText("没有匹配的结果")).toBeVisible();
+  expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+  await user.click(screen.getByLabelText("清空搜索"));
+  expect(screen.queryByText("常用标签")).toBeNull();
+});
+
+it("supports keyboard navigation of scopes, hiding empty groups and sharing one list action per kind", async () => {
+  vi.mocked(readBookmarks).mockImplementation(async ({ kind }) => kind === "site"
+    ? { ...page, items: [bookmark("site", "one"), bookmark("site", "two")], total: 2 } : page);
+  const { user } = setup("term");
+  const tab = screen.getByRole("tab", { name: "术语" });
+  tab.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "随记" })).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "全部" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const field = screen.getByRole("searchbox");
+  expect(field).toHaveFocus();
+  await user.keyboard("test");
+  expect(await screen.findAllByRole("link")).toHaveLength(2);
+  expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: /在.*列表查看全部结果/ })).toHaveLength(1);
+  expect(screen.getByRole("status")).toHaveTextContent("找到 2 条结果");
+});
+
+it("brings late matches into view and treats pasted markup as plain text", async () => {
+  const prompt = { ...bookmark("prompt", "writing"), note: "很长的段落".repeat(60) + "<script>例子</script>" };
+  vi.mocked(readBookmarks).mockResolvedValue({ ...page, items: [prompt], total: 1 });
+  const { user } = setup("prompt");
+  await user.type(screen.getByRole("searchbox"), "<script>");
+  const row = await screen.findByRole("button", { name: /test writing/ });
+  expect(row.querySelector("mark")).toHaveTextContent("<script>");
+  expect(row.querySelector("script")).toBeNull();
+  expect(row.textContent!.length).toBeLessThan(100);
 });

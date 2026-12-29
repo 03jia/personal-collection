@@ -1,16 +1,16 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
-import { ChevronDownIcon, CloseIcon } from "@/components/icons";
+import { ChevronDownIcon, CloseIcon, PlusIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { TagInput } from "@/components/tag-input";
 import { FolderDialog } from "@/features/collection/components/folder-dialog";
 import { FolderPicker } from "@/features/collection/components/folder-picker";
 import { createFolderAction } from "@/features/sites/actions";
 import { notifyFailure } from "@/lib/action-feedback";
-import { parseTermMeta } from "@/lib/term-meta";
+import { normalizeTermKey, parseTermMeta } from "@/lib/term-meta";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { createTermAction, updateTermAction } from "../actions";
 
@@ -18,8 +18,9 @@ function splitNames(value: string) {
   return [...new Set(value.split(/[,，、;；\n]/).map(name => name.trim()).filter(Boolean))];
 }
 
-export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, suggestions, onFoldersChanged, onClose, onSaved }: {
+export function TermEditorDialog({ term, known, folders, defaultFolder, defaultTag, suggestions, onFoldersChanged, onClose, onSaved }: {
   term: Bookmark | null;
+  known: Bookmark[];
   folders: Folder[];
   defaultFolder: string | null;
   defaultTag: string | null;
@@ -28,7 +29,7 @@ export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, sug
   onClose: () => void;
   onSaved: (item: Bookmark) => void;
 }) {
-  const [initial] = useState(() => {
+  const [initial, setInitial] = useState(() => {
     const meta = parseTermMeta(term?.meta);
     return {
       title: term?.title ?? "", en: meta.en ?? "", summary: term?.summary ?? "", note: term?.note ?? "",
@@ -38,7 +39,13 @@ export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, sug
     };
   });
   const [fields, setFields] = useState(initial);
-  const [advanced, setAdvanced] = useState(Boolean(initial.whenToUse || initial.caution || initial.aliases || initial.related || initial.example));
+  const [advanced, setAdvanced] = useState(false);
+  const [sequence, setSequence] = useState(0);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const instruction = useRef<HTMLTextAreaElement>(null);
+  const existing = useMemo(() => new Set(known.filter(item => item.id !== term?.id)
+    .map(item => item.externalId ?? normalizeTermKey(item.title, parseTermMeta(item.meta).en))), [known, term]);
+  const duplicate = !!fields.title.trim() && existing.has(normalizeTermKey(fields.title));
   const [draft, setDraft] = useState("");
   const [creating, setCreating] = useState(false);
   const [parentId, setParentId] = useState<string | null>(null);
@@ -47,6 +54,17 @@ export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, sug
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
   const options = [...folders, ...created.filter(item => !folders.some(folder => folder.id === item.id))];
+
+  useEffect(() => {
+    if (sequence) titleInput.current?.focus();
+  }, [sequence]);
+
+  function insertTemplate() {
+    const title = fields.title.trim();
+    if (!title || fields.note.trim()) return;
+    setFields({ ...fields, note: `请结合当前项目，判断「${title}」适用于哪些场景，给出具体做法、注意事项和验证步骤。` });
+    instruction.current?.focus();
+  }
 
   function requestClose() {
     if (lock.current) return;
@@ -72,9 +90,14 @@ export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, sug
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (lock.current) return;
+    if (duplicate) {
+      titleInput.current?.focus();
+      return;
+    }
+    const createNext = !term && (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "next";
     const { title, summary, note, folderId, tags, en, whenToUse, caution, example } = fields;
     if (!title.trim() || !summary.trim() || !note.trim()) {
-      return notifyFailure({ message: "请填写中文名称、通俗解释和指令" });
+      return notifyFailure({ message: "请填写术语名称、通俗解释和指令" });
     }
     const aliases = splitNames(fields.aliases);
     const related = splitNames(fields.related);
@@ -95,9 +118,16 @@ export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, sug
     try {
       const result = term ? await updateTermAction(term.id, input) : await createTermAction(input);
       if (!result.ok) return notifyFailure(result);
-      toast.success(term ? "已保存修改" : "已创建术语");
+      toast.success(term ? "已保存修改" : `已创建「${result.bookmark.title}」`);
       onSaved(result.bookmark);
-      onClose();
+      if (createNext) {
+        const next = { ...initial, folderId };
+        setInitial(next);
+        setFields(next);
+        setDraft("");
+        setAdvanced(false);
+        setSequence(value => value + 1);
+      } else onClose();
     } catch {
       notifyFailure({ message: "保存失败，请重试" });
     } finally {
@@ -113,43 +143,60 @@ export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, sug
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
         setFields({ ...fields, [key]: event.target.value }),
     };
-    return <div>
-      <label className="form-label" htmlFor={props.id}>{label}</label>
-      {rows ? <textarea {...props} rows={rows} /> : <input {...props} data-autofocus={key === "title" || undefined} />}
+    return <div className="min-w-0">
+      <div className="term-field-head">
+        <label className="form-label" htmlFor={props.id}>{label}</label>
+        {props.required && <span className="term-required">必填</span>}
+        {key === "note" && !fields.note.trim() && <button type="button" className="term-text-button ml-auto"
+          onClick={insertTemplate} disabled={!fields.title.trim()}>填入指令模板</button>}
+        {fields[key].length >= maxLength * 0.8 && <span className="ml-auto font-mono text-xs text-muted">
+          {fields[key].length}/{maxLength}
+        </span>}
+      </div>
+      {rows ? <textarea {...props} rows={rows} ref={key === "note" ? instruction : undefined} />
+        : <input {...props} ref={key === "title" ? titleInput : undefined} data-autofocus={key === "title" || undefined}
+          aria-invalid={key === "title" && duplicate} aria-describedby={key === "title" && duplicate ? "term-duplicate" : undefined} />}
+      {key === "title" && duplicate && <p id="term-duplicate" className="mt-1 text-sm text-accent" role="alert">
+        已有同名术语，请改名或编辑原条目。
+      </p>}
     </div>;
   }
 
   return <Modal labelledBy="term-editor-title" className="modal-backdrop" dismissOnBackdrop={!saving}
     onEscape={saving ? undefined : requestClose}>
-    <form className="modal-panel sheet-in prompt-dialog term-dialog" onSubmit={submit} aria-busy={saving}>
+    <form className="modal-panel sheet-in prompt-dialog term-dialog term-editor" onSubmit={submit} aria-busy={saving}>
       <header>
         <h2 className="modal-title" id="term-editor-title">{term ? "编辑术语" : "新建术语"}</h2>
         <button type="button" className="icon-button" aria-label="关闭" disabled={saving} onClick={requestClose}><CloseIcon size={18} /></button>
       </header>
-      <div className="prompt-scroll">
+      <div className="prompt-scroll" key={sequence}>
         <fieldset className="min-w-0 space-y-4" disabled={saving}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {field("title", "中文名称", 80)}
-            {field("en", "英文名 / 缩写", 120)}
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+            {field("title", "术语名称", 80, undefined, "如懒加载")}
+            {field("en", "英文名 / 缩写", 120, undefined, "Lazy Loading")}
           </div>
-          {field("summary", "通俗解释", 300, 2)}
-          {field("note", "可直接发给 AI 的指令", 4000, 4)}
-          <div>
-            <span className="form-label">所属领域</span>
-            <div className="flex items-center gap-2">
-              <FolderPicker folders={options} value={fields.folderId} onChange={folderId => setFields({ ...fields, folderId })}
-                triggerClassName="min-w-0 flex-1 min-h-11" disabled={saving} />
-              <button className="btn btn-secondary" type="button" aria-haspopup="dialog"
-                onClick={() => { setParentId(fields.folderId); setCreating(true); }}>新建</button>
+          {field("summary", "通俗解释", 300, 2, "例如，图片快进入屏幕时才加载。")}
+          {field("note", "可直接发给 AI 的指令", 4000, 3, "例如，延后加载屏幕外的图片，并预留尺寸。")}
+          <div className="term-filing">
+            <div className="min-w-0">
+              <span className="form-label">所属领域</span>
+              <div className="flex items-center gap-2">
+                <FolderPicker folders={options} value={fields.folderId} onChange={folderId => setFields({ ...fields, folderId })}
+                  triggerClassName="min-w-0 flex-1 min-h-11" ariaLabel="选择所属领域" disabled={saving} />
+                <button className="btn btn-secondary" type="button" aria-haspopup="dialog" aria-label="新建领域" title="新建领域"
+                  onClick={() => { setParentId(fields.folderId); setCreating(true); }}><PlusIcon /></button>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <label className="form-label" htmlFor="term-tags">场景标签</label>
+              <TagInput id="term-tags" tags={fields.tags} suggestions={suggestions} onDraftChange={setDraft}
+                onChange={tags => setFields({ ...fields, tags })} disabled={saving} showAddButton placeholder="如打开太慢，回车添加" />
             </div>
           </div>
-          <div>
-            <label className="form-label" htmlFor="term-tags">口语场景标签</label>
-            <TagInput id="term-tags" tags={fields.tags} suggestions={suggestions} onDraftChange={setDraft}
-              onChange={tags => setFields({ ...fields, tags })} disabled={saving} showAddButton placeholder="按回车添加，最多 8 个" />
-          </div>
-          <button className="btn btn-ghost" type="button" aria-expanded={advanced} aria-controls="term-advanced"
-            onClick={() => setAdvanced(!advanced)}>进阶信息<ChevronDownIcon className={advanced ? "rotate-180" : ""} /></button>
+          <button className="term-disclosure" type="button" aria-expanded={advanced} aria-controls="term-advanced"
+            onClick={() => setAdvanced(!advanced)}>进阶信息
+            <span className="truncate text-xs text-muted" aria-hidden>场景、注意事项、别名、关联词和案例</span>
+            <ChevronDownIcon className={advanced ? "rotate-180" : ""} /></button>
           <div id="term-advanced" hidden={!advanced} className="space-y-4">
             {field("whenToUse", "适用场景", 600, 3)}
             {field("caution", "注意事项与代价", 600, 3)}
@@ -160,8 +207,9 @@ export function TermEditorDialog({ term, folders, defaultFolder, defaultTag, sug
         </fieldset>
       </div>
       <footer>
-        <button type="button" disabled={saving} className="btn btn-secondary ml-auto" onClick={requestClose}>取消</button>
-        <button type="submit" disabled={saving} className="btn btn-primary">{saving ? "保存中…" : "保存"}</button>
+        <button type="button" disabled={saving} className="btn btn-ghost mr-auto" onClick={requestClose}>取消</button>
+        <button type="submit" disabled={saving || duplicate} className="btn btn-primary order-last">{saving ? "保存中…" : "保存"}</button>
+        {!term && <button type="submit" value="next" disabled={saving || duplicate} className="btn btn-secondary">保存并继续</button>}
       </footer>
     </form>
     {discard && <Confirm title="放弃未保存的修改？" message="关闭后，未保存的更改将会丢失。"

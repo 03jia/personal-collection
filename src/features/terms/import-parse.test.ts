@@ -4,6 +4,13 @@ import { exportTermsMarkdown, parseTermImportInput, TERM_EXTRACTION_PROMPT } fro
 
 const raw = { title: "  CLS  ", summary: "布局偏移", prompt: "预留图片尺寸" };
 
+it("accepts a single term object and still explains malformed wrappers and missing fields", () => {
+  const single = parseTermImportInput(JSON.stringify(raw));
+  expect(single).toEqual(parseTermImportInput(JSON.stringify([raw])));
+  expect(parseTermImportInput('{"名称":"预加载"}').errors[0]).toContain("prompt");
+  expect(parseTermImportInput('{"terms":{}}').errors[0]).toContain("数组");
+});
+
 it("parses the extraction prompt's example as an importable record", () => {
   const example = TERM_EXTRACTION_PROMPT.split("\n").find(line => line.startsWith("[{"))!;
   const result = parseTermImportInput(example);

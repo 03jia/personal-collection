@@ -950,7 +950,7 @@ html[data-navigating="true"] .app-shell > main {
 
   .app-dock .primary-action-more {
     display: inline-flex;
-    width: 26px;
+    width: 44px;
   }
 }
 
@@ -1106,6 +1106,28 @@ html[data-navigating="true"] .app-shell > main {
 
 .mobile-tag-bar .top-nav-pill {
   border-radius: 999px;
+}
+
+/* AI 的三个模块和两个筛选入口在窄屏上也要能同时看见。 */
+.mobile-tag-bar .top-nav:has(.top-nav-ai) .top-nav-links .is-active {
+  color: var(--ink);
+}
+
+.mobile-tag-bar .top-nav:has(.top-nav-ai) .top-nav-links .top-nav-pill {
+  background: var(--subtle);
+  box-shadow: none;
+}
+
+@media (max-width: 374px) {
+  .mobile-tag-bar .top-nav-ai-link { padding-inline: 6px; }
+  .mobile-tag-bar .top-nav:has(.top-nav-ai) .top-nav-sep { margin-inline: 2px; }
+  .mobile-tag-bar .top-nav:has(.top-nav-ai) .top-nav-item {
+    padding-inline: 6px;
+    gap: 2px;
+    font-size: 12.5px;
+  }
+  .dock-link { min-width: 44px; padding-inline: 4px; }
+  .dock-divider { margin-inline: 0; }
 }
 
 @media (max-width: 767px) {

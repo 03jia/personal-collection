@@ -145,7 +145,7 @@ src/features/terms/
   actions.ts              # 新建、编辑与批量导入术语
   compose.ts              # 本地组合模板
   import-parse.ts         # 提炼提示词、JSON / Markdown 解析和速查表导出
-  components/             # TermsView、卡包墙、翻牌台、平铺、组合条与弹窗
+  components/             # TermsView、卡包墙、翻牌台、管理列表、组合条与弹窗
 
 src/features/memos
   schema.ts               # zod 校验、状态与每页 20 条常量
@@ -255,7 +255,7 @@ src/components
 | `memos.css` | 随记快速记录、日期分组与响应式独立卡片，复用全局 token |
 | `markdown.css` | Markdown 编辑与阅读 |
 | `prompts.css` | 提示词网格、卡片与弹窗 |
-| `terms.css` | 术语卡包、翻牌台、平铺卡片、组合条与弹窗 |
+| `terms.css` | 术语卡包、翻牌台、管理列表、组合条与弹窗 |
 
 `globals.css` 只保留 `@import "tailwindcss";`、上述本地 `@import`，以及必须排在最末的 reduced-motion 覆盖块。
 
@@ -611,9 +611,9 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 ### 5.9 AI 术语库
 
 - **存储与鉴权**　`/ai/terms` 复用 `bookmarks`、`folders` 和非空 `external_id` 的部分唯一索引，无新增表或迁移。写入经 `guard`、`requireWritableUser` 和 Zod，按会话用户与 `kind = "term"` 隔离。单条保存先验证领域归属，再以 `normalizeTermKey(title, meta.en)` 查重。
-- **卡包与检索**　`toCollectionQuery` 对术语领域始终展开子树。完整快照按当前排序把每条术语归入所属一级卡包，用分组长度计数，翻牌可访问全部匹配条目。分页时直接使用 `getCollectionOverview` 的一级领域子树总数，复用第一页缓存展示预览，翻至已加载的最后三张时预取下一页。未分类使用独立计数。搜索、标签或 `all=1` 进入平铺，卡包内平铺由 `view=list` 记录。
+- **卡包与检索**　`toCollectionQuery` 对术语领域始终展开子树。完整快照按当前排序把每条术语归入所属一级卡包，用分组长度计数，翻牌可访问全部匹配条目。分页时直接使用 `getCollectionOverview` 的一级领域子树总数，复用第一页缓存展示预览，翻至已加载的最后三张时预取下一页。未分类使用独立计数。搜索、标签或 `all=1` 进入管理列表，卡包内管理用 `view=list` 记录。顶栏全局搜索和详情相关词通过相同的回调提交跨领域查询。全局搜索与术语列表共用 `termMatchHint` 展示别名等匹配字段。分页查询期间保持顶栏可用，隐藏上一组结果，避免操作过期条目。
 - **离线组合**　`TermsView` 按账号重建，按条目 id 保留跨卡包选用，删除成功后移除相应项。`composeTermsPrompt` 在浏览器内组合，不调用模型。保存时调用 `createPromptAction` 写入 `kind = "prompt"`，服务端重新校验 `/ai/prompts`，客户端清除收藏缓存并广播该账号的 `prompt` 变更。
-- **批量导入**　客户端解析 JSON 或 Markdown 并按已知条目预览。`importTermsAction` 校验 1–100 条记录并重算去重键。`importTerms` 在一个事务中保留每个键的第一条，按用户和分类查重，仅为待写入项逐层复用或创建领域。新增批量插入并跳过并发冲突，覆盖按条目 id、用户、分类和原键更新，未提供路径时保留原领域。提交后刷新 `/ai/terms` 和客户端列表、概览。
+- **批量导入**　客户端解析 JSON 或 Markdown，按输入顺序对勾选项查重，与已知条目比对后预览。指定统一领域时由当前文件夹树生成完整路径，默认沿用各条输入的路径。`importTermsAction` 校验 1–100 条记录并重算去重键。`importTerms` 在一个事务中保留每个键的第一条，按用户和分类查重，仅为待写入项逐层复用或创建领域。新增批量插入并跳过并发冲突，覆盖按条目 id、用户、分类和原键更新，未提供路径时保留原领域。提交后刷新 `/ai/terms` 和客户端列表、概览。
 
 ## 6. 数据访问约定
 
@@ -657,7 +657,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - `settings` 快照从四类收藏和随记页面传给外壳；设置与退出入口集中在 `/me`，打开现有设置模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行调用 `getPublicSettings`、`countBookmarksByKind` 和 `countMemoTotals`，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
 - 页面快照 `PublicSettings` 只含 `displayName`、`avatarUrl`，`getPublicSettings` 只读这两列，1 次查询。AI 账户、当前账户与 Prompt 由 `getAiSettings(userId)` 读取（`user_settings` 与 `ai_accounts` 并行各 1 次，不选密文列），只在设置弹窗第一次进入 AI 分页时经 `GET /api/settings` 获取。读取中原位显示“正在读取 AI 设置…”，失败原位显示原因与“重试”，登录失效另用 `notifyFailure()` 提示；同一次打开内切换分页不重复读取，弹窗关闭后不保留。
 - `CollectionView`、`SkillsView`、`PromptsView` 和 `TermsView` 共用 `useCollectionDataset` 与 `usePagedBookmarks`。完整列表在渲染时计算匹配结果、总数和全选 id，平铺每次展示 15 条。文件夹预览按直属目录分组复用。SQL 从列表排除 `userId` 与 `meta.skillMd`，导出与单条读取仍保留正文。已存正文通过 `GET /api/skills` 按需读取，以账号、id、更新时间为键复用在途请求与最多 50 份正文。整理操作只更新文件夹、标签和备注。
-- 筛选状态以 URL 为唯一来源：四类收藏的服务端页面用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（文件夹、标签、Tab、术语搜索和视图切换用 push，排序和清除术语关键词用 replace），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进会恢复筛选条件，内存模式直接重算当前结果。
+- 筛选状态以 URL 为唯一来源：四类收藏的服务端页面用 `parseCollectionUrlState` + `toCollectionQuery` 按查询参数取首屏，并用 `collectionCacheKey(user.id, query)` 生成 `initialKey`；视图的 React key 同为会话用户 id，收到另一账号的页面数据时重建整个视图状态。客户端 `useCollectionUrlState` 用原生 `history.pushState` / `replaceState` 更新 URL（文件夹、标签、Tab、网站和术语提交搜索、视图切换用 push，Skills 与 Prompts 同页提交搜索、排序及清除关键词用 replace），Next 15 会把变更同步到 `useSearchParams()`，后退 / 前进会恢复筛选条件，内存模式直接重算当前结果。
 - 网站网格 / 列表只存 `localStorage`（`src/lib/preferences.ts`），不进入 URL，挂载后应用，接受首帧的一次切换。侧栏及其折叠偏好（`pc.sidebar`）已随布局重构移除。
 - 主题偏好存 `localStorage` 的 `pc.theme`（`light` / `dark`，缺失即跟随系统）；根布局 `<head>` 的内联脚本在首屏绘制前读取并设置 `<html data-theme>`，避免闪烁；`ThemedToaster` 监听 `data-theme` 同步 sonner 的明暗主题。
 - 共享 `ThemeToggle` 位于顶部栏右侧，复用 `setThemePreference` 切换当前实际明暗主题；监听根节点 `data-theme` 和系统媒体查询，同步设置修改与系统变化，卸载时清理。设置中的跟随系统入口保留；未新增服务端设置或跨标签页同步。
@@ -669,7 +669,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - `use-dataset.ts` 为列表与全局搜索维护同一份按账号和类型区分的快照。写入版本阻止旧请求回填。比较读取先后使用服务端时间，本机写入时间仅用于刷新节奏。完整列表按数组身份复用最近一次排序，变更条目时需创建新数组。
 - 文件夹墙的 `initialPreviews` 只用于同一排序的展示，`previewOnly` 阻止空数据写入「全部」第一页缓存。鼠标进入、键盘聚焦或打开搜索时复用 `GET /api/collection` 的 `dataset` 请求。无悬停能力且主指针为粗指针的设备在窗口加载完成后预取，离开时移除待触发的监听。预览已满 30 秒时在挂载或窗口聚焦时复查。隐藏页面、节省流量和 2G 网络跳过预取。等待期间和预取失败后仍可分页，完整列表到达时保留已翻页的显示数量。账号失效仍走统一清理流程。
 - `loadCollectionPageData` 在目录概览的两条查询完成后即可加载预览、数据集或分页和计数，标签、用户设置与待办数并行读取。首屏同时占用的查询不超过 5 条。
-- 全局搜索在当前账号的完整快照中立即匹配，缺少的分类在输入停顿 220ms 后才请求。切换范围直接查询。输入法组词期间取消待发请求。远端分组插入后，按原结果行保留选中项。
+- 全局搜索打开时从当前 URL 读取已提交的 `q`，输入期间不写地址栏。当前分类的标签建议直接复用页面数据。搜索在当前账号的完整快照中立即匹配，缺少的分类在输入停顿 220ms 后才请求。切换范围直接查询。输入法组词期间取消待发请求。远端分组插入后，按原结果行保留选中项。
 - Sites 列表视图使用共享 `CollectionFolderTree`：文件夹行整行展开 / 收起，行尾“打开”按钮直接进入文件夹；展开后从本地分组显示前 30 条直属收藏，超限时按两页预取并复用列表缓存，直接渲染紧凑收藏行，仅有更多条目时显示“加载更多”，不提供底部“进入文件夹”。没有直属收藏且无加载或错误状态时，不渲染预览容器或空操作栏，仍保留子文件夹。有子文件夹的非根层级使用该组件（根目录为文件夹墙）；网格视图保留 `FolderBand`。Skills 正文不渲染文件夹树，文件夹从顶部「文件夹 ▾」浮层进入。
 - `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
 - 内存模式下，网站与 Skills 新增、编辑及单条 Skill 刷新直接合并 Action 返回的列表记录。随记编辑和本机同步用返回记录更新。移动、确认删除、待办状态和置顶先在本地更新，失败按记录回滚。写入版本阻止迟到的 GET 覆盖新状态。收藏同步重算目录、未分类、标签、总量及 Skills 统计。文件夹、标签管理、导入、批量刷新及部分分块成功后仍需对账。超限保留分页刷新。

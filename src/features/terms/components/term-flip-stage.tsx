@@ -42,8 +42,12 @@ export function TermFlipStage({ items, total, controls, color, more, onNearEnd }
   useEffect(() => {
     const node = strip.current;
     const active = node?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (node && active) node.scrollLeft = active.offsetLeft - (node.clientWidth - active.offsetWidth) / 2;
-  }, [term.id]);
+    if (!node || !active) return;
+    if (node.contains(document.activeElement) && document.activeElement?.hasAttribute("aria-current")) {
+      active.focus({ preventScroll: true });
+    }
+    node.scrollLeft = active.offsetLeft - (node.clientWidth - active.offsetWidth) / 2;
+  }, [term.id, index]);
 
   function neighbor(delta: number) {
     if (!multiple) return null;
@@ -59,10 +63,30 @@ export function TermFlipStage({ items, total, controls, color, more, onNearEnd }
   }
 
   return <section className="term-stage" aria-label="翻牌台" style={{ "--folder": color } as CSSProperties}>
+    {(multiple || more) && <div className="term-switcher">
+      {multiple && <button className="icon-button" type="button" aria-label="上一张" onClick={() => step(-1)}>
+        <ChevronLeftIcon size={18} />
+      </button>}
+      <div className="term-jump" ref={strip} role="group" aria-label="词条直达">
+        {items.map((item, i) => <button type="button" key={item.id} aria-current={i === index} tabIndex={i === index ? 0 : -1}
+          onClick={() => step(i - index)}>
+          <span className="truncate">{item.title}</span>
+        </button>)}
+        {more}
+      </div>
+      {multiple && <button className="icon-button" type="button" aria-label="下一张" onClick={() => step(1)}>
+        <ChevronIcon size={18} />
+      </button>}
+    </div>}
     <div className="term-deck">
       {neighbor(-1)}
-      <article className="term-main term-paper"
+      <article className="term-main"
         onTouchStart={event => {
+          // 卡头的标签带有自己的横向滚动，不能同时触发翻牌。
+          if (event.target instanceof Element && event.target.closest(".term-tags, button")) {
+            touch.current = null;
+            return;
+          }
           const first = event.touches[0];
           touch.current = event.touches.length === 1 ? { x: first.clientX, y: first.clientY } : null;
         }}
@@ -75,38 +99,26 @@ export function TermFlipStage({ items, total, controls, color, more, onNearEnd }
           if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
         }}>
         <m.div key={term.id} initial={reduced ? false : { x: direction * 18, opacity: 0.6 }}
-          animate={{ x: 0, opacity: 1 }} transition={spring} className="space-y-4">
-          <div className="flex items-start justify-between gap-3" aria-live="polite" aria-atomic="true">
-            <div className="min-w-0">
-              <h2 className="term-name">{term.title}</h2>
-              {meta.en && <p className="term-en">{meta.en}</p>}
+          animate={{ x: 0, opacity: 1 }} transition={spring} className="term-face">
+          <header>
+            <div className="term-context">
+              <TermTags term={term} onTag={controls.onTag} />
+              <span className="term-position">{String(index + 1).padStart(2, "0")} / {total}</span>
             </div>
-            <span className="shrink-0 font-mono text-sm text-muted">{String(index + 1).padStart(2, "0")} / {total}</span>
-          </div>
-          <p className="leading-relaxed">{term.summary}</p>
+            <h2 className="term-name line-clamp-2" aria-live="polite" aria-atomic="true">{term.title}</h2>
+            {meta.en && <p className="term-en">{meta.en}</p>}
+          </header>
+          <p className="term-summary">{term.summary}</p>
           <div className="term-instruction">
             <h3 className="form-label">AI 指令</h3>
             <p>{term.note}</p>
           </div>
-          {meta.caution && <p className="text-sm leading-relaxed text-muted">注意事项 · {meta.caution}</p>}
-          <TermTags term={term} onTag={controls.onTag} />
         </m.div>
         <div className="term-actions">
-          {multiple && <>
-            <button className="icon-button" type="button" aria-label="上一张" onClick={() => step(-1)}><ChevronLeftIcon size={18} /></button>
-            <button className="icon-button" type="button" aria-label="下一张" onClick={() => step(1)}><ChevronIcon size={18} /></button>
-          </>}
           <TermActions term={term} controls={controls} mode="flip" />
         </div>
       </article>
       {neighbor(1)}
-    </div>
-    <div className="term-jump" ref={strip} role="group" aria-label="词条直达">
-      {items.map((item, i) => <button type="button" key={item.id} aria-current={i === index}
-        className={i === index ? "chip chip-active" : "chip"} onClick={() => step(i - index)}>
-        <span className="truncate">{item.title}</span>
-      </button>)}
-      {more}
     </div>
   </section>;
 }

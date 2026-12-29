@@ -42,18 +42,20 @@ export function TermActions({ term, controls, mode }: {
 }) {
   const selected = controls.chosen.has(term.id);
   return <>
-    <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyInstruction(term.note ?? "")}>
+    <button type="button" className={`btn btn-sm ${mode === "list" ? "btn-secondary" : "btn-primary"}`}
+      onClick={() => copyInstruction(term.note ?? "")}>
       <CopyIcon />复制指令
     </button>
-    {mode === "flip" && <button type="button" className="btn btn-ghost btn-sm" aria-haspopup="dialog"
-      onClick={() => controls.onRead(term.id)}>完整详情</button>}
-    <button type="button" className={`btn btn-sm ${selected ? "btn-secondary" : "btn-primary"}`}
+    <button type="button" className={`btn btn-sm ${selected ? "btn-secondary" : "btn-ghost"}`}
       aria-pressed={selected} onClick={() => controls.onChoose(term)}>
-      {selected ? <CheckIcon /> : <PlusIcon />}{selected ? "已选" : "选用"}
+      {selected ? <CheckIcon /> : <PlusIcon />}{selected ? "已加入" : "加入组合"}
     </button>
-    <button type="button" className="icon-button ml-auto" title="编辑" aria-label={`编辑 ${term.title}`}
-      onClick={() => controls.onEdit(term)}><PenIcon size={16} /></button>
-    <button type="button" className="icon-button hover:text-accent" title="删除" aria-label={`删除 ${term.title}`}
-      onClick={() => controls.onDelete(term)}><TrashIcon size={16} /></button>
+    {mode === "flip" ? <button type="button" className="btn btn-ghost btn-sm ml-auto" aria-haspopup="dialog"
+      onClick={() => controls.onRead(term.id)}>完整详情</button> : <>
+      <button type="button" className="icon-button ml-auto" title="编辑" aria-label={`编辑 ${term.title}`}
+        onClick={() => controls.onEdit(term)}><PenIcon size={16} /></button>
+      <button type="button" className="icon-button hover:text-accent" title="删除" aria-label={`删除 ${term.title}`}
+        onClick={() => controls.onDelete(term)}><TrashIcon size={16} /></button>
+    </>}
   </>;
 }

@@ -11,7 +11,11 @@
     flex-wrap: wrap;
   }
 
-  .term-toolbar .segmented > button { padding-inline: 12px; }
+  .term-toolbar .btn, .term-toolbar .select { height: 40px; }
+  .term-domain { max-width: 10rem; text-overflow: ellipsis; }
+  .term-dialog .field::placeholder,
+  .term-dialog .pc-tag-input-field::placeholder { color: var(--muted); }
+  .term-dialog .field:focus { color: var(--ink); background: var(--surface); }
   .term-tags .chip { max-width: 100%; }
   .term-name {
     font: 600 21px/1.35 var(--font-display);
@@ -27,7 +31,7 @@
   /* 卡包沿用文件夹墙的前片、纸纹和厚度线。 */
   .term-wall {
     gap: 32px;
-    padding-top: 36px;
+    padding-top: 24px;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   }
 
@@ -98,25 +102,81 @@
   .term-pack-face > :last-child { color: color-mix(in srgb, var(--ink) 72%, transparent); }
   .term-pack:focus-visible .term-pack-face { outline: 2px solid var(--accent); outline-offset: 3px; }
 
-  /* 平铺与翻牌共用纸边和领域色索引。 */
-  .term-paper {
-    position: relative;
+  /* 管理列表按名称、领域、释义和操作对齐。 */
+  .term-list { margin-top: 16px; }
+  .term-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px var(--prompt-space);
+  }
+  .term-row + .term-row { border-top: 1px solid var(--border); }
+  .term-row:focus-within, .term-row[data-selected="true"] {
+    background: color-mix(in srgb, var(--subtle) 60%, var(--surface));
+  }
+  .term-info, .term-row > label {
+    --name-width: 26%;
+    --domain-width: 15%;
+    flex: 1;
     min-width: 0;
+  }
+  .term-record {
+    display: grid;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    grid-template-columns: var(--name-width) var(--domain-width) minmax(0, 1fr);
+    gap: 16px;
+    text-align: left;
     overflow-wrap: anywhere;
   }
-  .term-paper::before {
-    content: "";
-    position: absolute;
-    top: 20px;
-    bottom: 20px;
-    left: 0;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--folder, var(--kind-term));
+  .term-identity { min-width: 0; }
+  .term-record .term-name { font-size: 18px; }
+  .term-record .term-badge { place-self: start; max-width: 100%; }
+  .term-info .term-tags {
+    margin: 4px 0 0 calc(var(--name-width) + var(--domain-width) + 32px);
+    gap: 4px;
+  }
+  .term-row .term-actions { padding-top: 0; border: none; flex-wrap: nowrap; }
+  .term-row .term-actions .btn { min-width: 6rem; }
+  .terms .selection-bar {
+    position: sticky;
+    top: calc(var(--topbar-h) + 8px + env(safe-area-inset-top));
+    z-index: 2;
+    background: var(--surface);
+  }
+  .terms .selection-bar .field { min-width: 0; }
+  .terms .selection-bar + .term-list input { scroll-margin-block: 14rem; }
+  @media (hover: hover) {
+    button.term-record:hover .term-name { text-decoration: underline; text-underline-offset: 4px; }
+    .term-row:hover { background: color-mix(in srgb, var(--subtle) 32%, transparent); }
+  }
+  @media (max-width: 1023px) {
+    .term-record { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+    .term-record > :last-child { grid-column: 1 / -1; }
+    .term-record .term-badge { max-width: 7rem; }
+    .term-info .term-tags { margin-left: 0; }
+  }
+
+  /* 翻牌台 */
+  .term-pack-tools, .term-switcher, .term-context {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .term-pack-tools { margin-left: auto; flex: none; }
+  .term-pack-tools .btn { height: 38px; }
+  .term-context { flex-wrap: wrap; }
+  .term-context .term-tags { min-width: 0; gap: 6px; }
+  .term-position {
+    margin-left: auto;
+    color: var(--muted);
+    font: 12px/1.5 var(--font-mono);
+    white-space: nowrap;
   }
   .term-badge {
     flex-shrink: 0;
-    max-width: 40%;
     padding: 4px 8px;
     border-radius: 8px;
     background: color-mix(in srgb, var(--kind-term) 13%, var(--surface));
@@ -131,7 +191,7 @@
   .term-actions .btn { gap: 5px; padding-inline: 10px; }
   .term-stage {
     max-width: 76rem;
-    margin: 28px auto 0;
+    margin: 0 auto;
     min-width: 0;
   }
   .term-deck {
@@ -151,15 +211,34 @@
     margin-inline: auto;
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    padding: clamp(18px, 3vw, 36px);
-    padding-bottom: 18px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    gap: 16px;
+    padding: clamp(16px, 2.5vw, 32px);
+    padding-bottom: 16px;
     box-shadow: var(--inner-highlight), var(--sheet-edge), var(--sheet-shadow-lifted);
-    touch-action: pan-y pinch-zoom;
   }
-  .term-main .term-name { font-size: clamp(26px, 2.3vw, 34px); }
-  .term-main .term-en { font-size: 14px; }
+  .term-face :is(.term-name, .term-en, .term-summary, .term-instruction) { touch-action: pan-y pinch-zoom; }
+  .term-face, .term-reader .prompt-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .term-face .term-context { margin-bottom: 10px; }
+  .term-main .term-name, .term-reader .term-name {
+    font-size: clamp(24px, 2.3vw, 32px);
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+  .term-main .term-en, .term-reader .term-en {
+    margin-top: 2px;
+    font: 14px/1.5 var(--font-sans);
+  }
+  .term-summary { font-size: 16px; line-height: 1.75; white-space: pre-wrap; }
   .term-main .term-actions { margin-top: auto; }
+  .term-main .term-actions button {
+    scroll-margin-bottom: calc(var(--dock-h) + 22px + var(--term-composer-space, 0px) + env(safe-area-inset-bottom));
+  }
   .term-instruction {
     padding: 16px;
     border-radius: var(--radius-control);
@@ -169,24 +248,52 @@
     line-height: 1.75;
   }
   .term-instruction p { white-space: pre-wrap; }
-  .term-main .term-instruction p {
-    max-height: 14rem;
-    overflow-y: auto;
-    padding-right: 4px;
+  :is(.term-main, .term-reader) .term-instruction .form-label {
+    font-size: 13px;
+    color: color-mix(in srgb, var(--ink) 66%, var(--folder, var(--kind-term)));
+    margin-bottom: 6px;
   }
+  .term-main .term-instruction p, .term-main .term-summary, .term-main .term-en {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
+  }
+  .term-main .term-en { -webkit-line-clamp: 2; }
   .term-neighbor { display: none; }
+  .term-switcher {
+    justify-content: center;
+    max-width: 52rem;
+    margin: 0 auto 20px;
+  }
   .term-jump {
     position: relative;
     display: flex;
-    width: fit-content;
-    max-width: 100%;
-    gap: 8px;
+    min-width: 0;
+    gap: 4px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
-    margin: 20px auto 0;
-    padding: 6px;
+    padding: 4px;
+    scrollbar-width: none;
   }
-  .term-jump > button { flex-shrink: 0; max-width: min(80%, 16rem); }
+  .term-jump > button {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    max-width: min(90%, 16rem);
+    border-radius: 10px;
+    height: 36px;
+    padding-inline: 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .term-jump > button:hover { color: var(--ink); }
+  .term-jump > button:focus-visible { outline-offset: -3px !important; }
+  .term-jump > button[aria-current="true"] {
+    background: color-mix(in srgb, var(--folder) 20%, var(--surface));
+    color: var(--ink);
+    font-weight: 600;
+  }
   @media (min-width: 768px) {
     .term-deck {
       grid-template-columns: minmax(0, 1fr) minmax(0, 3.8fr) minmax(0, 1fr);
@@ -211,8 +318,35 @@
     .term-neighbor .term-name { font-size: 18px; }
   }
 
+  /* 详情：释义与指令优先，补充信息按字段对齐。 */
+  .term-reader.prompt-dialog { --prompt-space: 24px; }
+  .term-reader > header {
+    align-items: flex-start;
+    padding-top: var(--prompt-space);
+    padding-bottom: 0;
+    border: 0;
+  }
+  .term-reader > header > div { max-height: 24dvh; overflow-y: auto; }
+  .term-reader .prompt-scroll { padding-top: 12px; }
+  .term-reader .prompt-scroll > * { flex: none; }
+  .term-reader .term-badge { max-width: 100%; }
+  .term-reader .term-instruction { font-size: 15px; }
+  .term-notes { font-size: 14px; line-height: 1.7; }
+  .term-notes > div {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 12px;
+    padding-block: 10px;
+  }
+  .term-notes > div + div { border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent); }
+  .term-notes dt { color: var(--muted); font-weight: 500; }
+  .term-notes .term-tags { gap: 4px 16px; }
+  .term-notes button { text-align: left; color: var(--accent); max-width: 100%; }
+  .term-notes button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .term-reader time { font-size: 12px; color: var(--muted); }
+
   /* 组合条低于 Dock 的操作菜单，与正文中的同高留白配对。 */
-  .terms[data-composing="true"] { padding-bottom: 80px; }
+  .terms[data-composing="true"] { --term-composer-space: 80px; padding-bottom: var(--term-composer-space); }
   .term-composer-bar {
     position: fixed;
     z-index: 35;
@@ -236,30 +370,158 @@
     --toast-offset-bottom-mobile: calc(var(--dock-h) + 92px + env(safe-area-inset-bottom));
   }
 
-  .term-dialog textarea.field { height: auto; padding-block: 10px; resize: vertical; line-height: 1.6; }
+  .term-dialog textarea.field { display: block; height: auto; padding-block: 10px; resize: vertical; line-height: 1.6; }
   .term-option { min-height: 44px; cursor: pointer; }
   .term-option input { accent-color: var(--ink); width: 16px; height: 16px; flex-shrink: 0; }
-  .term-import-row { padding-block: 10px; border-top: 1px solid var(--border); }
+  .term-field-head, .term-disclosure, .term-import-help, .term-review-count, .term-import-row summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .term-field-head { justify-content: flex-start; min-height: 24px; margin-bottom: 4px; }
+  .term-field-head .form-label { margin-bottom: 0; }
+  .term-required { font-size: 11px; color: var(--accent); }
+  .term-dialog .field[aria-invalid="true"] { border-color: var(--accent); }
+  .term-text-button { font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+  .term-text-button:disabled { color: var(--muted); text-decoration: none; }
+  .term-filing { display: grid; gap: 16px; }
+  @media (min-width: 640px) {
+    .term-filing { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  }
+  .term-disclosure {
+    width: 100%;
+    min-height: 44px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .term-disclosure span { margin-right: auto; }
+  .term-disclosure svg, .term-import-row summary svg { flex: none; }
+  .term-drop {
+    display: grid;
+    place-items: center;
+    gap: 4px;
+    width: 100%;
+    padding: 20px 8px;
+    border: 1px dashed var(--muted);
+    border-radius: var(--radius-control);
+    font-size: 15px;
+    background: color-mix(in srgb, var(--kind-term) 6%, var(--surface));
+  }
+  .term-drop > * { pointer-events: none; }
+  .term-drop:hover, .term-drop[data-dragging="true"] { border-color: var(--ink); background: var(--subtle); }
+  .term-import textarea.field { font-family: var(--font-mono); }
+  .term-import-help { border-top: 1px solid var(--border); padding-top: 12px; flex-wrap: wrap; }
+  .term-review { display: flex; flex-direction: column; min-height: 0; }
+  .term-review-tools { padding: 16px var(--prompt-space) 0; font-size: 14px; min-width: 0; }
+  .term-review-count { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+  .term-review-list { padding-top: 0; border-top: 1px solid var(--border); }
+  .term-import-errors { margin-block: 8px; color: var(--accent); font-size: 14px; }
+  .term-import-row { display: flex; align-items: start; }
+  .term-import-row + .term-import-row { border-top: 1px solid var(--border); }
+  .term-import-row > label { justify-content: center; width: 44px; margin-left: -12px; min-height: 64px; }
+  .term-import-row summary { cursor: pointer; min-height: 64px; padding-block: 8px; }
+  .term-import-row summary::-webkit-details-marker { display: none; }
+  .term-import-row details[open] svg { transform: rotate(180deg); }
+  .term-import-row [data-status] { color: var(--muted); }
+  .term-import-row [data-status="更新"] { color: var(--accent); }
+  .term-import-row [data-status="新增"] { color: var(--ink); }
+  .term-import-detail { padding-bottom: 16px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .term-import-detail p + p { margin-top: 4px; }
+  @media (max-height: 540px) {
+    .term-review { display: block; overflow-y: auto; }
+    .term-review-list { overflow: visible; }
+  }
 
   @media (max-width: 767px) {
+    .page-content:has(.term-pack-tools) {
+      padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    }
+    .path-bar:has(.term-pack-tools) { gap: 6px; margin-bottom: 0; }
+    .path-bar:has(.term-pack-tools) :is(.kind-dot, .topbar-count) { display: none; }
+    .path-bar:has(.term-pack-tools) .topbar-crumbs { flex: none; gap: 4px; }
+    .path-bar:has(.term-pack-tools) .topbar-crumbs > :nth-child(n+3) { display: none; }
+    .path-bar:has(.term-pack-tools) .topbar-crumbs button { min-height: 44px; min-width: 44px; }
+    .path-bar:has(.term-pack-tools) .topbar-title { font-size: 17px; }
+    .term-pack-tools { gap: 4px; }
+    .term-pack-tools .select, .term-pack-tools .btn {
+      border: none;
+      background: transparent;
+      min-width: 44px;
+      height: 44px;
+      padding-inline: 4px;
+      color: var(--muted);
+    }
+    .term-pack-tools .btn { color: var(--ink); }
+    .term-pack-tools .btn svg { width: 18px; height: 18px; }
     .term-toolbar { gap: 4px; }
-    .term-toolbar .segmented > button { padding-inline: 6px; font-size: 13px; }
+    .term-toolbar[data-list="true"] {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      gap: 8px 4px;
+    }
+    .term-domain { min-width: 0; max-width: none; }
+    .term-row { flex-wrap: wrap; gap: 8px; padding-block: 12px; }
+    .term-info { flex-basis: 100%; }
+    .term-row .term-actions { width: 100%; gap: 4px; }
+    .term-row .term-actions .btn { min-width: 0; padding-inline: 6px; }
+    .terms .selection-bar { top: calc(112px + env(safe-area-inset-top)); gap: 8px; padding: 8px 12px; }
+    .terms .selection-bar .field { min-height: 44px; }
+    .term-review-tools { font-size: 13px; }
+    .term-review-count { gap: 4px; }
+    .term-dialog .term-text-button { margin-block: -8px; }
     .term-toolbar .select { padding-inline: 5px; }
     .term-toolbar .btn { padding-inline: 6px; gap: 2px; }
     .term-dialog > footer .btn, .term-composer-bar .btn { padding-inline: 10px; gap: 5px; }
     .term-composer-bar { gap: 6px; padding: 6px 8px 6px 12px; }
-    .term-stage { margin-top: 12px; }
+    .term-switcher { margin: 0 -8px 8px; gap: 0; }
+    .term-switcher .icon-button { min-width: 44px; }
+    .term-jump { padding: 0; }
+    .term-jump > button { padding-inline: 10px; }
     .term-main { gap: 12px; padding-bottom: 12px; }
-    .term-main .term-actions { padding-top: 8px; }
-    .term-jump { margin-top: 10px; }
+    .term-face, .term-reader .prompt-scroll { gap: 12px; }
+    .term-face .term-context { flex-wrap: nowrap; margin-bottom: 8px; }
+    .term-face .term-tags {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .term-face .pc-tag { flex: none; }
+    .term-main .term-en, .term-reader .term-en { font-size: 13px; }
+    .term-summary { font-size: 15px; line-height: 1.65; }
+    .term-main .term-instruction, .term-reader .term-instruction {
+      padding: 12px;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+    .term-main .term-actions { padding-top: 0; border: 0; gap: 4px; }
+    .term-main .term-actions .btn { padding-inline: 8px; }
+    .term-reader.prompt-dialog { --prompt-space: 16px; }
+    .term-reader .term-notes > div { grid-template-columns: minmax(0, 1fr); padding-block: 8px; gap: 4px; }
+    .term-reader .term-notes > div:last-child { padding-bottom: 0; }
+    .term-notes dt { font-size: 13px; font-weight: 600; }
+    .term-reader .term-notes .term-tags { gap: 0 12px; }
+    .term-reader > footer { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
     .term-dialog .field { font-size: 16px; }
-    .term-tags .pc-tag--filter { min-height: 36px; }
     :is(.terms, .term-dialog, .term-composer-bar) :is(button:not(.pc-tag, .pc-tag-remove), select, input[type="file"]) {
       min-height: 44px;
       min-width: 44px;
     }
-    .term-main .term-actions { justify-content: center; }
     .term-dialog > footer { gap: 6px; }
+  }
+  @media (max-width: 374px) {
+    .term-pack-tools .btn span span { display: none; }
+    .term-reader > footer, .term-main .term-actions { gap: 2px; }
+    .term-reader > footer .btn, .term-main .term-actions .btn { padding-inline: 6px; gap: 4px; }
+  }
+  @media (max-width: 767px) and (max-height: 760px) {
+    .term-main .term-en { -webkit-line-clamp: 1; }
+    .term-main .term-instruction p, .term-main .term-summary { -webkit-line-clamp: 4; }
+    .term-main, .term-face { gap: 10px; }
+    .term-main .term-instruction { padding-block: 10px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .term-neighbor, .term-neighbor:last-child, .term-pack, .term-slip, .terms .btn:hover {

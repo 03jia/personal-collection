@@ -3,16 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
-import { BookmarkIcon, ChevronLeftIcon, CloseIcon, HardDriveIcon, PlusIcon, UploadIcon } from "@/components/icons";
+import { BookmarkIcon, ChevronLeftIcon, CloseIcon, HardDriveIcon, ListIcon, PlusIcon, UploadIcon } from "@/components/icons";
 import { lazyDialog } from "@/components/lazy-dialog";
-import { TagPill } from "@/components/tag-pill";
 import { useHotkey } from "@/components/use-hotkey";
 import { CollectionShell } from "@/features/collection/components/collection-shell";
 import { CollectionLoadError, EmptyState, SelectionBar } from "@/features/collection/components/collection-parts";
 import { useBookmarkSelection, useFolderNavigation } from "@/features/collection/components/use-collection";
 import { useCollectionDataset } from "@/features/collection/components/use-collection-dataset";
 import { usePagedBookmarks } from "@/features/collection/components/use-paged-bookmarks";
-import { folderPathLabel, groupByParent, UNFILED } from "@/features/collection/folders";
+import { folderPathLabel, folderRowsInTreeOrder, groupByParent, UNFILED } from "@/features/collection/folders";
 import { filterCollection, sortCollection } from "@/features/collection/local-collection";
 import { toCollectionQuery, type CollectionUrlState } from "@/features/collection/url-state";
 import { useCollectionUrlState } from "@/features/collection/use-url-state";
@@ -87,7 +86,8 @@ function TermLibrary(props: Props) {
   const { saved, selected, setSelected, selecting, setSelecting, confirmDelete, setConfirmDelete } = selection;
   const wall = !folder && !tag && !q && !all;
   const inPack = Boolean(folder && !tag && !q);
-  const flip = inPack && !flat && !selecting;
+  const flip = inPack && !flat;
+  const list = !wall && !flip;
   const sorted = useMemo(() => dataset && sortCollection(dataset, sort), [dataset, sort]);
   // 平铺仍按页渲染，翻牌时完整快照可以直接跳到卡包中的任意词条。
   const packItems = useMemo(() => flip && sorted ? filterCollection(sorted, query) : undefined, [flip, sorted, query]);
@@ -115,7 +115,7 @@ function TermLibrary(props: Props) {
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, tag, q, all, flat, setSelected, setSelecting]);
+  }, [folder, tag, q, all, flat, sort, setSelected, setSelecting]);
   useEffect(() => {
     if (dialog === "composer" && !chosen.size) setDialog(null);
   }, [chosen, dialog]);
@@ -132,6 +132,9 @@ function TermLibrary(props: Props) {
     setReading(null);
     update({ q: value, folder: null, tag: null, all: true, flat: false }, "push");
   };
+  function manage(id: string | null) {
+    update({ folder: id, flat: !!id, all: !id }, "push");
+  }
   function filterTag(name: string | null) {
     setReading(null);
     update({ tag: name }, "push");
@@ -171,6 +174,8 @@ function TermLibrary(props: Props) {
     }
   }
 
+  const domains = useMemo(() => folderRowsInTreeOrder(folders), [folders]);
+
   if (expired) return <CollectionLoadError message="登录状态已变更，请重新登录" code="UNAUTHENTICATED"
     onRetry={() => window.location.reload()} />;
 
@@ -180,7 +185,15 @@ function TermLibrary(props: Props) {
   </button>;
   const empty = !stats.total && !folders.length;
   const rootIndex = flip ? groupByParent(folders).get(null)?.findIndex(root => root.id === path[0]?.id) ?? -1 : -1;
-  const frequent = [...tags].sort((a, b) => b.count - a.count).slice(0, 8);
+  const sortControl = <select className="select" aria-label="排序方式" value={sort}
+    onChange={event => update({ sort: event.target.value as SortKey }, "replace")}>
+    <option value="updated">最近更新</option><option value="recent">最近创建</option>
+    <option value="oldest">最早创建</option><option value="title">标题</option>
+  </select>;
+  const manageControl = <button type="button" className="btn btn-secondary btn-sm ml-auto"
+    aria-label="管理术语" onClick={() => manage(folder)}>
+    <ListIcon size={16} /><span>管理<span>术语</span></span>
+  </button>;
 
   return <CollectionShell isDemo={props.isDemo}
     sidebar={{
@@ -189,8 +202,9 @@ function TermLibrary(props: Props) {
       onFolder: openFolder, onFoldersChanged: () => void saved(),
       onTag: filterTag, onManageTags: () => setDialog("tags"),
     }}
-    groups={page.groups} pending={page.loading} count={wall ? stats.total : page.loading ? null : page.total}
-    rootLabel={wall || folder ? "术语卡包" : "全部术语"}
+    groups={page.groups} count={wall ? stats.total : page.loading ? null : page.total}
+    rootLabel={flip ? "卡包墙" : wall || folder ? "术语卡包" : q || tag ? "匹配术语" : "全部术语"}
+    pathTools={flip && <div className="term-pack-tools">{sortControl}{manageControl}</div>}
     path={folder === UNFILED ? [{ id: UNFILED, name: "未分类" }] : path}
     onRoot={goHome} onPathFolder={openFolder} onSearch={search}
     primary={{ label: "新建术语", icon: <PlusIcon />, onClick: openCreate, menu: [
@@ -202,13 +216,13 @@ function TermLibrary(props: Props) {
         onCompose={() => setDialog("composer")} />}
       {dialog === "composer" && !!chosen.size && <TermComposerDialog terms={chosenTerms} userId={userId}
         onRemove={toggleTerm} onClose={closeDialog} />}
-      {dialog === "import" && <TermImportDialog known={known} partial={!dataset} onClose={closeDialog}
+      {dialog === "import" && <TermImportDialog known={known} folders={folders} partial={!dataset} onClose={closeDialog}
         onImported={() => void saved()} />}
       {dialog === "tags" && <TagManagerDialog kind="term" tags={tags} onClose={closeDialog}
         onChanged={() => { update({ tag: null }, "replace"); void saved(); }} />}
       {current && <TermReaderDialog term={current} domain={folderPathLabel(folders, current.folderId)}
         controls={controls} onSearch={search} onClose={() => setReading(null)} />}
-      {editor && <TermEditorDialog term={editor === "new" ? null : editor} folders={folders}
+      {editor && <TermEditorDialog term={editor === "new" ? null : editor} folders={folders} known={known}
         defaultFolder={folder === UNFILED ? null : folder} defaultTag={tag}
         suggestions={tags.map(item => item.name)} onClose={() => setEditor(null)} onFoldersChanged={() => void saved()}
         onSaved={item => {
@@ -224,53 +238,44 @@ function TermLibrary(props: Props) {
         onConfirm={() => { setReading(null); void selection.handleDelete(confirmDelete.ids); }} />}
     </>}>
     <div className="terms prompts" data-composing={chosen.size > 0}>
-      <div className="term-toolbar">
-        {!wall && <button type="button" className="btn btn-ghost btn-sm" onClick={goHome}>
-          <ChevronLeftIcon />{inPack ? "卡包墙" : "返回卡包墙"}
+      {!flip && !(empty && wall) && <div className="term-toolbar" data-list={list}>
+        {!wall && <button type="button" className="btn btn-ghost btn-sm" onClick={list && folder ? () => openFolder(folder) : goHome}>
+          <ChevronLeftIcon />{list && folder ? "翻牌" : "卡包墙"}
         </button>}
-        {inPack && <div className="segmented" role="group" aria-label="卡包视图">
-          <button type="button" data-active={flip} aria-pressed={flip}
-            onClick={() => { setSelecting(false); setSelected(new Set()); update({ flat: false }, "push"); }}>翻牌</button>
-          <button type="button" data-active={!flip} aria-pressed={!flip}
-            onClick={() => update({ flat: true }, "push")}>平铺</button>
-        </div>}
+        {list && <select className="select term-domain" aria-label="按领域筛选" value={folder ?? ""}
+          onChange={event => manage(event.target.value || null)}>
+          <option value="">全部领域</option>
+          {domains.map(domain => <option value={domain.id} key={domain.id}>{domain.path}</option>)}
+          <option value={UNFILED}>未分类</option>
+        </select>}
+        {sortControl}
+        {list ? <button type="button" className="btn btn-secondary btn-sm ml-auto" aria-pressed={selecting}
+          onClick={selection.toggleSelecting} disabled={!selecting && (page.loading || !items.length)}>{selecting ? "取消选择" : "批量选择"}</button>
+          : manageControl}
+      </div>}
+      {(q || tag) && <div className="term-tags mt-3">
         {q && <button type="button" className="chip chip-active" aria-label="清除搜索筛选"
           onClick={() => update({ q: "" }, "replace")}><span className="truncate">搜索：{q}</span><CloseIcon /></button>}
         {tag && <button type="button" className="chip chip-active" aria-label="清除标签筛选"
           onClick={() => filterTag(null)}><span className="truncate">{tag}</span><CloseIcon /></button>}
-        <select className="select ml-auto" aria-label="排序方式" value={sort}
-          onChange={event => update({ sort: event.target.value as SortKey }, "replace")}>
-          <option value="updated">最近更新</option><option value="recent">最近创建</option>
-          <option value="oldest">最早创建</option><option value="title">标题</option>
-        </select>
-        {wall ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => search("")}>全部平铺</button>
-          : <button type="button" className="btn btn-secondary btn-sm" aria-pressed={selecting}
-            onClick={selection.toggleSelecting}>{selecting ? "取消选择" : "批量选择"}</button>}
-      </div>
-      {!wall && !flip && !!frequent.length && <div className="term-tags my-3" role="group" aria-label="常用场景">
-        {frequent.map(({ name, count }) => <TagPill key={name} label={name} count={count} variant="filter"
-          active={name === tag} onClick={() => filterTag(name === tag ? null : name)} />)}
       </div>}
-      {selecting && !wall && <SelectionBar selected={selected} folders={folders} moving={selection.moving}
+      {selecting && list && !page.loading && items.length > 0 && <SelectionBar selected={selected} folders={folders} moving={selection.moving}
         allSelected={items.length > 0 && items.every(item => selected.has(item.id))}
         onToggleAll={() => selection.toggleAll(items)} selectAllLabel="全选本页"
         onMove={selection.handleMove} total={page.total} selectingAll={page.selectingAll}
         onSelectAllResults={page.hasMore ? selectAll : undefined}
         onDelete={() => setConfirmDelete({ ids: [...selected], title: `${selected.size} 条术语` })} />}
-      {page.error ? <CollectionLoadError message={page.error} code={page.errorCode} onRetry={page.retry} />
+      {page.loading ? <p className="py-8 text-center text-sm text-muted" role="status">正在查找术语…</p>
+        : page.error ? <CollectionLoadError message={page.error} code={page.errorCode} onRetry={page.retry} />
         : wall && !empty ? <TermPackWall key={fresh?.fetchedAt} userId={userId} folders={folders} unfiledCount={unfiledCount}
           sorted={sorted} sort={sort} onOpen={openFolder} />
-        : !items.length && !page.loading ? <EmptyState icon={<BookmarkIcon size={22} />}
-          title={wall ? "还没有术语" : inPack ? "这个领域还没有术语" : "没有匹配的术语"}
-          description={wall || inPack ? "记下一句通俗解释和一段可复用的 AI 指令。" : "试试其他关键词，或清除筛选条件。"}
-          actions={<>
-            <button type="button" className="btn btn-primary" onClick={openCreate}><PlusIcon />新建术语</button>
-            {wall && <button type="button" className="btn btn-secondary" onClick={openImport}>批量导入术语</button>}
-          </>} />
+        : !items.length ? <EmptyState icon={<BookmarkIcon size={22} />}
+          title={q || tag ? "没有匹配的术语" : folder ? "这个领域还没有术语" : "还没有术语"}
+          description={q || tag ? "试试其他关键词，或清除上方的筛选条件。" : "点底部的加号新建术语，或点旁边的箭头批量导入。"} />
         : flip && items.length ? <TermFlipStage key={folder} items={items} total={page.total} controls={controls}
           color={packColor(rootIndex)} more={more}
           onNearEnd={!dataset && page.hasMore && !page.loadingMore && !page.loadMoreError ? page.loadMore : undefined} />
-        : <><TermList items={items} folders={folders} controls={controls} selecting={selecting}
+        : <><TermList items={items} folders={folders} query={q} controls={controls} selecting={selecting}
           selected={selected} onToggle={selection.toggleSelect} />
           {more && <div className="mt-5 text-center">{more}</div>}</>}
     </div>

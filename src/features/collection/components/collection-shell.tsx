@@ -34,9 +34,9 @@ function GlobalSearchTrigger({ onOpen }: { onOpen: () => void }) {
   useHotkey("/", onOpen);
   useHotkey("Mod+k", onOpen);
   return (
-    <button type="button" className="btn btn-secondary btn-sm global-search-trigger" aria-label="全局搜索"
+    <button type="button" className="global-search-trigger" aria-label="全局搜索" title="全局搜索"
       aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K /" onClick={onOpen}>
-      <SearchIcon size={16} /><span>搜索</span><kbd className="topbar-kbd">⌘K</kbd>
+      <SearchIcon size={17} /><span>搜索</span><kbd className="topbar-kbd">⌘K</kbd>
     </button>
   );
 }
@@ -52,7 +52,7 @@ type Crumb = { id: string; name: string };
  */
 export function CollectionShell({
   sidebar, path, onRoot, onPathFolder, count, onSearch, onSearchOpen, primary, tools, overlay, children,
-  groups, pending, rootLabel, contentClassName = "page-content", isDemo = false,
+  groups, pending, rootLabel, pathTools, contentClassName = "page-content", isDemo = false,
 }: {
   groups?: ReadonlyMap<string, Bookmark[]>;
   pending?: boolean;
@@ -70,6 +70,7 @@ export function CollectionShell({
   overlay?: React.ReactNode;
   children: React.ReactNode;
   rootLabel?: string;
+  pathTools?: React.ReactNode;
   contentClassName?: string;
   isDemo?: boolean;
 }) {
@@ -158,6 +159,7 @@ export function CollectionShell({
                 <span className="sr-only">共 </span>{count ?? "—"}<span className="sr-only"> 条</span>
               </span>
             )}
+            {pathTools}
           </div>
           {pending ? previous.current : children}
         </div>
@@ -174,7 +176,7 @@ export function CollectionShell({
         primary={<PrimaryAction {...primary} placement="top" />}
       />
       {searchOpen && <GlobalSearchModal key={sidebar.userId} userId={sidebar.userId} current={sidebar.kind}
-        onSearch={onSearch} onClose={() => setSearchOpen(false)} />}
+        tags={sidebar.tags} onSearch={onSearch} onClose={() => setSearchOpen(false)} />}
       {overlay}
     </div>
   );
