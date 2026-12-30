@@ -23,15 +23,17 @@ export type HoverMenuContext = {
 type OpenedBy = "hover" | "click" | "keyboard";
 
 const MENU_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End"]);
+const FOCUS_GROUP = '[role="menu"], [data-button-group]';
 
-/** 在当前 role=menu 内移动焦点（不进入嵌套子菜单）。已处理返回 true。 */
+/** 在当前菜单或筛选按钮组内移动焦点，不进入嵌套子菜单。 */
 export function moveMenuFocus(event: React.KeyboardEvent): boolean {
   if (event.defaultPrevented || !MENU_KEYS.has(event.key)) return false;
   const active = document.activeElement as HTMLElement | null;
-  const menu = active?.closest<HTMLElement>('[role="menu"]');
+  const menu = active?.closest<HTMLElement>(FOCUS_GROUP);
   if (!menu) return false;
-  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
-    (item) => item.closest('[role="menu"]') === menu,
+  const selector = menu.hasAttribute("data-button-group") ? "button:enabled" : '[role="menuitem"]';
+  const items = Array.from(menu.querySelectorAll<HTMLElement>(selector)).filter(
+    (item) => item.closest(FOCUS_GROUP) === menu && !item.matches(':disabled, [aria-disabled="true"]'),
   );
   if (items.length === 0) return false;
   event.preventDefault();
@@ -47,7 +49,7 @@ export function moveMenuFocus(event: React.KeyboardEvent): boolean {
 }
 
 export function focusFirstMenuItem(container: Element | null): void {
-  container?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  container?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled), [data-button-group] button:enabled')?.focus();
 }
 
 function isMouse(event: React.PointerEvent): boolean {
@@ -69,6 +71,7 @@ export const EmbeddedMenuContext = createContext<HoverMenuContext | null>(null);
 function HoverMenuTrigger({
   label,
   ariaLabel,
+  buttonGroup = false,
   title,
   active = false,
   align = "start",
@@ -79,6 +82,8 @@ function HoverMenuTrigger({
 }: {
   label: React.ReactNode;
   ariaLabel: string;
+  /** 含可切换按钮的筛选面板使用分组语义，保留各按钮的按下状态。 */
+  buttonGroup?: boolean;
   title?: string;
   active?: boolean;
   align?: "start" | "center" | "end";
@@ -200,7 +205,7 @@ function HoverMenuTrigger({
         type="button"
         aria-label={ariaLabel}
         title={title}
-        aria-haspopup={compact ? "dialog" : "menu"}
+        aria-haspopup={compact ? "dialog" : buttonGroup ? undefined : "menu"}
         aria-expanded={open}
         aria-controls={open && !compact ? panelId : undefined}
         className={cn("top-nav-item", active && "is-active", triggerClassName)}

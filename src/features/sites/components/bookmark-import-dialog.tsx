@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { notifyFailure } from "@/lib/action-feedback";
 import {
-  IMPORT_CHUNK_SIZE,
+  importChunks,
   type ImportEntry,
   type ImportPreview,
 } from "../bookmark-import";
@@ -30,9 +30,11 @@ const META_TOTAL_DEADLINE_MS = 60_000;
 const META_RETRY_DEADLINE_MS = 45_000;
 
 export function BookmarkImportDialog({
+  userId,
   onClose,
   onImported,
 }: {
+  userId: string;
   onClose: () => void;
   onImported?: () => void;
 }) {
@@ -106,6 +108,7 @@ export function BookmarkImportDialog({
   }
 
   const { reading, handleFile } = useBookmarkImportFile({
+    userId,
     reset,
     inputRef,
     setFileName,
@@ -131,6 +134,7 @@ export function BookmarkImportDialog({
     let result: Awaited<ReturnType<typeof fetchMetaFor>>;
     try {
       result = await fetchMetaFor(
+        userId,
         selectedEntries,
         Date.now() + META_TOTAL_DEADLINE_MS,
         runId,
@@ -140,8 +144,7 @@ export function BookmarkImportDialog({
           if (metaRunRef.current === runId) setMetaProgress(progress);
         },
       );
-    } catch (error) {
-      console.error("[bookmark metadata]", error);
+    } catch {
       if (metaRunRef.current === runId) {
         setPhase("preview");
         setMetaProgress(null);
@@ -167,6 +170,7 @@ export function BookmarkImportDialog({
     let result: Awaited<ReturnType<typeof fetchMetaFor>>;
     try {
       result = await fetchMetaFor(
+        userId,
         entries,
         Date.now() + META_RETRY_DEADLINE_MS,
         runId,
@@ -176,8 +180,7 @@ export function BookmarkImportDialog({
           if (metaRunRef.current === runId) setRetryProgress(progress);
         },
       );
-    } catch (error) {
-      console.error("[bookmark metadata retry]", error);
+    } catch {
       if (metaRunRef.current === runId) {
         setRetryProgress(null);
         toast.error("重试失败，请稍后再试或直接确认导入");
@@ -221,6 +224,7 @@ export function BookmarkImportDialog({
       created: 0,
       skipped: preview.duplicates + preview.invalid + existing,
       foldersCreated: 0,
+      fetchMeta,
       failedMeta,
       written: 0,
       stopped: false,
@@ -228,11 +232,11 @@ export function BookmarkImportDialog({
     let written = 0;
 
     try {
-      for (let index = 0; index < entries.length; index += IMPORT_CHUNK_SIZE) {
+      for (const chunk of importChunks(entries)) {
         if (cancelledRef.current) break;
-        const end = Math.min(index + IMPORT_CHUNK_SIZE, entries.length);
+        const end = written + chunk.length;
         setStep(`正在写入 ${end}/${entries.length} 条`);
-        const result = await importBookmarksAction(entries.slice(index, end));
+        const result = await importBookmarksAction(userId, chunk);
         if (!result.ok) {
           total.stopped = true;
           setSummary(total);
@@ -249,7 +253,7 @@ export function BookmarkImportDialog({
         total.created += result.created;
         total.skipped += result.skipped;
         total.foldersCreated += result.foldersCreated;
-        written += end - index;
+        written = end;
         total.written = written;
         setWritingDone(written);
       }
@@ -259,12 +263,11 @@ export function BookmarkImportDialog({
       setPhase("done");
       clearCollectionCache();
       onImported?.();
-    } catch (error) {
-      console.error("[bookmark import]", error);
+    } catch {
       total.stopped = true;
       setSummary(total);
       setPhase("done");
-      toast.error(`导入中断，已写入 ${written} 条；可重新导入剩余条目`);
+      notifyFailure({ message: `导入中断，已确认处理 ${written} 条。请重新选择文件，已收藏的网址会自动跳过` });
       clearCollectionCache();
       router.refresh();
       onImported?.();

@@ -5,6 +5,7 @@ import { startNavigationProgress } from "@/components/navigation-progress";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Modal } from "@/components/modal";
+import { navigateTabs } from "@/components/tab-navigation";
 import { TagPill } from "@/components/tag-pill";
 import {
   ArrowUpRightIcon, BookmarkIcon, ChevronIcon, CloseIcon, CornerDownLeftIcon,
@@ -287,17 +288,10 @@ export function GlobalSearchModal({ userId, current, tags, onSearch, onClose }: 
           </button>
         </div>
         <div className="global-search-tabs" role="tablist" aria-label="搜索范围">
-          {scopes.map((kind, i) => <button key={kind} type="button" role="tab" aria-selected={scope === kind}
-            tabIndex={scope === kind ? 0 : -1} aria-controls="search-results" onClick={() => choose(kind)}
-            onKeyDown={event => {
-              const n = scopes.length;
-              const next = { ArrowLeft: (i + n - 1) % n, ArrowRight: (i + 1) % n, Home: 0, End: n - 1 };
-              if (!Object.hasOwn(next, event.key)) return;
-              event.preventDefault();
-              const target = next[event.key as keyof typeof next];
-              choose(scopes[target], false);
-              event.currentTarget.parentElement?.querySelectorAll("button")[target].focus();
-            }}>
+          {scopes.map(kind => <button key={kind} type="button" role="tab" aria-selected={scope === kind}
+            tabIndex={scope === kind ? 0 : -1}
+            onKeyDown={event => navigateTabs(event, index => choose(scopes[index], false))}
+            data-active={scope === kind} aria-controls="search-results" onClick={() => choose(kind)}>
             {labels[kind]}
           </button>)}
         </div>

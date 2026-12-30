@@ -11,11 +11,13 @@ import { cn } from "@/lib/utils";
 import { useRef, useState, type FormEvent } from "react";
 
 export function LogoutButton({
+  userId,
   collapsed = false,
   variant = "icon",
   className,
   skipLocalCheck = false,
 }: {
+  userId: string;
   collapsed?: boolean;
   variant?: "icon" | "text";
   className?: string;
@@ -35,14 +37,14 @@ export function LogoutButton({
       allowedRef.current = false;
       clearCollectionCache();
       clearMemoCache();
-      clearMemoDrafts();
+      clearMemoDrafts(userId);
       return;
     }
     event.preventDefault();
     if (checkingRef.current) return;
     checkingRef.current = true;
     try {
-      if (await countLocalMemos()) setConfirmation("pending");
+      if (await countLocalMemos(userId)) setConfirmation("pending");
       else proceed();
     } catch { setConfirmation("unavailable"); }
     finally { checkingRef.current = false; }
@@ -51,7 +53,7 @@ export function LogoutButton({
     <>
     <form
       ref={formRef}
-      action={logoutAction}
+      action={logoutAction.bind(null, userId)}
       onSubmit={(event) => void check(event)}
     >
       <button

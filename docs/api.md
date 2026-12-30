@@ -20,7 +20,7 @@
 
 调用方式由 React 客户端直接导入函数，或在 `<form action={...}>` 中使用。Action 在服务端执行，浏览器不直接接触数据库。
 
-站内读取由 `src/lib/read-api.ts` 发起，请求参数以 JSON 放入 `X-Collection-Query` 请求头。客户端默认使用 `encodeURIComponent` 编码，较长的输入也支持 `b64:` 加 UTF-8 Base64；请求无正文。GET 返回 JSON 和 `Cache-Control: private, no-store`，成功为 HTTP 200，会话无效或账号不匹配为 401，其余失败为 400。网络失败或网关返回非 JSON 时显示“加载失败，请检查网络后重试”。导出下载使用单独的请求约定，见 §6.1。
+站内读取由 `src/lib/read-api.ts` 发起，请求参数以 JSON 放入 `X-Collection-Query` 请求头。客户端默认使用 `encodeURIComponent` 编码，较长的输入也支持 `b64:` 加 UTF-8 Base64；请求无正文。GET 返回 JSON 和 `Cache-Control: private, no-store`，成功为 HTTP 200，会话无效或账号不匹配为 401，其余失败为 400。网络失败或网关返回非 JSON 时显示“加载失败，请检查网络后重试”。导出与头像的请求约定见 §6.1 和 §6.3。
 
 ### 1.1 通用返回结构
 
@@ -71,16 +71,18 @@ type AuthState = {
 | --- | --- | --- |
 | `requirePageUser(nextPath?)` | 页面取数前校验 | `redirect("/login")` 或携带 `next` 跳转 |
 | `requireUser()` | Server Action 和站内 GET 的会话校验 | 抛出 `UNAUTHENTICATED` |
-| `requireWritableUser()` | 写入前校验会话和账号写权限 | 会话失效抛出 `UNAUTHENTICATED`，Demo 写入由 `guard()` 转为 `DEMO_READ_ONLY` |
+| `requireWritableUser(expectedUserId)` | 受保护的写操作及需扣减 AI 配额的请求 | 会话失效、账号不一致或只读演示时停止 |
 | `guard()` | 包装 Action 和站内 GET 的处理逻辑（`src/features/collection/action-guard.ts`） | 返回 `{ ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" }` |
 
-站内读取、写操作和外部抓取均要求登录，数据归属来自会话。收藏、Skills、随记和 AI 设置 GET 还接受 `expectedUserId`（UUID）用于核对发起请求的页面账号；校验失败时停止读取。§2.1–§2.6 的注册、登录、验证与找回密码面向未登录用户，继续使用各自的限流、一次性 token 或邀请码约束。
+数据归属始终由服务端会话决定。五个站内 JSON GET 接口和受保护的业务 Action 均需提供页面端 `expectedUserId`。GET 通过请求头的 JSON 传入。Action 将其放在第一参数，`syncMemoAction` 放在同步对象内。校验失败停止操作，不能用这个字段切换操作对象。§2.1–§2.6 的注册、登录、验证与找回密码继续使用各自的校验。
 
 ### 1.3 通用错误
 
 | 场景 | 返回 | `code` |
 | --- | --- | --- |
 | 未登录或 Session 失效 | `{ ok: false, message: "登录状态已失效，请重新登录" }` | `UNAUTHENTICATED` |
+| 页面账号与会话不符 | 提示切换账号并刷新，写入停止 | `UNAUTHENTICATED` |
+| 演示账号尝试写入 | 提示只读 | `DEMO_READ_ONLY` |
 | 输入校验失败 | 各接口自定义提示，通常为 `{ ok: false, message: "填写内容不完整" }` | — |
 | 数据库或未知异常 | `{ ok: false, message: "操作失败，请稍后重试" }` | `UNKNOWN` |
 | 文件夹同级重名 | `{ ok: false, message: "已存在同名文件夹" }` | `FOLDER_NAME_TAKEN` |
@@ -249,12 +251,12 @@ resetPasswordAction(prevState: AuthState, formData: FormData): Promise<AuthState
 设置 → 安全里凭当前密码改密码，位于 `src/features/settings/actions.ts`。
 
 ```ts
-changePasswordAction(raw: unknown): Promise<{ ok: true } | { ok: false; message: string }>
+changePasswordAction(expectedUserId: string, raw: unknown): Promise<{ ok: true } | { ok: false; message: string }>
 ```
 
 入参：`{ currentPassword, password, confirmPassword }`，三个字段均为 1–200 字符，`password` / `confirmPassword` 至少 10 位。
 
-行为：`requireUser()` → 读取账号 → `verifyPassword` 校验当前密码 → 比较新旧不同 → 更新哈希。当前设备保持登录，其它设备 Session 保留。
+行为：`requireWritableUser(expectedUserId)` → 读取账号 → `verifyPassword` 校验当前密码 → 比较新旧不同 → 更新哈希。当前设备保持登录，其它设备 Session 保留。
 
 错误：`新密码至少 10 位`、`两次输入的新密码不一致`、`当前密码不正确`、`新密码不能与当前密码相同`、`账号不存在`、`登录状态已失效，请重新登录`、`尝试过于频繁，请 N 分钟后再试`（同一账号 10 次 / 10 分钟）。
 
@@ -265,11 +267,13 @@ changePasswordAction(raw: unknown): Promise<{ ok: true } | { ok: false; message:
 删除当前 Session 与 Cookie，并跳转登录页。
 
 ```ts
-logoutAction(): Promise<void>
+logoutAction(expectedUserId: string): Promise<void>
 ```
 
-行为：按 Cookie 中的 token 删除数据库记录，清除 Cookie，`redirect("/login")`。
+退出表单绑定页面账号。当前会话已属于另一账号时跳转到 `/me`，不注销该账号。其余情况销毁会话并跳转 `/login`。客户端清除当前账号的随记草稿，保留待同步队列。
 
+
+列表回跳保留有效筛选，超过上限先舍弃搜索词，再退回列表路径。快速收藏优先保留完整网址，过长时先舍弃标题，仍超限则返回 `/save?reenter=1`，提示重新粘贴。
 ### 2.9 `requirePageUser`
 
 页面专用鉴权。
@@ -286,7 +290,7 @@ requirePageUser(nextPath?: string): Promise<{ id: string; email: string }>
 
 ### 3.1 `GET /api/sites` · `preview`
 
-抓取网页元信息，用于新增或编辑收藏时预填。请求头参数为 `{ op: "preview", url: string }`，URL trim 后须为 1–2000 字符。成功返回 `{ ok: true, preview: SitePreview }`。编辑时的「重新读取」只更新表单，点击保存后才持久化。
+抓取网页元信息，用于新增或编辑收藏时预填。请求头参数为 `{ op: "preview", expectedUserId: string, url: string }`，URL trim 后须为 1–2000 字符。成功返回 `{ ok: true, preview: SitePreview }`。编辑时的「重新读取」只更新表单，点击保存后才持久化。
 
 ```ts
 type SitePreview = {
@@ -337,13 +341,12 @@ type SitePreview = {
 | 操作 | 重新校验的路径 |
 | --- | --- |
 | 网站新增、编辑 | `/sites` |
-| 批量删除、移动、新建文件夹 | 仅对应分类的 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms` |
-| 重命名、删除文件夹 | 签名不含 `kind`，重新校验上述四条路径 |
+| 批量删除、移动、新建、重命名或删除文件夹 | 按 `kind` 仅重新校验 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms` |
 
 新增收藏。
 
 ```ts
-createBookmarkAction(input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>>
+createBookmarkAction(expectedUserId: string, input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>>
 ```
 
 输入：
@@ -396,14 +399,14 @@ URL 归一化会：
 更新收藏的标题、摘要、备注、文件夹、标签与元信息。
 
 ```ts
-updateBookmarkAction(id: string, input: unknown): Promise<ActionResult<{ bookmark: Bookmark }>>
+updateBookmarkAction(expectedUserId: string, id: string, input: unknown): Promise<ActionResult<{ bookmark: Bookmark }>>
 ```
 
-输入结构与 `createBookmarkAction` 相同，但：
+输入沿用 `createBookmarkAction` 的字段，编辑表单另传 `original`，包含最初读取的 `title`、`summary`、`folderId`、`tags`、`note` 和可选的 `siteName`、`faviconUrl`、`coverUrl`。
 
 - **`url` 会被校验，却不会被写入数据库。** 收藏创建后 URL 不可修改；客户端在编辑模式下也禁用了链接输入框。
 - 更新条件为 `id + userId + kind`（固定为 `site`），无法修改其他用户的条目或其它分类的数据。
-- 条目不存在时返回 `{ ok: false, message: "条目不存在" }`。
+- 更新语句校验原值，已写入相同目标值时允许重试。携带 `original` 且不再匹配时提示已修改或删除，保留输入供复制核对。兼容不携带原值的调用，此时缺失记录返回“条目不存在”。
 - 成功后更新 `updated_at`。
 
 ### 3.4 `deleteBookmarksAction`
@@ -411,7 +414,7 @@ updateBookmarkAction(id: string, input: unknown): Promise<ActionResult<{ bookmar
 批量删除收藏。
 
 ```ts
-deleteBookmarksAction(kind: CollectionKind, ids: string[]): Promise<ActionResult>
+deleteBookmarksAction(expectedUserId: string, kind: CollectionKind, ids: string[]): Promise<ActionResult>
 ```
 
 规则：
@@ -426,6 +429,7 @@ deleteBookmarksAction(kind: CollectionKind, ids: string[]): Promise<ActionResult
 
 ```ts
 moveBookmarksAction(
+  expectedUserId: string,
   kind: CollectionKind,
   ids: string[],
   folderId: string | null,
@@ -448,6 +452,7 @@ moveBookmarksAction(
 
 ```ts
 createFolderAction(
+  expectedUserId: string,
   kind: CollectionKind,
   rawName: string,
   parentId: string | null,
@@ -467,58 +472,58 @@ createFolderAction(
 
 - 名称不合规：`文件夹名称需为 1–24 个字符`
 - 父文件夹 ID 格式错误：`父文件夹不存在`
-- 同级同名：`已存在同名文件夹`。根级与子级都由应用层按 `(user_id, kind, parent_id, name)` 检查；数据库唯一索引不约束 `parent_id IS NULL`。
+- 同级同名返回 `已存在同名文件夹`。根级由部分唯一索引拦截，非根级有 `(user_id, kind, parent_id, name)` 唯一索引。
 
 ### 3.7 `renameFolderAction`
 
 重命名文件夹。
 
 ```ts
-renameFolderAction(id: string, rawName: string): Promise<ActionResult>
+renameFolderAction(expectedUserId: string, kind: CollectionKind, id: string, originalName: string, rawName: string): Promise<ActionResult>
 ```
 
 规则：
 
 - 名称 trim 后 1–24 字符。
-- 更新条件为 `id + userId`。
-- **当前没有检查更新行数**：传入不存在或不属于当前用户的 id 仍可能返回成功，但不会修改任何数据。
-- 非根级重名由数据库唯一索引拦截，并转换为 `已存在同名文件夹`；根级重名由应用层检查拦截。
+- 同时核对 `id`、会话用户、分类和原名称，允许重复提交相同的新名称。
+- 未命中时提示目录已改名或删除，保留当前输入。
+- 根级和非根级都由唯一索引约束，重名提示 `已存在同名文件夹`。
 
 ### 3.8 `deleteFolderAction`
 
 删除文件夹及其子树。
 
 ```ts
-deleteFolderAction(id: string): Promise<ActionResult>
+deleteFolderAction(expectedUserId: string, kind: CollectionKind, id: string, originalName: string): Promise<ActionResult>
 ```
 
 行为：
 
-1. 读取当前用户的全部文件夹（当前实现不限分类；子文件夹通过 `parent_id` 关联，实际仍落在同一分类）。
-2. 在内存中构建以 `id` 为根的子树 ID 列表。
-3. 一次性删除这些文件夹。
+1. 按会话用户、分类、目录编号和确认框内的原名称删除一条目标目录。
+2. 已改名或已删除时不报告成功，提示刷新核对。
+3. 由 `folders.parent_id` 的 `ON DELETE CASCADE` 清除子目录。
 4. 由于 `bookmarks.folder_id` 为 `ON DELETE SET NULL`，树内收藏**不会删除**，会变为未分类。
 
-当前没有校验 id 是否属于当前用户；如果 id 不属于当前用户，子树查询只包含该 id，删除条件同时带 `userId`，因此不会删除他人数据。
+接口不区分记录不存在和不属于当前用户。
 
-### 3.9 `normalizeInputUrl`
+### 3.9 URL 归一化
 
-URL 归一化辅助函数。
+`src/lib/validation.ts` 提供同步工具函数，保存和导入仍在服务端重新校验。
 
 ```ts
-normalizeInputUrl(raw: string): Promise<string | null>
+toHttpUrl(raw: string): string | null
+normalizeUrl(raw: string): string | null
 ```
 
-- 自动补 `https://`（没有协议时）。
-- 返回归一化 URL 或 `null`。
-- 当前客户端没有调用该函数，保留为后续输入框实时预览使用。
+- `toHttpUrl` 在省略协议时尝试补 `https://`。
+- `normalizeUrl` 仅接受 HTTP(S)，返回规范化网址或 `null`。
 
 ### 3.10 `importBookmarksAction`
 
-批量导入一批网站收藏。客户端先在浏览器解析书签文件并查重，再按每批 200 条调用。
+批量导入网站。浏览器先解析和查重，再按每批不超过 200 条且 JSON 不超过 768 KiB 顺序调用。
 
 ```ts
-importBookmarksAction(rawEntries: unknown): Promise<
+importBookmarksAction(expectedUserId: string, rawEntries: unknown): Promise<
   | { ok: true; created: number; skipped: number; foldersCreated: number }
   | { ok: false; message: string }
 >
@@ -552,7 +557,7 @@ Array<{
 
 行为：
 
-1. 调用 `requireUser()`，数据只写入当前用户、`kind = "site"`。
+1. 调用 `requireWritableUser(expectedUserId)`，数据只写入当前用户、`kind = "site"`。
 2. 对每个 URL 重新执行 `normalizeUrl`，无效条目跳过。
 3. 事务内查询库中已存在的同用户、同分类 URL，过滤重复。
 4. 按层级批量创建缺失文件夹；同名同父级复用，根级也由应用层去重。
@@ -581,7 +586,7 @@ Array<{
 
 ### 3.11 `GET /api/sites` · `existing`
 
-导入预览前按当前账号查询已存在的 URL。输入 `{ op: "existing", urls: string[] }`，成功返回 `{ ok: true, existing: string[] }`。
+导入预览前按当前账号查询已存在的 URL。输入 `{ op: "existing", expectedUserId: string, urls: string[] }`，成功返回 `{ ok: true, existing: string[] }`。
 
 - `urls` 最多 5000 条；服务端重新 `normalizeUrl` 后去重。客户端以约 7 KiB 的编码长度为分批目标，最多并发 4 批。
 - 只查询当前用户、`kind = "site"`，每 1000 条分块查询。
@@ -589,7 +594,7 @@ Array<{
 
 ### 3.12 `GET /api/sites` · `importMeta`
 
-批量抓取导入条目的页面元信息。输入 `{ op: "importMeta", urls: string[] }`，成功返回 `{ ok: true, results: ImportMetaResult[] }`。每项保留原请求 URL，顺序与请求一致。
+批量抓取导入条目的页面元信息。输入 `{ op: "importMeta", expectedUserId: string, urls: string[] }`，成功返回 `{ ok: true, results: ImportMetaResult[] }`。每项保留原请求 URL，顺序与请求一致。
 
 ```ts
 type ImportMetaResult =
@@ -602,6 +607,14 @@ type ImportMetaResult =
 - 鉴权、SSRF 与响应体限制与 §3.1 一致。
 - 按本批条目数扣减用户抓取配额；超限时整批返回 `{ ok: false, message: "请求过于频繁，请稍后再试" }`，不发起网络请求。
 - 抓取页面预览时不再解析封面图，`coverUrl` 固定返回 `null`；返回值不包含图片二进制。
+
+### 3.13 `createPromptAction`
+
+`createPromptAction(expectedUserId: string, input: unknown)` 接收标题 `title`（1–120 字符）、正文 `body`（1–20,000 字符）、可选的 `folderId` 与 `tags`。标题和正文 trim 后不能为空。正文存为 `note`，内部 `prompt://` 地址不对外跳转。成功返回 `{ ok: true, id, bookmark }`。
+
+### 3.14 `updatePromptAction`
+
+`updatePromptAction(expectedUserId: string, id: string, input: unknown)` 使用相同的输入字段，编辑端另传 `original: { title, note, tags, folderId }`。只操作当前用户的 `prompt` 条目，成功返回 `{ ok: true, bookmark }`。原值冲突规则同 §3.3。
 
 ### 3.15 `GET /api/collection` · `page`
 
@@ -641,6 +654,7 @@ type ImportMetaResult =
 
 ```ts
 renameTagAction(
+  expectedUserId: string,
   kind: CollectionKind,
   from: string,
   to: string,
@@ -658,6 +672,7 @@ renameTagAction(
 
 ```ts
 deleteTagAction(
+  expectedUserId: string,
   kind: CollectionKind,
   name: string,
 ): Promise<{ ok: true; updated: number } | { ok: false; message: string }>
@@ -682,16 +697,16 @@ deleteTagAction(
 }
 ```
 
-每账号每分类最多返回 2,000 条，`items` 省略 `userId` 和 `meta.skillMd`。超过上限时 `items` 为 `null`，仍返回概览，Skills 还返回分页所需的 `savedExternalIds` 和 `partialCount`，客户端改用 §3.15 和 §3.16。`items: []` 表示分类中没有收藏。
+每账号每分类最多返回 2,000 条且列表 JSON 不超过 2 MiB，`items` 省略 `userId` 和 `meta.skillMd`。超过上限时 `items` 为 `null`，仍返回概览，Skills 还返回分页所需的 `savedExternalIds` 和 `partialCount`，客户端改用 §3.15 和 §3.16。`items: []` 表示分类中没有收藏。
 
 ### 3.20 术语写入
 
-`src/features/terms/actions.ts` 中的三个 Action 均在 `guard()` 内调用 `requireWritableUser()`，用 Zod 校验输入，只写当前账号的 `term` 分类。会话失效返回 `UNAUTHENTICATED`，Demo 账号返回 `DEMO_READ_ONLY`，未识别异常返回 `UNKNOWN`。成功后重新校验 `/ai/terms`。
+`src/features/terms/actions.ts` 中的三个 Action 均在 `guard()` 内调用 `requireWritableUser(expectedUserId)`，账号不一致即停止。用 Zod 校验输入，只写当前账号的 `term` 分类。会话失效返回 `UNAUTHENTICATED`，Demo 账号返回 `DEMO_READ_ONLY`，未识别异常返回 `UNKNOWN`。成功后重新校验 `/ai/terms`。
 
 ```ts
-createTermAction(input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>>
-updateTermAction(id: string, input: unknown): Promise<ActionResult<{ bookmark: Bookmark }>>
-importTermsAction(input: unknown): Promise<ActionResult<{
+createTermAction(expectedUserId: string, input: unknown): Promise<ActionResult<{ id: string; bookmark: Bookmark }>>
+updateTermAction(expectedUserId: string, id: string, input: unknown): Promise<ActionResult<{ bookmark: Bookmark }>>
+importTermsAction(expectedUserId: string, input: unknown): Promise<ActionResult<{
   created: number; updated: number; skipped: number; foldersCreated: number
 }>>
 ```
@@ -742,7 +757,7 @@ type SkillSearchResult = {
 
 | 条件 | `message` |
 | --- | --- |
-| 关键词类型或长度非法 | `请输入至少 2 个字符` |
+| 关键词类型或长度非法 | `请输入 2–80 个字符` |
 | skills.sh 不可用或返回非 2xx | `skills.sh 暂不可用，可稍后重试` |
 | 未登录 | `登录状态已失效，请重新登录` |
 
@@ -775,7 +790,7 @@ type SkillDetail = {
 - 上游请求禁用自动重定向，响应体上限 2MB。
 - 默认读取 5 分钟内存缓存（最多 50 条）；`force: true` 绕过缓存，用于刷新。
 - `SKILL.md` 优先从 `https://raw.githubusercontent.com/{source}/main/skills/{skillId}/SKILL.md` 读取完整内容；raw 获取失败时才回退到详情页的预览片段。
-- 详情页抓取失败时仍返回 `ok: true`，`partial: true`，并尽量保留 `SKILL.md`。
+- 详情页抓取失败或只返回不含详情的维护页时仍返回 `ok: true`，`partial: true`，尽量保留 `SKILL.md`，不缓存这次结果。
 - 单次外部请求超时 10 秒。
 
 错误：`技能标识不合法`、`详情读取失败，可稍后重试`、`登录状态已失效，请重新登录`。
@@ -786,6 +801,7 @@ type SkillDetail = {
 
 ```ts
 saveSkillAction(
+  expectedUserId: string,
   input: unknown,
 ): Promise<
   { ok: true; id: string; created: boolean; bookmark: Bookmark } | { ok: false; message: string }
@@ -800,6 +816,7 @@ saveSkillAction(
   folderId: string | null;
   tagNames: string[];
   note: string;
+  original?: { id: string; folderId: string | null; tags: string[]; note: string | null } | null;
 }
 ```
 
@@ -808,6 +825,7 @@ saveSkillAction(
 | 字段 | 规则 |
 | --- | --- |
 | `detail` | 字段结构与 `SkillDetail` 一致；`skillMd` 最多 200,000 字符；`repository` 只接受 `https://github.com/<owner>/<repo>`；`detailUrl` 必须等于 `https://www.skills.sh/<source>/<skillId>` |
+| `detail.installCommand` | 可为空。非空时限 500 字符内单行 `npx skills add owner/repo` 或对应 GitHub HTTPS 地址。支持 `@技能名` 或 ` --skill 技能名`，仓库和显式技能名须与本条记录一致。历史命令无法核对时不展示、不复制，不改写历史数据 |
 | `folderId` | UUID 或 `null`；非空时必须是当前用户、`kind = "skill"` 的文件夹 |
 | `tagNames` | 最多 8 个，每个 1–20 字符 |
 | `note` | trim 后最多 2000 字符；空字符串存为 `null` |
@@ -815,26 +833,26 @@ saveSkillAction(
 行为：
 
 - `externalId` 为 `${source}/${skillId}`。
-- 已存在同一 `(userId, kind, externalId)` 时更新文件夹、标题、摘要、备注、标签与快照，返回 `created: false`。
+- 同一 `(userId, kind, externalId)` 已存在时返回 `created: false`，更新文件夹、标签与备注。`partial` 为真时保持原快照、标题和摘要。完整详情中个别字段缺失时保留已有值。
 - 不存在时插入 `bookmarks(kind = "skill")`，返回 `created: true`。
-- 更新时允许清空文件夹、标签与备注。
-- 成功后 `revalidatePath("/skills")`。
+- 整理时允许清空文件夹、标签与备注。发现弹窗传入 `original`，`null` 表示当时尚未收藏。保存状态或原整理内容已改变时返回冲突提示，不覆盖新内容。
+- 成功后 `revalidatePath("/ai/skills")`。
 
-错误：`保存内容不完整`、`技能标识不合法`、`文件夹不存在`、`登录状态已失效，请重新登录`。
+错误包括 `保存内容不完整`、`技能标识不合法`、`安装命令与技能不匹配，请刷新详情后重试`、`文件夹不存在`、`登录状态已失效，请重新登录`。
 
 ### 4.4 `refreshSkillAction`
 
 强制刷新单条 Skill 的元数据。
 
 ```ts
-refreshSkillAction(id: string): Promise<{ ok: true; bookmark: Bookmark } | { ok: false; message: string }>
+refreshSkillAction(expectedUserId: string, id: string): Promise<{ ok: true; bookmark: Bookmark } | { ok: false; message: string }>
 ```
 
 规则：
 
 - `id` 必须为 UUID，且属于当前用户、`kind = "skill"`。
 - 条目缺少可解析的 Skill `meta` 时返回 `该条目缺少技能信息`。
-- 抓取使用 `force: true`，失败时保留旧快照并返回错误。
+- 抓取使用 `force: true`。抓取失败或 `partial` 为真时保留旧快照并返回错误。
 - 刷新成功后更新标题、摘要与 `meta`，不修改文件夹、标签与备注。
 
 ### 4.5 `refreshSkillsAction`
@@ -843,6 +861,7 @@ refreshSkillAction(id: string): Promise<{ ok: true; bookmark: Bookmark } | { ok:
 
 ```ts
 refreshSkillsAction(
+  expectedUserId: string,
   ids: string[],
 ): Promise<{ ok: true; updated: number; failed: number } | { ok: false; message: string }>
 ```
@@ -852,7 +871,7 @@ refreshSkillsAction(
 - 最多 200 个 UUID，重复 id 会去重。
 - 并发 3 个，逐个统计成功与失败。
 - 单条失败不影响其他条目，返回 `{ ok: true, updated, failed }`。
-- 至少一条成功时 `revalidatePath("/skills")`。
+- 至少一条成功时 `revalidatePath("/ai/skills")`。
 
 错误：`请选择要刷新的条目`、`登录状态已失效，请重新登录`。
 
@@ -875,9 +894,9 @@ refreshSkillsAction(
 
 ### 4.8 `updateSavedSkillAction`
 
-编辑已收藏 Skill 的文件夹、标签与备注。调用 `updateSavedSkillAction(id, input)`，其中 `id` 为 UUID，`input` 为 `{ folderId: string | null, tagNames?: string[], note?: string }`。校验沿用 §4.3，省略标签或备注时默认清空。只更新当前账号的 `skill` 条目，保留标题、摘要与快照，成功返回 `{ ok: true, bookmark }` 并重新校验 `/skills`。
+编辑已收藏 Skill 的文件夹、标签与备注。调用 `updateSavedSkillAction(expectedUserId, id, input)`，其中 `id` 为 UUID，`input` 为 `{ folderId: string | null, tagNames?: string[], note?: string, original?: { id, folderId, tags, note } }`。校验沿用 §4.3，省略标签或备注时默认清空。只更新当前账号的 `skill` 条目，保留标题、摘要与快照，成功返回 `{ ok: true, bookmark }` 并重新校验 `/ai/skills`。
 
-输入无效返回“保存内容不完整”，文件夹不可用返回“文件夹不存在”，条目缺失或范围不匹配返回“条目不存在”。登录失效遵循 §1.3。
+输入无效提示“保存内容不完整”。编辑端传入的 `original` 须包含同一条目编号和原整理字段。已更改或删除时提示先复制再刷新。登录失效遵循 §1.3。
 
 ## 5. 设置与 AI 生成接口
 
@@ -887,20 +906,21 @@ AI 生成共用每用户 30 次 / 小时的配额（`ai-user`），超限返回�
 
 ### 5.1 `updateProfileAction`
 
-保存显示名称与头像链接。
+保存昵称与头像移除操作。图片上传独立使用 §6.3。
 
 ```ts
-updateProfileAction(input: unknown): Promise<Result>
+updateProfileAction(expectedUserId: string, input: unknown): Promise<Result<PublicUserSettings>>
 ```
 
 | 字段 | 规则 |
 | --- | --- |
 | `displayName` | 最多 40 字符；trim 后空字符串存为 `null` |
-| `avatarUrl` | 最多 500 字符；非空时必须是 `http` / `https` URL；空字符串存为 `null` |
+| `avatarUrl` | 最多 500 字符，可用上传后返回的本地路径或 `null`。未改动的历史链接仅作原值比对，不写入新外链 |
+| `original` | 编辑端传入 `{ displayName, avatarUrl }` 原值，用来识别并发修改 |
 
-- 只写当前用户的 `user_settings`，使用 upsert。
-- 成功后重新校验 `/sites` 与 `/skills`，Action 响应附带的页面更新侧栏资料，客户端不再调用 `router.refresh()`。
-- 错误：`填写内容不完整`、`头像链接需为 http/https 地址`。
+- 对当前用户执行 upsert，只更新改动字段。单独改名不覆盖并发上传的头像。移除头像同时清空其文件和类型。
+- 成功时 `value` 含最新 `displayName` 与 `avatarUrl`，重新校验收藏、随记和个人页。
+- 同字段冲突提示先保留输入再刷新。更新外部头像地址会被拒绝。
 
 ### 5.2 `GET /api/settings`
 
@@ -918,7 +938,7 @@ updateProfileAction(input: unknown): Promise<Result>
 校验并新增一个 DeepSeek 账户；校验通过后才写入数据库。
 
 ```ts
-addAiAccountAction(input: unknown): Promise<Result<string>>
+addAiAccountAction(expectedUserId: string, input: unknown): Promise<Result<string>>
 ```
 
 | 字段 | 规则 |
@@ -938,7 +958,7 @@ addAiAccountAction(input: unknown): Promise<Result<string>>
 删除账户，并把当前账户切到剩余账户中最近添加的一个。
 
 ```ts
-deleteAiAccountAction(id: unknown): Promise<Result>
+deleteAiAccountAction(expectedUserId: string, id: unknown): Promise<Result>
 ```
 
 - `id` 必须是 UUID，且属于当前用户。
@@ -950,7 +970,7 @@ deleteAiAccountAction(id: unknown): Promise<Result>
 切换当前使用的账户。
 
 ```ts
-setActiveAiAccountAction(id: unknown): Promise<Result>
+setActiveAiAccountAction(expectedUserId: string, id: unknown): Promise<Result>
 ```
 
 - 账户必须属于当前用户；成功后 `user_settings.ai_active_account_id` 更新。
@@ -960,7 +980,7 @@ setActiveAiAccountAction(id: unknown): Promise<Result>
 切换某个账户使用的模型。
 
 ```ts
-updateAiModelAction(input: unknown): Promise<Result>
+updateAiModelAction(expectedUserId: string, input: unknown): Promise<Result>
 ```
 
 | 字段 | 规则 |
@@ -975,7 +995,7 @@ updateAiModelAction(input: unknown): Promise<Result>
 重新读取该账户的可用模型，并在当前模型不在列表时回退到默认模型。
 
 ```ts
-refreshAiModelsAction(id: unknown): Promise<Result<string[]>>
+refreshAiModelsAction(expectedUserId: string, id: unknown): Promise<Result<string[]>>
 ```
 
 - 先扣 `ai-user` 配额，再请求 DeepSeek；返回最新的模型 ID 列表，同时写回 `ai_accounts.models`。
@@ -985,7 +1005,7 @@ refreshAiModelsAction(id: unknown): Promise<Result<string[]>>
 用指定账户已保存的 Key 与其当前模型调用一次最小请求。
 
 ```ts
-testAiAccountAction(id: unknown): Promise<Result>
+testAiAccountAction(expectedUserId: string, id: unknown): Promise<Result>
 ```
 
 - 先扣 `ai-user` 配额，再请求 DeepSeek。
@@ -1001,6 +1021,7 @@ testAiAccountAction(id: unknown): Promise<Result>
 
 ```ts
 generateSiteIntroAction(
+  expectedUserId: string,
   input: string | { url: string; content?: string },
 ): Promise<Result<string>>
 ```
@@ -1046,7 +1067,7 @@ generateSiteIntroAction(
 读取已保存的 Skill 快照或重新抓取详情，生成一句功能提炼。
 
 ```ts
-generateSkillIntroAction(input: unknown): Promise<Result<string>>
+generateSkillIntroAction(expectedUserId: string, input: unknown): Promise<Result<string>>
 ```
 
 | 字段 | 规则 |
@@ -1068,7 +1089,7 @@ generateSkillIntroAction(input: unknown): Promise<Result<string>>
 根据提示词或随记正文提取短标题，返回值只用于填入标题输入框。
 
 ```ts
-generateTitleAction(input: unknown): Promise<Result<string>>
+generateTitleAction(expectedUserId: string, input: unknown): Promise<Result<string>>
 ```
 
 | 字段 | 规则 |
@@ -1112,33 +1133,34 @@ generateTitleAction(input: unknown): Promise<Result<string>>
 
 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- |
-| `/login` | 公开 | 登录与注册。已登录访问会重定向 `/` |
+| `/login` | 公开 | 已登录访问返回合法 `next` 或 `/sites` |
 | `/` | 公开 | 重定向到 `/sites` |
 | `/save` | 需要登录 | Bookmarklet 落点页，预填标题与链接 |
 | `/sites` | 需要登录 | 网站收藏页。未登录重定向 `/login` |
-| `/skills` | 重定向 | 保留查询参数，跳转到 `/ai/skills` |
-| `/ai/skills` | 需要登录 | Skills 收藏页 |
-| `/ai/prompts` | 需要登录 | Prompt 库，接收保存的术语组合 |
-| `/ai/terms` | 需要登录 | AI 术语库，`requirePageUser()` 鉴权后加载 `term` 首屏 |
-| `/memos` | 需要登录 | 随记页。未登录跳 `/login?next=%2Fmemos`，登录后回到随记 |
+| `/skills`、`/ai` | 兼容入口 | 转入 `/ai/skills`，旧 Skills 链接保留有效筛选 |
+| `/ai/skills`、`/ai/prompts` | 需要登录 | Skills 与提示词收藏 |
+| `/ai/terms` | 需要登录 | AI 术语库，登录回跳保留有效的领域、视图与筛选 |
+| `/demo` | 公开 | 已配置演示账号时提供只读体验 |
+| `/verify`、`/forgot`、`/reset` | 公开 | 验证邮箱、申请密码重置与重置密码 |
+| `/memos` | 需要登录 | 登录后返回随记及已识别的筛选条件 |
 | `/me` | 需要登录 | 我的页面，进入 AI 设置时按需读取账户信息 |
 
-`/sites`、`/ai/skills`、`/ai/prompts`、`/ai/terms` 与 `/memos` 均为 `dynamic = "force-dynamic"`，每次请求都读取 Session 与数据库。`/memos` 依赖迁移 `0009`，该迁移已于 2026-11-28 在生产库执行并核验，见 `docs/database.md` §5。
+收藏、随记、个人和快速保存页面均依赖当前会话。数据结构以 [数据库迁移清单](database.md#5-迁移) 为准。
 
 ### 6.1 `GET /api/export`
 
-导出当前账号的全部数据，返回文件下载。
+从个人设置下载当前账号已同步的收藏和随记，链接随页面账号生成。
 
 ```ts
-GET /api/export?format=json   // 默认；完整备份
-GET /api/export?format=html   // Netscape 书签，只含网站收藏
+GET /api/export?format=json&expectedUserId=<UUID>
+GET /api/export?format=html&expectedUserId=<UUID>
 ```
 
 - Node runtime，`dynamic = "force-dynamic"`，不缓存。
-- 使用 `getSessionUser()` 鉴权；未登录或 Session 失效时 `redirect("/login")`。
-- 数据层调用 `exportCollection(userId)` 读取该账号全部收藏与文件夹；JSON 同时调用 `exportMemos(userId)` 读取全部状态的随记，不分页。HTML 不查询随记；所有读取均按当前 `userId` 隔离。
-- 响应头：`content-type` 为 `application/json` 或 `text/html`（UTF-8），`content-disposition: attachment; filename="collection-YYYY-MM-DD.json|html"`，`cache-control: no-store`。
-- JSON 结构：`{ version: 2, exportedAt, user: { email }, folders: [...], bookmarks: [...], memos: [...] }`。随记每项白名单为 id、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt，无记录时为 `[]`，未置顶的 pinnedAt 为 null。收藏和随记均**不输出 `userId`**；不含 `ai_accounts`、密钥或 Session。
+- 未登录跳转 `/login`，演示账号返回 403，页面账号缺失或不一致返回 401。
+- JSON 查询当前用户的所有文件夹、收藏和已同步随记。HTML 只查询网站与网站文件夹。一次下载用同一只读快照，全部查询成功并释放连接后才开始按行生成文件流，各表结果仍会驻留服务端内存。
+- 响应头：`content-type` 为 `application/json` 或 `text/html`（UTF-8），`content-disposition: attachment; filename="collection-YYYY-MM-DD.json|html"`，`cache-control: private, no-store, max-age=0`。
+- JSON 结构：`{ version: 2, exportedAt, user: { email }, folders: [...], bookmarks: [...], memos: [...] }`。随记每项白名单为 id、title、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt，无记录时为 `[]`，未置顶的 pinnedAt 为 null。收藏和随记均**不输出 `userId`**；不含 `ai_accounts`、密钥、Session、头像文件、待同步队列或草稿。
 - HTML 为 `<!DOCTYPE NETSCAPE-Bookmark-file-1>` 格式，`<H3>` 表示文件夹、`<A HREF ADD_DATE>` 表示书签；标题、文件夹名与 URL 做 HTML 转义。
 
 ### 6.2 交互读取路由
@@ -1147,26 +1169,29 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 
 | 路径 | 用途 | 详细契约 |
 | --- | --- | --- |
-| `/api/sites` | 网站预览、导入查重及抓取、本机书签 | §3.1、§3.11–§3.14 |
+| `/api/sites` | 网站预览、导入查重及抓取 | §3.1、§3.11–§3.12 |
 | `/api/collection` | 网站、Skills、Prompts 与术语的完整列表、分页和批选 ID | §3.15–§3.16、§3.19 |
 | `/api/skills` | 搜索、上游详情、保存状态、已收藏正文 | §4.1–§4.2、§4.6–§4.7 |
 | `/api/settings` | AI 账户与 Prompt | §5.2 |
 | `/api/memos` | 随记列表、统计和月历 | §8 |
 
-## 7. 后续接口规划
+### 6.3 `/api/avatar`
 
-按优先级排列，实际实现前需先更新本文档与 PRD：
+- `GET /api/avatar?v=<version>&expectedUserId=<UUID>` 读取本人头像，未登录或账号不匹配返回 401，没有上传头像返回 404。旧版 HTTP(S) 外链不经此接口。
+- `POST /api/avatar` 通过 `X-Expected-User-Id` 传递页面账号，使用 `multipart/form-data` 的 `file` 字段。服务端校验 PNG、JPEG、WebP 文件标识和 32 KiB 体积上限。账号不一致返回 401，演示写入返回 403，格式错误返回 400，超限返回 413。成功返回 `{ ok: true, avatarUrl }`，上传立即生效。
+- 两种响应均禁止缓存，图片响应附带 `nosniff`。
+
+## 7. 新增接口约定
+
+密码自助重置已通过邮件一次性链接实现，见 §2.5 和 §2.6。
 
 已完成：注册/登录限流、抓取配额、Bookmarklet 保存、元信息刷新、服务端分页与检索、标签管理、AI 生成备注与个人设置、数据导出。
 
-| 优先级 | 能力 | 说明 |
-| --- | --- | --- |
-| P2 | 密码自助重置 | 邮件一次性链接 |
 
 新增 Action 的约定：
 
 1. 函数所在文件使用 `"use server"`。
-2. 第一行调用 `requireUser()`，并用 `guard()` 包装。
+2. 受保护业务操作在 `guard()` 内调用 `requireWritableUser(expectedUserId)`，读取接口核验会话及页面账号。
 3. 输入用 zod 校验，不信任客户端类型。
 4. 数据访问层强制传入 `userId`。
 5. 返回 `{ ok, message? }`，不把底层异常直接暴露给客户端。
@@ -1174,17 +1199,17 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 
 ## 8. 随记接口（阶段 A / B）
 
-实现位于 `src/features/memos/actions.ts`。每个 Action 在 `guard({ scope: "memos.<name>" })` 内先调用 `requireUser()`，使用当前用户 id 访问 `src/server/db/memos.ts`；返回通用 `ActionResult`。
+实现位于 `src/features/memos/actions.ts`。Action 在 `guard()` 中核对页面账号，数据库只使用会话中的用户编号。
 
 | Action | 输入 | 成功返回 |
 | --- | --- | --- |
-| `createMemoAction(input)` | `{ body: string, sourceUrl?: string \| null, tags?: string[], status?: "note" \| "inbox" }`，默认 `note` | `{ ok: true, memo }` |
+| `createMemoAction(expectedUserId, input)` | `{ title?: string \| null, body: string, sourceUrl?: string \| null, tags?: string[], status?: "note" \| "inbox" }`，默认 `note` | `{ ok: true, memo }` |
 | `syncMemoAction(input)` | 创建字段加必填 `{ clientId: UUID, expectedUserId: UUID, createdAt: ISO datetime }`，时间允许时区 offset | `{ ok: true, memo }`，可能返回同编号已存在的云端最新记录 |
-| `updateMemoAction(id, input)` | UUID id 与 `{ body: string, sourceUrl?: string \| null, tags: string[] }` | `{ ok: true, memo }`；只更新内容 |
-| `setMemoStatusAction(id, status)` | UUID id 与 `"inbox" \| "done"`，目标记录必须原本为待办 | `{ ok: true, memo }` |
-| `setMemoPinnedAction(id, pinned)` | UUID id 与 boolean（运行时严格校验 unknown） | `{ ok: true, memo }`，包含服务端 pinnedAt |
-| `deleteMemoAction(id)` | UUID id | `{ ok: true }` |
-| `renameMemoTagAction(input)` | `{ type: "note" \| "todo", from: string, to: string }`，名称 trim 后 1–20 字符 | `{ ok: true, updated: number }`，同名不写库返回 0，目标已存在时合并 |
+| `updateMemoAction(expectedUserId, id, input)` | UUID id 与 `{ title?, body, sourceUrl?, tags, original? }` | `{ ok: true, memo }`，只更新内容 |
+| `setMemoStatusAction(expectedUserId, id, status)` | UUID id 与 `"inbox" \| "done"`，目标记录必须原本为待办 | `{ ok: true, memo }` |
+| `setMemoPinnedAction(expectedUserId, id, pinned)` | UUID id 与 boolean（运行时严格校验 unknown） | `{ ok: true, memo }`，包含服务端 pinnedAt |
+| `deleteMemoAction(expectedUserId, id)` | UUID id | `{ ok: true }` |
+| `renameMemoTagAction(expectedUserId, input)` | `{ type: "note" \| "todo", from: string, to: string }`，名称 trim 后 1–20 字符 | `{ ok: true, updated: number }`，同名不写库返回 0，目标已存在时合并 |
 
 ### 8.1 `GET /api/memos`
 
@@ -1192,7 +1217,7 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 
 | `mode` | `input` | 成功返回 |
 | --- | --- | --- |
-| `dataset` | 可省略 | `{ ok: true, items: Memo[] \| null, fetchedAt: number }`，当前账号最多 2,000 条时返回全部随记，超限返回 `null` 并回退分页。`fetchedAt` 为服务端毫秒时间戳，响应使用 `Cache-Control: private, no-store` |
+| `dataset` | 可省略 | `{ ok: true, items: Memo[] \| null, fetchedAt: number }`，当前账号最多 2,000 条且列表 JSON 不超过 2 MiB 时返回全部随记，超限返回 `null` 并回退分页。`fetchedAt` 为服务端毫秒时间戳，响应使用 `Cache-Control: private, no-store` |
 | `list` | `{ status?: "note" \| "inbox" \| "done", createdFrom?: string, createdBefore?: string, q?: string, tag?: string, tagType?: "note" \| "todo", offset: number }`，q trim 后最多 120 字符，offset 为 0–100000 的整数 | `{ ok: true, items, total }`，固定每页 20 条；`total` 为匹配筛选的数量 |
 | `summary` | `{ createdFrom: string, createdBefore: string }`，设备本地当天的 ISO 起止时间 | `{ ok: true, totals: { note, inbox, done, today }, tags }`，与当前列表搜索、标签及分页无关 |
 | `days` | `{ createdFrom: string, createdBefore: string, timeZone: string }`，本地月初到下月月初的 ISO 半开区间与设备时区 | `{ ok: true, days: [{ date: "YYYY-MM-DD", inbox, total }], firstCreatedAt: string \| null }`，日期无记录时省略该行，无随记时 `firstCreatedAt` 为 `null` |
@@ -1201,16 +1226,16 @@ GET /api/export?format=html   // Netscape 书签，只含网站收藏
 
 `tags` 摘要为 `{ type: "note" | "todo", name: string, count: number }[]`，note 仅笔记，todo 包含待处理与已完成。查询有 status 时按该状态限定，否则 tag 与 tagType 共同限定；没有 tagType 的旧链接仍跨类型匹配同名标签。重命名先鉴权并校验类型/名称，只更新当前用户本组已同步记录，不接收客户端 userId。客户端遇到本机该类型队列未清空时先提示同步；失败走 notifyFailure 且保留弹窗输入。
 
-`memo` 包含 id、userId、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
+`memo` 包含 id、userId、title、body、sourceUrl、tags、status、doneAt、pinnedAt、createdAt、updatedAt；日期序列化为 ISO 字符串，可空时间为 `null`。
 
-- 新建 UI 经本机队列调用 `syncMemoAction`；保留原 `createMemoAction` 的签名与行为。同步入口先 `requireUser()`，校验 UUID、创建时间与既有创建 schema，`expectedUserId` 仅用于与会话核对，不作为授权来源。不一致返回 `UNAUTHENTICATED`，不写库；真正 userId 始终来自会话。
+- 新建 UI 经本机队列调用 `syncMemoAction`，先校验同步对象，再使用对象内的 `expectedUserId` 与会话核对。不一致时返回 `UNAUTHENTICATED`，不会写入。`createMemoAction` 与其他写操作一样在第一参数传页面账号。
 - 同一 `clientId` 插入冲突后只按 `(id,userId)` 返回当前云端记录，不重复插入、不覆盖云端编辑；无法取回时返回编号冲突提示。格式错误提示导出本机备份后检查，其他异常由 guard 返回“云端暂时无法同步，本机记录已保留，请稍后重试”。客户端保留失败队列、暂停失效会话并提供手动重试；请求超时不代表数据库一定未写入，后续必须沿用同一编号。
 
-- 正文保留原文与换行，不能全为空白，最多 5000 字符；标签最多 8 个，每个 trim 后 1–20 字符。正文中的 `#xxx` 不会转为标签。
+- 标题可空，至多 120 字符。正文保留原文与换行，不能全为空白，最多 5000 字符；标签最多 8 个，每个 trim 后 1–20 字符。正文中的 `#xxx` 不会转为标签。
 - 创建时只有未传 `sourceUrl` 才从正文提取第一个 http(s) 链接；显式 `null` / 空字符串表示不设来源。来源通过 `normalizeUrl` 规范化，非法来源视为空；不抓取网页。传入来源字符串的长度上限为 2000 字符。
 - 类型独立于主题标签：`note` 为笔记，`inbox` 为待处理待办，`done` 为已完成待办。新建默认 note、可显式传 inbox，拒绝直接创建 done；旧记录不重写。笔记与待办不互转，状态接口拒绝目标 note，SQL 同时限定原记录 status 在 inbox/done 内，不能通过旧请求把笔记改为待办。
-- 更新只保存正文、来源、标签与 `updatedAt`，旧请求附带的 status 作为多余字段忽略，不传入数据层；记录类型、状态、完成时间、置顶时间保持。待办独立切换到 done 时写入完成时间，重新打开/撤销完成为 inbox 时清空 `doneAt`，同时更新 `updatedAt`；保留正文、来源、标签与创建时间。删除为硬删除，客户端使用 `Confirm` 确认。
-- 更新、状态切换、删除同时匹配 `(id, userId)`，缺失或属于他人的 id 均返回“这条随记不存在或已删除”；不泄露归属。
+- 更新只保存标题、正文、来源、标签与 `updatedAt`，旧请求附带的 status 作为多余字段忽略，不传入数据层；记录类型、状态、完成时间、置顶时间保持。待办独立切换到 done 时写入完成时间，重新打开/撤销完成为 inbox 时清空 `doneAt`，同时更新 `updatedAt`；保留正文、来源、标签与创建时间。删除为硬删除，客户端使用 `Confirm` 确认。
+- 更新、状态切换和删除同时匹配 `(id, userId)`。编辑端传入 `original: { title, body, sourceUrl, tags }`，原内容变更或条目不存在时返回 `{ ok: false, conflict: true, message }`。目标内容已相同的重试仍可成功，独立的置顶和待办状态变动不造成正文冲突。
 - 首屏标签建议由服务端页面调用 `listMemoTags(userId)` 读取；成功写入后，以及挂载时设备当天区间与服务端 `initialToday`（Asia/Shanghai 当天）不同时，客户端用 `summary` 更新统计与标签。服务端并行查询会话用户的笔记、待办、已完成及区间内记录数（`countMemoTotals`）和全部标签。标签按次数降序、名称升序。
 - 列表省略 `status` 时查询三种状态；省略时间区间时不限制日期。`createdFrom` / `createdBefore` 必须同时提供且为合法 ISO 时间、起点早于终点，查询条件为 `created_at >= createdFrom AND created_at < createdBefore`。今日区间由设备本地日历边界转换，使用下一日零点而非固定增加 24 小时。
 - `q` trim 后最多 120 字符，在正文和来源链接做 `ilike %关键词%`，空白时不加关键词条件；`%` / `_` 保留 SQL 通配符语义。`tag` trim 后为 1–20 字符，按数组成员精确匹配，可与状态和关键词组合。列表与计数使用相同条件。服务端在查询前拒绝超长 `q`、超限或非法 `offset`。

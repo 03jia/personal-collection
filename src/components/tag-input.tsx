@@ -106,18 +106,19 @@ export function TagInput({
         placeholder={limitReached ? `已达 ${maxTags} 个上限` : placeholder}
         onChange={(event) => updateDraft(event.target.value)}
         onKeyDown={handleKeyDown}
-        onBlur={() => {
-          if (commitOnBlur && draft.trim()) {
-            addTag(draft);
-          }
-        }}
         className="pc-tag-input-field"
       />
     </div>
   );
 
   return (
-    <div className={cn("min-w-0", className)}>
+    <div
+      className={cn("min-w-0", className)}
+      onBlur={event => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        if (commitOnBlur && draft.trim()) addTag(draft);
+      }}
+    >
       {showAddButton ? (
         <div className="flex items-start gap-2">
           {inputBox}
@@ -125,6 +126,7 @@ export function TagInput({
             type="button"
             className="btn btn-secondary shrink-0"
             disabled={disabled || limitReached || !draft.trim()}
+            onMouseDown={event => event.preventDefault()}
             onClick={() => addTag(draft)}
           >
             添加
@@ -134,7 +136,7 @@ export function TagInput({
         inputBox
       )}
 
-      {hint && <p className="mt-1.5 text-[11px] text-muted/75">{hint}</p>}
+      {hint && <p className="mt-1.5 text-[11px] text-muted">{hint}</p>}
 
       {!limitReached && visibleSuggestions.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -143,6 +145,7 @@ export function TagInput({
               key={item}
               type="button"
               disabled={disabled}
+              onMouseDown={event => event.preventDefault()}
               onClick={() => addTag(item)}
               className="pc-tag pc-tag--suggestion"
               title={item}

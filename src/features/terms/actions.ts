@@ -56,9 +56,9 @@ async function termFields(userId: string, input: unknown, id?: string) {
   return { ok: true as const, data: { ...parsed.data, externalId } };
 }
 
-export async function createTermAction(input: unknown) {
+export async function createTermAction(expectedUserId: string, input: unknown) {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const fields = await termFields(user.id, input);
     if (!fields.ok) return fields;
     const bookmark = await createBookmark({
@@ -70,9 +70,9 @@ export async function createTermAction(input: unknown) {
   });
 }
 
-export async function updateTermAction(id: string, input: unknown) {
+export async function updateTermAction(expectedUserId: string, id: string, input: unknown) {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     if (!idSchema.safeParse(id).success) return { ok: false as const, message: "术语不存在" };
     const fields = await termFields(user.id, input, id);
     if (!fields.ok) return fields;
@@ -83,9 +83,9 @@ export async function updateTermAction(id: string, input: unknown) {
   });
 }
 
-export async function importTermsAction(input: unknown) {
+export async function importTermsAction(expectedUserId: string, input: unknown) {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = importSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "请检查术语内容和领域路径，每次可导入 1–100 条" };
     const result = await importTerms({

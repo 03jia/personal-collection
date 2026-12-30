@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { DEMO_READONLY_MESSAGE, isDemoReadOnlyError } from "@/server/auth/demo";
 import { getSessionUser, requireWritableUser } from "@/server/auth/session";
 import { getUserAvatar, saveUploadedAvatar } from "@/server/db/user-settings";
+import { ACCOUNT_CHANGED } from "@/lib/read-api";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -40,7 +41,7 @@ function detectImageMime(buf: Buffer): AvatarMime | null {
   return null;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json(
@@ -49,6 +50,9 @@ export async function GET() {
     );
   }
 
+  if (new URL(request.url).searchParams.get("expectedUserId") !== user.id) {
+    return NextResponse.json(ACCOUNT_CHANGED, { status: 401, headers: NO_STORE_HEADERS });
+  }
   const avatar = await getUserAvatar(user.id);
   if (!avatar) {
     return NextResponse.json(
@@ -62,7 +66,7 @@ export async function GET() {
     status: 200,
     headers: {
       "content-type": avatar.mime,
-      "cache-control": "private, max-age=31536000, immutable",
+      ...NO_STORE_HEADERS,
       "x-content-type-options": "nosniff",
     },
   });
@@ -71,8 +75,11 @@ export async function GET() {
 export async function POST(request: Request) {
   let user: Awaited<ReturnType<typeof requireWritableUser>>;
   try {
-    user = await requireWritableUser();
+    user = await requireWritableUser(request.headers.get("X-Expected-User-Id") ?? "");
   } catch (error) {
+    if (error instanceof Error && error.message === "ACCOUNT_CHANGED") {
+      return NextResponse.json(ACCOUNT_CHANGED, { status: 401, headers: NO_STORE_HEADERS });
+    }
     if (isDemoReadOnlyError(error)) {
       return NextResponse.json(
         { ok: false, code: "DEMO_READ_ONLY", message: DEMO_READONLY_MESSAGE },
@@ -85,6 +92,13 @@ export async function POST(request: Request) {
     );
   }
 
+  // 在解析 multipart 之前拦下明显超限的请求，留出文件名与分隔符开销。
+  if (Number(request.headers.get("content-length")) > MAX_AVATAR_BYTES + 8192) {
+    return NextResponse.json(
+      { ok: false, message: "头像文件不能超过 32 KB" },
+      { status: 413, headers: NO_STORE_HEADERS },
+    );
+  }
   const formData = await request.formData().catch(() => null);
   const file = formData?.get("file");
   if (!(file instanceof Blob) || file.size <= 0) {

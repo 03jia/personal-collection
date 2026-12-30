@@ -298,6 +298,10 @@
   color: color-mix(in srgb, var(--muted) 85%, var(--ink));
 }
 
+.global-search-row:is([data-active="true"], :focus-visible) .global-search-detail {
+  color: color-mix(in srgb, var(--muted) 78%, var(--ink));
+}
+
 .global-search-row mark {
   background: transparent;
   color: var(--accent);

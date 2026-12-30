@@ -9,6 +9,7 @@ export function NoteField({
   onChange,
   onGenerate,
   generating,
+  disabled = false,
   placeholder,
   hint,
 }: {
@@ -16,6 +17,7 @@ export function NoteField({
   onChange: (value: string) => void;
   onGenerate: () => void;
   generating: boolean;
+  disabled?: boolean;
   placeholder?: string;
   hint?: string;
 }) {
@@ -27,7 +29,7 @@ export function NoteField({
         <label className="form-label" htmlFor={id}>
           备注
         </label>
-        <span className="text-[11px] text-muted/70">可拖动拉伸 · 最多 2000 字</span>
+        <span className="text-[11px] text-muted">可拖动拉伸 · 最多 2000 字</span>
       </div>
       <div className="relative">
         <textarea
@@ -36,6 +38,9 @@ export function NoteField({
           onChange={(event) => onChange(event.target.value)}
           rows={4}
           maxLength={2000}
+          disabled={disabled}
+          readOnly={generating}
+          aria-busy={generating}
           placeholder={placeholder}
           className={cn(
             "field h-auto min-h-[8rem] max-h-[45vh] resize-y py-3 pr-11 leading-relaxed",
@@ -44,7 +49,7 @@ export function NoteField({
         <button
           type="button"
           onClick={onGenerate}
-          disabled={generating}
+          disabled={disabled || generating}
           aria-label="AI 生成备注"
           title="AI 生成备注"
           className="icon-button absolute bottom-2 right-2 text-muted hover:text-ink disabled:opacity-45"

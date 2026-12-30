@@ -13,6 +13,20 @@ function ControlledTagInput(
 }
 
 describe("TagInput", () => {
+  it.each(["pointer", "keyboard"])("commits a suggestion instead of its prefix with %s", async mode => {
+    const user = userEvent.setup();
+    render(<ControlledTagInput commitOnBlur suggestions={["阅读"]} />);
+    await user.type(screen.getByRole("textbox"), "阅");
+    if (mode === "pointer") await user.click(screen.getByRole("button", { name: "阅读" }));
+    else {
+      await user.tab();
+      await user.keyboard("{Enter}");
+    }
+    expect(screen.getByRole("button", { name: "移除标签 阅读" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "移除标签 阅" })).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue("");
+  });
+
   it("adds tags on Enter, English comma, and Chinese comma, and deduplicates", async () => {
     const user = userEvent.setup();
     render(<ControlledTagInput id="tags" />);

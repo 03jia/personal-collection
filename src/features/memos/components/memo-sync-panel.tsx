@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import { CloudIcon } from "@/components/icons";
 import { notifyFailure } from "@/lib/action-feedback";
-import { listLocalMemos, type LocalMemoRecord } from "../local-outbox";
+import { readLocalMemoQueue, type LocalMemoRecord } from "../local-outbox";
 
 /**
  * 顶部栏右侧的同步状态点（随记步骤 2）：静止 = 已全部同步，呼吸 = 本机有待同步记录，
  * 陶土色 = 同步失败、已暂停或本机存储异常。点开浮层可立即同步、导出本机备份或重新登录。
  * 待同步记录本身显示在正文顶部「仅保存在此设备」分组里。
  */
-export function MemoSyncStatus({ userId, records, ready, error, paused, syncingId, onRetry }: {
-  userId: string; records: LocalMemoRecord[]; ready: boolean; error: string | null;
+export function MemoSyncStatus({ userId, records, damagedCount = 0, ready, error, paused, syncingId, onRetry }: {
+  userId: string; records: LocalMemoRecord[]; damagedCount?: number; ready: boolean; error: string | null;
   paused: boolean; syncingId: string | null; onRetry: (id?: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -19,6 +20,7 @@ export function MemoSyncStatus({ userId, records, ready, error, paused, syncingI
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const hasBackup = records.length + damagedCount > 0;
   const failed = Boolean(error) || paused || records.some((row) => row.error);
   const tone = failed ? "failed" : !ready || syncingId !== null || records.length > 0 ? "busy" : "idle";
   const summary = !ready ? "正在读取本机记录…" : error ? "本机存储需要检查"
@@ -33,12 +35,30 @@ export function MemoSyncStatus({ userId, records, ready, error, paused, syncingI
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
+  // 操作按钮可能在提交后立即禁用或移除。先把焦点留在同步区，Esc 仍可关闭浮层。
+  function retry() {
+    triggerRef.current?.focus({ preventScroll: true });
+    onRetry();
+  }
+
   async function backup() {
+    triggerRef.current?.focus({ preventScroll: true });
     setExporting(true);
     try {
-      const current = await listLocalMemos(userId);
-      const blob = new Blob([JSON.stringify({ version: 1, type: "memos-local-outbox", exportedAt: new Date().toISOString(),
-        records: current.map((row) => row.memo) }, null, 2)], { type: "application/json" });
+      const { records, damagedRecords, unverified } = await readLocalMemoQueue(userId);
+      if (unverified) notifyFailure({ message: "部分记录无法确认所属账号，未计入备份。" });
+      if (records.length + damagedRecords.length === 0) {
+        if (!unverified) toast.info("当前没有可导出的本机记录");
+        return;
+      }
+      const content = {
+        version: 1,
+        type: "memos-local-outbox",
+        exportedAt: new Date().toISOString(),
+        records: records.map((row) => row.memo),
+        damagedRecords: damagedRecords.length ? damagedRecords : undefined,
+      };
+      const blob = new Blob([JSON.stringify(content, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -88,7 +108,7 @@ export function MemoSyncStatus({ userId, records, ready, error, paused, syncingI
           <p className="memo-sync-popover-title">{summary}</p>
           {error && (
             <p role="alert" className="text-accent">
-              {error} <button type="button" className="underline" onClick={() => onRetry()}>重新检查</button>
+              {error} <button type="button" className="underline" onClick={retry}>重新检查</button>
             </p>
           )}
           {records.length > 0 && (
@@ -98,12 +118,12 @@ export function MemoSyncStatus({ userId, records, ready, error, paused, syncingI
           {ready && !error && records.length === 0 && (
             <p className="memo-sync-note">新记录先存进本机，再自动上传云端。</p>
           )}
-          {(records.length > 0 || paused) && (
+          {(hasBackup || paused) && (
             <div className="memo-sync-actions">
               {records.length > 0 && !paused && (
-                <button type="button" className="btn btn-secondary btn-sm" disabled={syncingId !== null} onClick={() => onRetry()}>立即同步</button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={syncingId !== null} onClick={retry}>立即同步</button>
               )}
-              {records.length > 0 && (
+              {hasBackup && (
                 <button type="button" className="btn btn-secondary btn-sm" disabled={exporting} onClick={() => void backup()}>导出本机备份</button>
               )}
               {paused && <a className="btn btn-secondary btn-sm" href="/login?next=%2Fmemos">重新登录</a>}

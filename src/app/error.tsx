@@ -15,7 +15,7 @@ export default function ErrorPage({
   const [retrying, startTransition] = useTransition();
 
   useEffect(() => {
-    console.error(error);
+    console.error("[page] render failed", { digest: error.digest });
   }, [error]);
 
   function handleRetry() {
@@ -33,7 +33,7 @@ export default function ErrorPage({
         </span>
         <h1 className="mt-5 text-[17px] font-medium tracking-[-0.01em]">页面出了点问题</h1>
         <p className="mt-2 max-w-[24rem] text-[13.5px] leading-relaxed text-muted">
-          可能是网络或服务暂时不可用。你的收藏没有受影响。
+          请检查网络后重试。如果刚刚提交了修改，请先核对保存结果。
         </p>
         {error.digest && (
           <p className="mt-3 font-mono text-xs text-muted">错误编号 {error.digest}</p>

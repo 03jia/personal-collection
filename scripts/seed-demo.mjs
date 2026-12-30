@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync } from "node:crypto";
 import { Pool } from "pg";
+import { databaseConnectionString } from "../src/server/db/connection.mjs";
 
 const rawDatabaseUrl =
   process.env.DATABASE_URL ?? process.env.POSTGRES_URL_NON_POOLING ?? process.env.POSTGRES_URL;
@@ -428,14 +429,7 @@ function daysAgoDate(days) {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 }
 
-const url = new URL(rawDatabaseUrl);
-url.searchParams.delete("sslmode");
-url.searchParams.delete("uselibpqcompat");
-const isLocalHost = url.hostname === "localhost" || url.hostname === "127.0.0.1";
-const pool = new Pool({
-  connectionString: url.toString(),
-  ssl: isLocalHost ? false : { rejectUnauthorized: false },
-});
+const pool = new Pool({ connectionString: databaseConnectionString(rawDatabaseUrl) });
 
 const client = await pool.connect();
 try {

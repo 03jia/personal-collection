@@ -18,7 +18,7 @@ function splitNames(value: string) {
   return [...new Set(value.split(/[,，、;；\n]/).map(name => name.trim()).filter(Boolean))];
 }
 
-export function TermEditorDialog({ term, known, folders, defaultFolder, defaultTag, suggestions, onFoldersChanged, onClose, onSaved }: {
+export function TermEditorDialog({ userId, term, known, folders, defaultFolder, defaultTag, suggestions, onFoldersChanged, onClose, onSaved }: {
   term: Bookmark | null;
   known: Bookmark[];
   folders: Folder[];
@@ -26,6 +26,7 @@ export function TermEditorDialog({ term, known, folders, defaultFolder, defaultT
   defaultTag: string | null;
   suggestions: string[];
   onFoldersChanged: () => void;
+  userId: string;
   onClose: () => void;
   onSaved: (item: Bookmark) => void;
 }) {
@@ -73,7 +74,7 @@ export function TermEditorDialog({ term, known, folders, defaultFolder, defaultT
   }
 
   async function createFolder(name: string) {
-    const result = await createFolderAction("term", name, parentId).catch(() =>
+    const result = await createFolderAction(userId, "term", name, parentId).catch(() =>
       ({ ok: false as const, message: "创建领域失败，请重试" }));
     if (!result.ok) {
       notifyFailure(result);
@@ -116,7 +117,7 @@ export function TermEditorDialog({ term, known, folders, defaultFolder, defaultT
     lock.current = true;
     setSaving(true);
     try {
-      const result = term ? await updateTermAction(term.id, input) : await createTermAction(input);
+      const result = term ? await updateTermAction(userId, term.id, input) : await createTermAction(userId, input);
       if (!result.ok) return notifyFailure(result);
       toast.success(term ? "已保存修改" : `已创建「${result.bookmark.title}」`);
       onSaved(result.bookmark);

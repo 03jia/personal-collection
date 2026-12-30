@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { broadcastChange } from "@/lib/cache-sync";
 import type { useCollectionDataset } from "./use-collection-dataset";
 import { notifyFailure } from "@/lib/action-feedback";
 import { UNFILED, collectSubtreeIds, folderPathOf } from "@/features/collection/folders";
 import type { CollectionKind } from "@/lib/kinds";
-import type { Bookmark, Folder } from "@/server/db/bookmarks";
+import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { deleteBookmarksAction, moveBookmarksAction } from "@/features/sites/actions";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 
@@ -31,6 +31,7 @@ export function useFolderNavigation(folders: Folder[], folder: string | null) {
 export function useBookmarkSelection({
   kind,
   userId,
+  sort,
   patch,
   folders,
   clearSelectingOnDelete = false,
@@ -38,16 +39,45 @@ export function useBookmarkSelection({
   onChanged,
 }: {
   kind: CollectionKind;
-  userId?: string;
+  userId: string;
+  sort?: SortKey;
   patch?: ReturnType<typeof useCollectionDataset>["patch"];
   folders: Folder[];
   clearSelectingOnDelete?: boolean;
   onDeleted?: (ids: string[]) => void;
   onChanged: () => void | Promise<void>;
 }) {
+  const titleOrderDirty = useRef(false);
+  useEffect(() => {
+    if (sort !== "title" || !titleOrderDirty.current) return;
+    titleOrderDirty.current = false;
+    void onChanged();
+  }, [sort, onChanged]);
+
   function saved(bookmark?: Bookmark) {
-    if (userId) broadcastChange(userId, kind);
-    if (bookmark && patch?.(items => [bookmark, ...items.filter(item => item.id !== bookmark.id)])) return;
+    broadcastChange(userId, kind);
+    if (bookmark && patch) {
+      let orderChanged = false;
+      const change = patch(items => {
+        const index = items.findIndex(item => item.id === bookmark.id);
+        // 未改名时保留数据库的标题顺序。新增、改名后以数据库的排序规则复核。
+        if (index >= 0 && items[index].title === bookmark.title) {
+          return items.map((item, i) => i === index ? bookmark : item);
+        }
+        const next = items.filter(item => item.id !== bookmark.id);
+        orderChanged = next.length > 0;
+        const at = next.findIndex(item => item.title > bookmark.title ||
+          (item.title === bookmark.title && item.id > bookmark.id));
+        next.splice(at < 0 ? next.length : at, 0, bookmark);
+        return next;
+      });
+      const missingFolder = bookmark.folderId && !folders.some(folder => folder.id === bookmark.folderId);
+      if (change && !missingFolder && !(orderChanged && sort === "title")) {
+        if (orderChanged) titleOrderDirty.current = true;
+        return;
+      }
+    }
+    titleOrderDirty.current = false;
     if (!patch) clearCollectionCache();
     return onChanged();
   }
@@ -56,7 +86,7 @@ export function useBookmarkSelection({
     if (failedAt === undefined) {
       change?.commit();
       if (change) {
-        if (userId) broadcastChange(userId, kind);
+        broadcastChange(userId, kind);
         return;
       }
     } else {
@@ -109,7 +139,7 @@ export function useBookmarkSelection({
     let deleted = 0;
     for (let index = 0; index < ids.length; index += 500) {
       const chunk = ids.slice(index, index + 500);
-      const result = await deleteBookmarksAction(kind, chunk).catch(() => ({
+      const result = await deleteBookmarksAction(userId, kind, chunk).catch(() => ({
         ok: false as const, message: "删除失败，请重试",
       }));
       if (!result.ok) {
@@ -135,7 +165,7 @@ export function useBookmarkSelection({
       ? { ...item, folderId, updatedAt } : item), true);
     let moved = 0;
     for (let index = 0; index < ids.length; index += 500) {
-      const result = await moveBookmarksAction(kind, ids.slice(index, index + 500), folderId).catch(() => ({
+      const result = await moveBookmarksAction(userId, kind, ids.slice(index, index + 500), folderId).catch(() => ({
         ok: false as const, message: "移动失败，请重试",
       }));
       if (!result.ok) {

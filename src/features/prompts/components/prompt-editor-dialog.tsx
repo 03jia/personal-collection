@@ -16,7 +16,8 @@ import { notifyFailure } from "@/lib/action-feedback";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { createPromptAction, updatePromptAction } from "../actions";
 
-export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag, suggestions, onFoldersChanged, onClose, onSaved }: {
+export function PromptEditorDialog({ userId, prompt, folders, defaultFolder, defaultTag, suggestions, onFoldersChanged, onClose, onSaved }: {
+  userId: string;
   prompt: Bookmark | null;
   folders: Folder[];
   defaultFolder: string | null;
@@ -72,7 +73,7 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
     setGenerating(true);
     setError("");
     try {
-      const result = await generateTitleAction({ kind: "prompt", content: body });
+      const result = await generateTitleAction(userId, { kind: "prompt", content: body });
       if (!mounted.current) return;
       if (!result.ok) return notifyFailure(result);
       if (!result.value) return notifyFailure({ message: "未提取到标题，请手动填写" });
@@ -94,7 +95,7 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
 
   async function createFolder(name: string) {
     try {
-      const result = await createFolderAction("prompt", name, parentId);
+      const result = await createFolderAction(userId, "prompt", name, parentId);
       if (!result.ok) return result;
       setCreated(items => [...items, { id: result.id, name, parentId, position: options.length, count: 0 }]);
       setFolderId(result.id);
@@ -119,7 +120,10 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
     const pending = draft.trim();
     const input = { title, body, folderId, tags: pending && !tags.includes(pending) ? [...tags, pending] : tags };
     try {
-      const result = prompt ? await updatePromptAction(prompt.id, input) : await createPromptAction(input);
+      const result = prompt ? await updatePromptAction(userId, prompt.id, {
+        ...input,
+        original: { title: prompt.title, note: prompt.note, tags: prompt.tags, folderId: prompt.folderId },
+      }) : await createPromptAction(userId, input);
       if (!result.ok) {
         notifyFailure(result);
         return;
@@ -143,7 +147,7 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
       onBackdropClick={saving ? undefined : requestClose}
     >
       <form className="modal-panel sheet-in prompt-dialog prompt-editor" noValidate onSubmit={submit} aria-busy={saving}>
-        <header>
+        <header role="presentation">
           <h2 className="modal-title" id="prompt-editor-title">{prompt ? "编辑 Prompt" : "新建 Prompt"}</h2>
           <button type="button" className="icon-button" aria-label="关闭" disabled={saving} onClick={requestClose}><CloseIcon size={18} /></button>
         </header>
@@ -200,7 +204,7 @@ export function PromptEditorDialog({ prompt, folders, defaultFolder, defaultTag,
           </div>
           </fieldset>
         </div>
-        <footer>
+        <footer role="presentation">
           {error && <span role="alert" className="text-sm text-accent">{error}</span>}
           <button type="button" className="btn btn-secondary ml-auto" disabled={saving} onClick={requestClose}>取消</button>
           <button type="submit" className="btn btn-primary" disabled={saving || generating}>{saving ? "保存中…" : "保存"}</button>

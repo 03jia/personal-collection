@@ -24,6 +24,7 @@ export function MemoTagNavMenu(props: {
     <HoverMenu
       label="标签"
       ariaLabel="标签"
+      buttonGroup
       align="end"
       // 视图胶囊已占用选中背景；标签筛选只用文字强调，避免两个共享 layoutId 同时出现。
       triggerClassName={props.tag ? "is-filtered" : undefined}
@@ -85,7 +86,7 @@ function MemoTagMenuBody({
   }
 
   return (
-    <div role="menu" aria-label="随记标签列表" className="tag-menu">
+    <div role="group" data-button-group="" aria-label="随记标签列表" className="tag-menu">
       {!scopedType && (
         <div className="memo-tag-categories mb-2" role="group" aria-label="标签分类">
           {(

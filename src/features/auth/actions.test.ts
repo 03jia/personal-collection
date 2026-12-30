@@ -512,9 +512,17 @@ describe("session changes clear the client router cache", () => {
   });
 
   it("logout", async () => {
-    await settle(() => runLogout());
+    getSessionUserMock.mockResolvedValueOnce({ id: "user-1", email: "u@example.com" });
+    await settle(() => runLogout("user-1"));
     expect(destroySessionMock).toHaveBeenCalledTimes(1);
     expectLayoutRevalidatedBeforeRedirect();
+  });
+
+  it("does not end the new account's session when an old tab logs out", async () => {
+    getSessionUserMock.mockResolvedValueOnce({ id: "user-2", email: "u@example.com" });
+    await settle(() => runLogout("user-1"));
+    expect(destroySessionMock).not.toHaveBeenCalled();
+    expect(redirectMock).toHaveBeenCalledWith("/me");
   });
 });
 

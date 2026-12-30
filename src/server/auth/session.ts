@@ -72,8 +72,11 @@ export async function requireUser(): Promise<SessionUser> {
   return user;
 }
 
-export async function requireWritableUser(): Promise<SessionUser> {
-  return assertWritableUser(await requireUser());
+/** 页面账号只用于核对。授权和写入归属始终来自服务器会话。 */
+export async function requireWritableUser(expectedUserId: string): Promise<SessionUser> {
+  const user = await requireUser();
+  if (user.id !== expectedUserId) throw new Error("ACCOUNT_CHANGED");
+  return assertWritableUser(user);
 }
 
 /** 重置密码后让该账号在所有设备上的 Session 失效。 */

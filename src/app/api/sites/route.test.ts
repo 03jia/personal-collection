@@ -21,6 +21,8 @@ vi.mock("@/features/sites/preview", () => ({
 
 import { GET } from "./route";
 
+const owner = "11111111-1111-4111-8111-111111111111";
+const other = "22222222-2222-4222-8222-222222222222";
 const path = "https://collection.example/api/sites";
 const site = {
   url: "https://example.com/final",
@@ -31,9 +33,9 @@ const site = {
   coverUrl: null,
 };
 
-function request(input: unknown) {
+function request(input: object) {
   return new Request(path, {
-    headers: { "X-Collection-Query": encodeURIComponent(JSON.stringify(input)) },
+    headers: { "X-Collection-Query": encodeURIComponent(JSON.stringify({ expectedUserId: owner, ...input })) },
   });
 }
 
@@ -41,13 +43,22 @@ describe("GET /api/sites", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.stubEnv("VERCEL", "");
-    mocks.requireUser.mockResolvedValue({ id: "user-1" });
+    mocks.requireUser.mockResolvedValue({ id: owner });
     mocks.quota.mockResolvedValue(true);
     mocks.preview.mockResolvedValue(site);
     mocks.findExisting.mockResolvedValue([]);
   });
 
   afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["existing", "preview", "importMeta"])("blocks stale %s requests before lookup, fetch or quota", async op => {
+    const response = await GET(request({ op, expectedUserId: other, url: site.url, urls: [site.url] }));
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ code: "UNAUTHENTICATED", message: expect.stringContaining("刷新") });
+    expect(mocks.findExisting).not.toHaveBeenCalled();
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.quota).not.toHaveBeenCalled();
+  });
 
   it("requires authentication before accessing data or consuming quota", async () => {
     mocks.requireUser.mockRejectedValue(new Error("UNAUTHENTICATED"));
@@ -71,7 +82,7 @@ describe("GET /api/sites", () => {
 
     expect(response.headers.get("cache-control")).toContain("private, no-store");
     expect(await response.json()).toEqual({ ok: true, existing: ["https://example.com/a"] });
-    expect(mocks.findExisting).toHaveBeenCalledWith("user-1", "site", ["https://example.com/a"]);
+    expect(mocks.findExisting).toHaveBeenCalledWith(owner, "site", ["https://example.com/a"]);
   });
 
   it("requires the input header and rejects excess or malformed URLs", async () => {
@@ -91,7 +102,7 @@ describe("GET /api/sites", () => {
     const response = await GET(request({ op: "preview", url: " https://example.com/ " }));
     expect(await response.json()).toEqual({ ok: true, preview: site });
     expect(mocks.preview).toHaveBeenCalledWith("https://example.com/");
-    expect(mocks.quota).toHaveBeenCalledWith("user-1");
+    expect(mocks.quota).toHaveBeenCalledWith(owner);
 
     mocks.preview.mockRejectedValueOnce(new mocks.PreviewError("不能抓取本机或内网地址"));
     const failed = await GET(request({ op: "preview", url: "https://example.com/" }));
@@ -107,7 +118,7 @@ describe("GET /api/sites", () => {
     mocks.preview.mockResolvedValueOnce(site).mockRejectedValueOnce(new Error("upstream raw error"));
     const response = await GET(request({ op: "importMeta", urls }));
 
-    expect(mocks.quota).toHaveBeenCalledWith("user-1", 2);
+    expect(mocks.quota).toHaveBeenCalledWith(owner, 2);
     expect(await response.json()).toEqual({
       ok: true,
       results: [{ ...site, url: urls[0], failed: false }, { url: urls[1], failed: true }],
@@ -133,12 +144,12 @@ describe("GET /api/sites", () => {
 
   it("blocks external preview and batch import metadata for demo accounts", async () => {
     mocks.requireUser.mockResolvedValue({
-      id: "demo-1",
+      id: other,
       email: "demo@example.com",
       isDemo: true,
     });
 
-    const previewRes = await GET(request({ op: "preview", url: "https://example.com/" }));
+    const previewRes = await GET(request({ op: "preview", expectedUserId: other, url: "https://example.com/" }));
     expect(await previewRes.json()).toEqual({
       ok: false,
       message: "演示模式仅支持浏览，无法保存修改",
@@ -146,6 +157,7 @@ describe("GET /api/sites", () => {
 
     const importMetaRes = await GET(request({
       op: "importMeta",
+      expectedUserId: other,
       urls: ["https://example.com/a", "https://example.com/b"],
     }));
     expect(await importMetaRes.json()).toEqual({

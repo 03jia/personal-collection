@@ -205,7 +205,8 @@ export function BookmarkImportSelectStep({
       <input
         ref={inputRef}
         type="file"
-        className="sr-only"
+        aria-label="选择书签文件"
+        className="hidden"
         disabled={reading}
         onChange={(event) => void handleFile(event.target.files?.[0] ?? null)}
       />
@@ -245,7 +246,7 @@ export function BookmarkImportSelectStep({
       </button>
       <p className="mt-3.5 text-[11.5px] leading-[1.75] text-muted">
         浏览器书签导出：Chrome / Edge 在「书签管理器 → 导出书签」，Safari 在「文件 → 导出 → 书签」。
-        Chromium 的 Bookmarks 文件没有扩展名，也可以直接选择。文件只在当前浏览器解析，确认前不会上传或写入数据库。
+        也可以选择无扩展名的 Chromium Bookmarks 文件。文件在浏览器解析，网址会发给本站查重。选择「读取页面信息」后，本站还会访问所选网页。确认导入后才保存。
       </p>
     </div>
   );

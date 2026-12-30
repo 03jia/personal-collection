@@ -5,7 +5,8 @@ import { shanghaiDayRange } from "@/server/db/stats";
 import { computeMemoTags, computeMemoTotals, filterMemos } from "@/features/memos/filter";
 import { MEMO_PAGE_SIZE } from "@/features/memos/schema";
 import { getPublicSettings } from "@/server/db/user-settings";
-import { parseMemoUrlState, toMemoQuery } from "@/features/memos/url-state";
+import { parseMemoUrlState, serializeMemoUrlState, toMemoQuery } from "@/features/memos/url-state";
+import { listReturnPath } from "@/lib/return-path";
 
 export const metadata = { title: "随记" };
 export const dynamic = "force-dynamic";
@@ -13,8 +14,8 @@ export const dynamic = "force-dynamic";
 export default async function MemosPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const user = await requirePageUser("/memos");
   const initialState = parseMemoUrlState(await searchParams);
+  const user = await requirePageUser(listReturnPath("/memos", serializeMemoUrlState(initialState)));
   const initialReady = initialState.view !== "today" && !initialState.date;
   const query = initialReady ? toMemoQuery(initialState) : null;
   const todayRange = shanghaiDayRange();

@@ -10,12 +10,12 @@ export type ImportMetaResult =
   | (SitePreview & { failed: false })
   | { url: string; failed: true };
 
-export function previewSite(url: string) {
-  return readApi<{ ok: true; preview: SitePreview }>(path, { op: "preview", url: url.trim() });
+export function previewSite(expectedUserId: string, url: string) {
+  return readApi<{ ok: true; preview: SitePreview }>(path, { op: "preview", expectedUserId, url: url.trim() });
 }
 
-export function fetchImportMeta(urls: string[]) {
-  return readApi<{ ok: true; results: ImportMetaResult[] }>(path, { op: "importMeta", urls });
+export function fetchImportMeta(expectedUserId: string, urls: string[]) {
+  return readApi<{ ok: true; results: ImportMetaResult[] }>(path, { op: "importMeta", expectedUserId, urls });
 }
 
 export function chunkSiteUrls<T>(
@@ -25,7 +25,7 @@ export function chunkSiteUrls<T>(
   maxCount: number,
 ): T[][] {
   const chunks: T[][] = [];
-  const overhead = encodeURIComponent(JSON.stringify({ op, urls: [] })).length;
+  const overhead = encodeURIComponent(JSON.stringify({ op, expectedUserId: "0".repeat(36), urls: [] })).length;
   const separatorLength = encodeURIComponent(",").length;
   let chunk: T[] = [];
   let length = overhead;
@@ -47,7 +47,7 @@ export function chunkSiteUrls<T>(
   return chunks;
 }
 
-export async function checkExistingUrls(urls: string[]) {
+export async function checkExistingUrls(expectedUserId: string, urls: string[]) {
   if (urls.length > MAX_IMPORT_ENTRIES) return { ok: false as const, message: "链接列表不正确" };
 
   const chunks = chunkSiteUrls("existing", urls, (url) => url, MAX_IMPORT_ENTRIES);
@@ -56,7 +56,7 @@ export async function checkExistingUrls(urls: string[]) {
 
   for (let i = 0; i < chunks.length; i += EXISTING_CONCURRENCY) {
     const results = await Promise.all(chunks.slice(i, i + EXISTING_CONCURRENCY).map((chunk) => (
-      readApi<{ ok: true; existing: string[] }>(path, { op: "existing", urls: chunk })
+      readApi<{ ok: true; existing: string[] }>(path, { op: "existing", expectedUserId, urls: chunk })
     )));
     const unauthenticated = results.find((result) => !result.ok && result.code === "UNAUTHENTICATED");
     if (unauthenticated && !unauthenticated.ok) return unauthenticated;

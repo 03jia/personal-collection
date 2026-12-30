@@ -89,7 +89,7 @@ export function MemoCapture({
     if (generating || saving) return;
     setGenerating(true);
     try {
-      const result = await generateTitleAction({ kind: "memo", content: body });
+      const result = await generateTitleAction(userId, { kind: "memo", content: body });
       if (!mounted.current) return;
       if (!result.ok) return notifyFailure(result);
       if (!result.value) return notifyFailure({ message: "未提取到标题，请手动填写" });

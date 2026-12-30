@@ -60,7 +60,7 @@
   --folder-6: #b98a8e;
   --pocket-back-mix: 70%;
   --pocket-front-mix: 24%;
-  --pocket-ink: #fffdf8;
+  --pocket-ink: var(--ink);
   --lift-sm: -1px;
   --lift-md: -2px;
   --lift-lg: -4px;

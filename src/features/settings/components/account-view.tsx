@@ -13,6 +13,7 @@ import { Brand } from "@/components/brand";
 import { lazyDialog } from "@/components/lazy-dialog";
 import { Topbar } from "@/components/topbar";
 import { DemoBanner } from "@/features/auth/components/demo-banner";
+import { SessionBoundary } from "@/features/auth/components/session-boundary";
 import { AppDock } from "@/features/collection/components/app-dock";
 import { LogoutButton } from "@/features/collection/components/logout-button";
 import { PwaInstallSection } from "@/features/pwa/pwa-install-section";
@@ -37,7 +38,7 @@ const settingsCards = [
   {
     key: "profile",
     label: "个人资料",
-    description: "显示名称、上传头像与公开名片",
+    description: "修改显示名称和头像",
     Icon: UserIcon,
   },
   {
@@ -109,6 +110,7 @@ export function AccountView({
   ] as const;
 
   return (
+    <SessionBoundary userId={userId}>
     <div className="app-bg app-shell min-h-screen">
       <Topbar>
         <div className="topbar-inner">
@@ -116,13 +118,14 @@ export function AccountView({
         </div>
       </Topbar>
       <main id="main" className="account-page page-content mx-auto w-full max-w-3xl">
-        {isDemo && <DemoBanner />}
+        {isDemo && <DemoBanner userId={userId} />}
         <h1 className="font-display text-4xl">我的</h1>
 
         <section className="account-card account-profile-card mt-5" aria-label="个人资料">
           <span aria-hidden className="account-profile-ribbon" />
           <div className="account-profile-head">
             <UserAvatar
+              userId={userId}
               name={settings.displayName}
               email={email}
               avatarUrl={settings.avatarUrl}
@@ -146,7 +149,7 @@ export function AccountView({
 
           <div className="account-stats-grid" aria-label="收藏库概览">
             {libraryOverview.map((item) => (
-              <Link key={item.href} href={item.href} className="account-stat-link">
+              <Link key={item.href} href={item.href} prefetch={false} className="account-stat-link">
                 <span className="account-stat-label-row">
                   <span aria-hidden className="account-stat-dot" data-kind={item.kind} />
                   <span className="account-stat-label">{item.label}</span>
@@ -227,7 +230,7 @@ export function AccountView({
                 : "退出前会自动检查未同步随记；本机待同步记录会保留。"}
             </p>
           </div>
-          <LogoutButton variant="text" className="account-logout-btn" skipLocalCheck={isDemo} />
+          <LogoutButton userId={userId} variant="text" className="account-logout-btn" skipLocalCheck={isDemo} />
         </section>
 
         {tab && (
@@ -255,5 +258,6 @@ export function AccountView({
         }}
       />
     </div>
+    </SessionBoundary>
   );
 }

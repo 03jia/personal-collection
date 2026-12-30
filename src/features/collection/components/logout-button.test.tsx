@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => {
   const order: string[] = [];
   return {
     order,
-    logoutAction: vi.fn<(data?: FormData) => Promise<void>>(async () => {
+    logoutAction: vi.fn<(userId: string, data?: FormData) => Promise<void>>(async () => {
       order.push("logout");
     }),
     clearCollectionCache: vi.fn(() => {
@@ -42,7 +42,7 @@ describe("LogoutButton", () => {
 
   it("offers a labeled action for the account page without changing the logout guard", async () => {
     const user = userEvent.setup();
-    render(<LogoutButton variant="text" />);
+    render(<LogoutButton userId="owner" variant="text" />);
     await user.click(screen.getByRole("button", { name: "退出登录" }));
     await waitFor(() => expect(mocks.logoutAction).toHaveBeenCalledTimes(1));
   });
@@ -50,7 +50,7 @@ describe("LogoutButton", () => {
   it("warns about pending local records and preserves them when logout is confirmed", async () => {
     mocks.countLocalMemos.mockResolvedValue(2);
     const user = userEvent.setup();
-    render(<LogoutButton collapsed={false} />);
+    render(<LogoutButton userId="owner" collapsed={false} />);
     await user.click(screen.getByRole("button", { name: "退出登录" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("未同步的随记");
     expect(mocks.logoutAction).not.toHaveBeenCalled();
@@ -63,12 +63,12 @@ describe("LogoutButton", () => {
 
   it("clears the collection cache before calling the logout action", async () => {
     const user = userEvent.setup();
-    render(<LogoutButton collapsed={false} />);
+    render(<LogoutButton userId="owner" collapsed={false} />);
 
     await user.click(screen.getByRole("button", { name: "退出登录" }));
 
     await waitFor(() => expect(mocks.order).toEqual(["clear", "clear-memos", "clear-drafts", "logout"]));
     expect(mocks.logoutAction).toHaveBeenCalledTimes(1);
-    expect(mocks.logoutAction.mock.calls[0][0]).toBeInstanceOf(FormData);
+    expect(mocks.logoutAction).toHaveBeenCalledWith("owner", expect.any(FormData));
   });
 });

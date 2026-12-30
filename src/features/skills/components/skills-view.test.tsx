@@ -23,6 +23,8 @@ type MockSidebar = {
 
 const shellState = vi.hoisted(() => ({
   sidebar: null as MockSidebar | null,
+  setSelected: vi.fn(),
+  setSelecting: vi.fn(),
 }));
 
 vi.mock("@/features/collection/components/collection-shell", () => ({
@@ -75,9 +77,9 @@ vi.mock("@/features/collection/components/use-collection", () => ({
   useFolderNavigation: () => ({ path: [] }),
   useBookmarkSelection: () => ({
     selecting: false,
-    setSelecting: vi.fn(),
+    setSelecting: shellState.setSelecting,
     selected: new Set<string>(),
-    setSelected: vi.fn(),
+    setSelected: shellState.setSelected,
     confirmDelete: null,
     setConfirmDelete: vi.fn(),
     moving: false,
@@ -152,6 +154,28 @@ describe("SkillsView", () => {
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "发现 Skill" })).toBeInTheDocument();
+  });
+
+  it("clears the selection when filtering out complete Skills", async () => {
+    render(<SkillsView {...baseProps} stats={{ total: 2, thisWeek: 0 }} partialCount={1} />);
+    shellState.setSelected.mockClear();
+    shellState.setSelecting.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: /只看信息不完整/ }));
+    expect(shellState.setSelected).toHaveBeenCalledWith(new Set());
+    expect(shellState.setSelecting).toHaveBeenCalledWith(false);
+  });
+
+  it("shows the 80-character search limit before sending an invalid request", async () => {
+    const user = userEvent.setup();
+    render(<SkillsView {...baseProps} />);
+    await user.click(screen.getByRole("button", { name: "发现 Skill" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "发现 Skills" }));
+    await user.click(dialog.getByLabelText("搜索 skills.sh"));
+    await user.paste("x".repeat(81));
+    expect(dialog.getByRole("status")).toHaveTextContent("最多输入 80 个字符");
+    expect(dialog.getByRole("button", { name: "搜索" })).toBeDisabled();
+    await user.keyboard("{Backspace}");
+    expect(dialog.getByRole("button", { name: "搜索" })).toBeEnabled();
   });
 
   it("opens discovery in a modal above the library and closes it", async () => {

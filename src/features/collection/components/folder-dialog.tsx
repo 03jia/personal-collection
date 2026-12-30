@@ -5,6 +5,7 @@ import { Confirm } from "@/components/confirm";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { cn } from "@/lib/utils";
+import { actionFailure } from "@/lib/action-failure";
 
 type Result = { ok: true } | { ok: false; message: string };
 
@@ -55,7 +56,7 @@ export function FolderDialog({
     setSubmitting(true);
     setError(null);
     try {
-      const result = await onSubmit(value);
+      const result = await onSubmit(value).catch(actionFailure);
       if (!result.ok) setError(result.message);
     } finally {
       submittingRef.current = false;
@@ -114,6 +115,7 @@ export function FolderDialog({
             disabled={submitting}
             maxLength={24}
             aria-invalid={Boolean(error)}
+            aria-describedby={`${titleId}-hint`}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === "Enter") {
@@ -127,10 +129,10 @@ export function FolderDialog({
             )}
           />
           <div className="mt-2 flex items-center justify-between gap-3">
-            <p className={cn("text-[12px]", error ? "text-accent" : "text-muted")}>
+            <p id={`${titleId}-hint`} role={error ? "alert" : undefined} className={cn("text-[12px]", error ? "text-accent" : "text-muted")}>
               {error ?? "1–24 个字符，同级不可重名"}
             </p>
-            <span className="shrink-0 font-mono text-[11px] text-muted/70">{name.length}/24</span>
+            <span className="shrink-0 font-mono text-[11px] text-muted">{name.length}/24</span>
           </div>
         </div>
 

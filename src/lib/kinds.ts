@@ -14,7 +14,7 @@ export const collectionKindMeta: Record<
     label: "网站",
     title: "网站收藏",
     route: "/sites",
-    description: "把值得回看的网页收在一处，自动读取标题、摘要与封面。",
+    description: "把值得回看的网页收在一处，自动读取标题和摘要。",
   },
   skill: {
     label: "Skills",

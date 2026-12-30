@@ -99,6 +99,20 @@ it("keeps the latest snapshot when a refresh returns an older dataset", async ()
   expect(hook.result.current.dataset).toBe(newer.items);
 });
 
+it("counts descendants and uses the same seven Shanghai dates as a fresh server overview", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-10T16:30:00Z"));
+  const folders = [{ id: "a", name: "工作", parentId: null, position: 0, count: 0 },
+    { id: "b", name: "设计", parentId: "a", position: 0, count: 0 }];
+  const initial = { ...seed(), folders };
+  const { result } = renderHook(() => useCollectionDataset(initial, "site"));
+  const row = { id: "one", createdAt: "2026-12-04T16:00:00Z", folderId: "b", tags: ["设计"],
+    kind: "site" as const, externalId: null, title: "设计", url: "https://example.com", summary: null,
+    note: null, siteName: null, faviconUrl: null, coverUrl: null, meta: {}, updatedAt: "2026-12-04T16:00:00Z" };
+  act(() => { result.current.patch(() => [row, { ...row, id: "two", createdAt: "2026-12-04T15:59:59Z" }]); });
+  expect(result.current.fresh).toMatchObject({ folders: [{ count: 2 }, { count: 2 }], stats: { total: 2, thisWeek: 1 } });
+});
+
 it("does not retain the previous account's last sync time when the owner changes", async () => {
   const initial = seed();
   const first = renderHook((userId: string) => useCollectionDataset({
@@ -164,6 +178,25 @@ it("skips hidden pages and metered connections, then retries after a failed pref
     expect(read).toHaveBeenCalledTimes(2);
   } finally {
     visibility.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("defers the touch wall request while offline and retries once on reconnect", async () => {
+  const initial = { userId: "a", initialPreviews: [], initialFetchedAt: Date.now() };
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse") }));
+  try {
+    read.mockResolvedValueOnce({ ok: true, items: [], fetchedAt: initial.initialFetchedAt + 1 });
+    const hook = renderHook(() => useCollectionDataset(initial, "site"));
+    hook.result.current.prefetch!();
+    expect(read).not.toHaveBeenCalled();
+    online.mockReturnValue(true);
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(read).toHaveBeenCalledExactlyOnceWith("a", "site");
+    expect(hook.result.current.dataset).toEqual([]);
+  } finally {
+    online.mockRestore();
     vi.unstubAllGlobals();
   }
 });

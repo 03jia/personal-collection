@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
+import { databaseConnectionString } from "../src/server/db/connection.mjs";
 
 const raw = process.env.DATABASE_URL ?? process.env.POSTGRES_URL_NON_POOLING ?? process.env.POSTGRES_URL;
 if (!raw) {
@@ -8,11 +9,7 @@ if (!raw) {
   process.exit(1);
 }
 
-const url = new URL(raw);
-url.searchParams.delete("sslmode");
-url.searchParams.delete("uselibpqcompat");
-
-const pool = new Pool({ connectionString: url.toString(), ssl: { rejectUnauthorized: false } });
+const pool = new Pool({ connectionString: databaseConnectionString(raw) });
 
 const file = process.argv[2];
 if (!file) {

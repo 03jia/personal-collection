@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
+import { IDBFactory, IDBIndex, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { Memo } from "@/server/db/memos";
 import { syncMemoAction } from "../actions";
-import { addLocalMemo, listLocalMemos } from "../local-outbox";
+import { addLocalMemo, countLocalMemos, listLocalMemos, recordSyncFailure } from "../local-outbox";
 import { MemosView } from "./memos-view";
 
 vi.mock("@/features/collection/components/collection-shell", () => ({
@@ -42,6 +42,76 @@ async function openComposer() {
 }
 
 describe("local capture and cloud feedback", () => {
+  it("立即同步不受自动重试时间限制，但只提交一次", async () => {
+    const saved = await addLocalMemo(userId, { body: "等待用户重试", tags: [], status: "note" });
+    await recordSyncFailure(userId, saved.id, "请稍后重试", "UNKNOWN", 6, Date.now() + 60_000);
+    render(<MemosView {...props} />);
+    await screen.findByText("等待用户重试");
+    expect(syncMemoAction).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^同步状态/ }));
+    await user.click(screen.getByRole("button", { name: "立即同步" }));
+    await waitFor(() => expect(syncMemoAction).toHaveBeenCalledTimes(1));
+    expect(syncMemoAction).toHaveBeenCalledWith(expect.objectContaining({ clientId: saved.id }));
+    expect(screen.getByRole("button", { name: /^同步状态/ })).toHaveFocus();
+  });
+
+  it("一行损坏时仍上传正常行，保留损坏原件并仅导出当前账号可恢复的字段", async () => {
+    const valid = await addLocalMemo(userId, { body: "正常记录", tags: [], status: "note" });
+    const damaged = { ...valid, id: crypto.randomUUID(), body: "待恢复", tags: "旧格式", unknown: "未知字段" };
+    const otherId = "22222222-2222-4222-8222-222222222222";
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("pc.memos.outbox.v1", 1);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction("pending", "readwrite");
+        const store = tx.objectStore("pending");
+        store.add({ memo: damaged });
+        store.add({ memo: { ...damaged, userId: otherId, body: "其他账号" } });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+      open.onerror = () => reject(open.error);
+    });
+    // 模拟损坏的索引返回了另一个账号的记录。读取时仍应再次校验归属。
+    vi.spyOn(IDBIndex.prototype, "getAll").mockImplementation(function (this: IDBIndex) {
+      return this.objectStore.getAll();
+    });
+    vi.mocked(syncMemoAction).mockResolvedValue({ ok: true, memo: valid });
+    let exported!: Blob;
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL(blob: Blob) { exported = blob; return "blob:local-backup"; }
+      static revokeObjectURL() {}
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<MemosView {...props} />);
+    await waitFor(() => expect(syncMemoAction).toHaveBeenCalledTimes(1));
+    await waitFor(async () => expect(await countLocalMemos(userId)).toBe(1));
+    expect(syncMemoAction).toHaveBeenCalledWith(expect.objectContaining({ clientId: valid.id }));
+    expect(screen.queryByText("已全部同步云端")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^同步状态/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("1 条本机记录格式异常");
+    expect(screen.getByRole("alert")).toHaveTextContent("无法确认所属账号");
+    await user.click(screen.getByRole("button", { name: "导出本机备份" }));
+    await waitFor(() => expect(exported).toBeDefined());
+    expect(screen.getByRole("button", { name: /^同步状态/ })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "本机与云端同步" })).toBeNull();
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(exported);
+    });
+    expect(JSON.parse(text)).toMatchObject({
+      records: [],
+      damagedRecords: [{ userId, body: "待恢复", id: damaged.id }],
+    });
+    expect(text).not.toMatch(/其他账号|未知字段/);
+    expect(await countLocalMemos(userId)).toBe(1);
+    expect(await countLocalMemos(otherId)).toBe(1);
+  });
+
   it("shows the saved memo immediately, accepts another draft, then marks cloud acknowledgement without stealing focus", async () => {
     let finish!: (result: Awaited<ReturnType<typeof syncMemoAction>>) => void;
     vi.mocked(syncMemoAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));

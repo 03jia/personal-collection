@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 
 it("creates a scoped term after checking folder ownership and recomputing its key", async () => {
-  expect(await createTermAction({ ...input, folderId, externalId: "fake" })).toMatchObject({ ok: true, id });
+  expect(await createTermAction("owner", { ...input, folderId, externalId: "fake" })).toMatchObject({ ok: true, id });
   expect(folderBelongsTo).toHaveBeenCalledWith("owner", "term", folderId);
   expect(findBookmarkByExternalId).toHaveBeenCalledWith("owner", "term", "lazy loading");
   expect(createBookmark).toHaveBeenCalledWith(expect.objectContaining({
@@ -47,9 +47,9 @@ it("creates a scoped term after checking folder ownership and recomputing its ke
 it("rejects bad fields, invalid IDs and inaccessible folders before writing", async () => {
   vi.mocked(folderBelongsTo).mockResolvedValue(false);
   for (const patch of [{ title: " " }, { note: "" }, { meta: { en: "a".repeat(121) } }, { folderId }]) {
-    expect(await createTermAction({ ...input, ...patch })).toMatchObject({ ok: false });
+    expect(await createTermAction("owner", { ...input, ...patch })).toMatchObject({ ok: false });
   }
-  expect(await updateTermAction("bad", input)).toMatchObject({ ok: false });
+  expect(await updateTermAction("owner", "bad", input)).toMatchObject({ ok: false });
   expect(createBookmark).not.toHaveBeenCalled();
   expect(updateBookmark).not.toHaveBeenCalled();
   expect(revalidatePath).not.toHaveBeenCalled();
@@ -58,26 +58,26 @@ it("rejects bad fields, invalid IDs and inaccessible folders before writing", as
 it("allows editing the same record, rejects duplicates and handles concurrent conflicts", async () => {
   const duplicate = { ok: false, message: "术语库中已存在同名术语" };
   vi.mocked(findBookmarkByExternalId).mockResolvedValue(record);
-  expect(await createTermAction(input)).toMatchObject(duplicate);
-  expect(await updateTermAction(folderId, input)).toMatchObject(duplicate);
-  expect(await updateTermAction(id, input)).toMatchObject({ ok: true, bookmark: record });
+  expect(await createTermAction("owner", input)).toMatchObject(duplicate);
+  expect(await updateTermAction("owner", folderId, input)).toMatchObject(duplicate);
+  expect(await updateTermAction("owner", id, input)).toMatchObject({ ok: true, bookmark: record });
   expect(updateBookmark).toHaveBeenCalledWith("owner", "term", id, expect.objectContaining({ externalId: "lazy loading" }));
   vi.mocked(findBookmarkByExternalId).mockResolvedValue(null);
   vi.mocked(createBookmark).mockRejectedValue({ cause: { constraint: "bookmarks_user_kind_external_unique" } });
-  expect(await createTermAction(input)).toMatchObject(duplicate);
+  expect(await createTermAction("owner", input)).toMatchObject(duplicate);
   vi.mocked(createBookmark).mockRejectedValue(new Error("violates bookmarks_user_kind_external_unique"));
-  expect(await createTermAction(input)).toMatchObject(duplicate);
+  expect(await createTermAction("owner", input)).toMatchObject(duplicate);
 });
 
 it("validates the batch and passes only scoped normalized data to the transaction", async () => {
   for (const entries of [[], Array(101).fill(input), [{ ...input, folderPath: Array(9).fill("X") }]]) {
-    expect(await importTermsAction({ entries, conflictMode: "skip" })).toMatchObject({ ok: false });
+    expect(await importTermsAction("owner", { entries, conflictMode: "skip" })).toMatchObject({ ok: false });
   }
   expect(importTerms).not.toHaveBeenCalled();
   const stats = { created: 1, updated: 0, skipped: 0, foldersCreated: 1 };
   vi.mocked(importTerms).mockResolvedValue(stats);
   const entries = [{ ...input, folderPath: [" 前端 "], externalId: "fake", userId: "other" }];
-  expect(await importTermsAction({ entries, conflictMode: "overwrite" })).toEqual({ ok: true, ...stats });
+  expect(await importTermsAction("owner", { entries, conflictMode: "overwrite" })).toEqual({ ok: true, ...stats });
   expect(importTerms).toHaveBeenCalledWith({
     userId: "owner", conflictMode: "overwrite",
     entries: [{ ...input, title: "Lazy  Loading", externalId: "lazy loading", tags: ["慢"], meta: {}, folderPath: ["前端"] }],
@@ -88,7 +88,7 @@ it("validates the batch and passes only scoped normalized data to the transactio
 it("blocks all three writes when the session is read-only", async () => {
   vi.mocked(requireWritableUser).mockRejectedValue(new Error("read-only"));
   const results = await Promise.all([
-    createTermAction(input), updateTermAction(id, input), importTermsAction({ entries: [input], conflictMode: "skip" }),
+    createTermAction("owner", input), updateTermAction("owner", id, input), importTermsAction("owner", { entries: [input], conflictMode: "skip" }),
   ]);
   expect(results.every(result => !result.ok)).toBe(true);
   expect(requireWritableUser).toHaveBeenCalledTimes(3);

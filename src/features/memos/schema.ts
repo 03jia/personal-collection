@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/browser-validation";
 
 import {
   MEMO_BODY_MAX, MEMO_OFFSET_MAX, MEMO_SEARCH_MAX, MEMO_SOURCE_MAX, MEMO_TITLE_MAX,
@@ -52,6 +52,12 @@ export const updateMemoSchema = z.object({
   body: bodySchema,
   sourceUrl: sourceUrlSchema,
   tags: tagsSchema,
+  original: z.object({
+    title: z.string().max(MEMO_TITLE_MAX).nullable(),
+    body: bodySchema,
+    sourceUrl: z.string().max(MEMO_SOURCE_MAX).nullable(),
+    tags: tagsSchema.removeDefault(),
+  }).optional(),
 });
 
 const dateTimeSchema = z.string().datetime({ offset: true });

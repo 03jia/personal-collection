@@ -68,8 +68,9 @@ describe("SettingsDialog", () => {
     const json = screen.getByRole("link", { name: /完整备份/ });
     const html = screen.getByRole("link", { name: /浏览器书签/ });
 
-    expect(json).toHaveAttribute("href", "/api/export?format=json");
-    expect(html).toHaveAttribute("href", "/api/export?format=html");
+    expect(json).toHaveTextContent("网站、Skills、Prompts、术语");
+    expect(json).toHaveAttribute("href", "/api/export?format=json&expectedUserId=u");
+    expect(html).toHaveAttribute("href", "/api/export?format=html&expectedUserId=u");
   });
 
   it("切换到 AI 设置后数据入口不再显示", async () => {
@@ -155,7 +156,7 @@ describe("SettingsDialog", () => {
     await user.selectOptions(select, "deepseek-reasoner");
 
     await waitFor(() =>
-      expect(settingsActions.updateAiModelAction).toHaveBeenCalledWith({ id: "acc-1", model: "deepseek-reasoner" }),
+      expect(settingsActions.updateAiModelAction).toHaveBeenCalledWith("u", { id: "acc-1", model: "deepseek-reasoner" }),
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(navigation.refresh).not.toHaveBeenCalled();
@@ -177,6 +178,7 @@ describe("SettingsDialog", () => {
   });
 
   it("保存资料不会清空收藏缓存", async () => {
+    vi.mocked(settingsActions.updateProfileAction).mockClear();
     vi.mocked(settingsActions.updateProfileAction).mockResolvedValue({ ok: true });
     setCollectionCache("cache-key", { items: [], total: 0, pages: 1 });
     const user = userEvent.setup();
@@ -189,6 +191,31 @@ describe("SettingsDialog", () => {
       expect(settingsActions.updateProfileAction).toHaveBeenCalledTimes(1),
     );
     expect(getCollectionCache("cache-key")).toBeDefined();
+  });
+
+  it("断网时保留显示名称并允许重试", async () => {
+    const save = vi.mocked(settingsActions.updateProfileAction).mockReset()
+      .mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ ok: true });
+    const user = userEvent.setup();
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    const input = screen.getByLabelText("显示名称");
+    await user.type(input, "新名字");
+    await user.click(screen.getByRole("button", { name: "保存资料" }));
+    expect(input).toHaveValue("新名字");
+    await user.click(await screen.findByRole("button", { name: "保存资料" }));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith("u", { displayName: "新名字", avatarUrl: null, original: settings });
+  });
+
+  it("用方向键和首尾键切换设置，焦点与当前面板一致", async () => {
+    const user = userEvent.setup();
+    render(<SettingsDialog userId="u" email="me@example.com" settings={settings} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("tab", { name: "个人资料" }));
+    for (const [key, name] of [["ArrowLeft", "数据"], ["ArrowRight", "个人资料"], ["End", "数据"], ["Home", "个人资料"]]) {
+      await user.keyboard("{" + key + "}");
+      expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
+      expect(screen.getByRole("tabpanel", { name })).toBeVisible();
+    }
   });
 
   it("保存资料只使用 Action 返回的页面，不再额外刷新", async () => {
@@ -226,6 +253,21 @@ describe("SettingsDialog", () => {
     expect(within(body).getByRole("link", { name: /完整备份/ })).toBeInTheDocument();
   });
 
+  it("修改昵称后意外关闭需要确认，继续编辑保留输入", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<SettingsDialog userId="u" email="me@example.com"
+      settings={{ displayName: null, avatarUrl: null }} onClose={onClose} />);
+    await user.type(screen.getByLabelText("显示名称"), "输入中的名字");
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "继续编辑" }));
+    expect(screen.getByLabelText("显示名称")).toHaveValue("输入中的名字");
+    await user.click(screen.getByRole("button", { name: "关闭" }));
+    await user.click(await screen.findByRole("button", { name: "放弃" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("不显示头像链接输入框，修改昵称保留本地上传头像，移除后保存则清空", async () => {
     vi.mocked(settingsActions.updateProfileAction).mockClear();
     vi.mocked(settingsActions.updateProfileAction).mockResolvedValue({ ok: true });
@@ -248,19 +290,22 @@ describe("SettingsDialog", () => {
     await user.click(screen.getByRole("button", { name: "保存资料" }));
 
     await waitFor(() =>
-      expect(settingsActions.updateProfileAction).toHaveBeenCalledWith({
+      expect(settingsActions.updateProfileAction).toHaveBeenCalledWith("u", {
         displayName: "新名字",
         avatarUrl: "/api/avatar?v=0123456789ab",
+        original: { displayName: "旧名字", avatarUrl: "/api/avatar?v=0123456789ab" },
       }),
     );
 
     await user.click(screen.getByRole("button", { name: "移除" }));
+    await user.click(await screen.findByRole("button", { name: "确认移除" }));
     await user.click(screen.getByRole("button", { name: "保存资料" }));
 
     await waitFor(() =>
-      expect(settingsActions.updateProfileAction).toHaveBeenLastCalledWith({
+      expect(settingsActions.updateProfileAction).toHaveBeenLastCalledWith("u", {
         displayName: "新名字",
         avatarUrl: null,
+        original: { displayName: "新名字", avatarUrl: "/api/avatar?v=0123456789ab" },
       }),
     );
   });

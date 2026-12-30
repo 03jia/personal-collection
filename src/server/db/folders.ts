@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { CollectionKind } from "@/lib/kinds";
 import { getDb } from "./client";
 import { bookmarks, folders } from "./schema";
 import { weekStart } from "./stats";
+import { withFolderCounts } from "@/lib/folder-counts";
 
 export type Folder = {
   id: string;
@@ -51,23 +52,7 @@ export async function getCollectionOverview(
       .groupBy(bookmarks.folderId),
   ]);
 
-  const direct = new Map(directRows.map((row) => [row.folderId ?? "", row.value]));
-  const children = new Map<string | null, string[]>();
-  for (const row of rows) {
-    const list = children.get(row.parentId) ?? [];
-    list.push(row.id);
-    children.set(row.parentId, list);
-  }
-
-  const subtotal = new Map<string, number>();
-  function total(id: string): number {
-    const cached = subtotal.get(id);
-    if (cached !== undefined) return cached;
-    let sum = direct.get(id) ?? 0;
-    for (const childId of children.get(id) ?? []) sum += total(childId);
-    subtotal.set(id, sum);
-    return sum;
-  }
+  const direct = new Map(directRows.map((row) => [row.folderId, row.value]));
 
   let unfiledCount = 0;
   let all = 0;
@@ -79,7 +64,7 @@ export async function getCollectionOverview(
   }
 
   return {
-    folders: rows.map((row) => ({ ...row, count: total(row.id) })),
+    folders: withFolderCounts(rows, direct),
     unfiledCount,
     stats: { total: all, thisWeek },
   };
@@ -95,7 +80,6 @@ async function assertFolderNameAvailable(
   kind: CollectionKind,
   name: string,
   parentId: string | null,
-  excludeId?: string,
 ): Promise<void> {
   const rows = await db
     .select({ id: folders.id })
@@ -106,7 +90,6 @@ async function assertFolderNameAvailable(
         eq(folders.kind, kind),
         eq(folders.name, name),
         parentId ? eq(folders.parentId, parentId) : isNull(folders.parentId),
-        excludeId ? ne(folders.id, excludeId) : undefined,
       ),
     )
     .limit(1);
@@ -175,57 +158,24 @@ export async function folderBelongsTo(
   return rows.length > 0;
 }
 
-export async function renameFolder(userId: string, id: string, name: string): Promise<void> {
-  const db = getDb();
-  const rows = await db
-    .select({ kind: folders.kind, parentId: folders.parentId })
-    .from(folders)
-    .where(and(eq(folders.id, id), eq(folders.userId, userId)))
-    .limit(1);
-  const folder = rows[0];
-  if (!folder) return;
-
-  await assertFolderNameAvailable(
-    db,
-    userId,
-    folder.kind as CollectionKind,
-    name,
-    folder.parentId,
-    id,
-  );
-
-  await db
-    .update(folders)
+export async function renameFolder(userId: string, kind: CollectionKind, id: string, originalName: string, name: string) {
+  // 两个同级唯一索引负责重名检查，原名或同一目标名可提交（含断网后的重试）。
+  const changed = await getDb().update(folders)
     .set({ name })
-    .where(and(eq(folders.id, id), eq(folders.userId, userId)));
+    .where(and(
+      eq(folders.id, id), eq(folders.userId, userId), eq(folders.kind, kind),
+      inArray(folders.name, [originalName, name]),
+    ))
+    .returning({ id: folders.id });
+  return changed.length > 0;
 }
 
-export async function listFolderSubtreeIds(userId: string, id: string): Promise<string[]> {
-  const rows = await getDb()
-    .select({ id: folders.id, parentId: folders.parentId })
-    .from(folders)
-    .where(eq(folders.userId, userId));
-
-  const children = new Map<string | null, string[]>();
-  for (const row of rows) {
-    const list = children.get(row.parentId) ?? [];
-    list.push(row.id);
-    children.set(row.parentId, list);
-  }
-
-  const result: string[] = [];
-  const stack = [id];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    result.push(current);
-    stack.push(...(children.get(current) ?? []));
-  }
-  return result;
-}
-
-export async function deleteFolder(userId: string, id: string): Promise<void> {
-  const ids = await listFolderSubtreeIds(userId, id);
-  await getDb()
-    .delete(folders)
-    .where(and(eq(folders.userId, userId), inArray(folders.id, ids)));
+export async function deleteFolder(userId: string, kind: CollectionKind, id: string, originalName: string) {
+  // 匹配确认框中的目录。已有外键级联删除子目录，保留并取消归类其中的收藏。
+  const removed = await getDb().delete(folders)
+    .where(and(
+      eq(folders.id, id), eq(folders.userId, userId), eq(folders.kind, kind), eq(folders.name, originalName),
+    ))
+    .returning({ id: folders.id });
+  return removed.length > 0;
 }

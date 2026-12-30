@@ -1,6 +1,33 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { parseBookmarkFile } from "./bookmark-import";
+import { importChunks, parseBookmarkFile } from "./bookmark-import";
+
+it("keeps good links when a normalized URL exceeds the storage limit", () => {
+  const text = JSON.stringify({ roots: { bookmark_bar: { children: [
+    { type: "url", url: "https://example.test/" + "汉".repeat(600), name: "太长" },
+    { type: "url", url: "https://example.test/good", name: "可\0用" },
+  ] } } });
+  const preview = parseBookmarkFile("Bookmarks", text);
+  expect(preview).toMatchObject({ valid: 1, invalid: 1, entries: [{ title: "可用" }] });
+});
+
+it("explains which file to choose when a full backup is selected", () => {
+  expect(() => parseBookmarkFile("backup.json", JSON.stringify({ version: 2, bookmarks: [] }))).toThrow("完整备份");
+});
+
+it("chunks long UTF-8 metadata by bytes as well as the action count limit without losing order", () => {
+  const entries = Array.from({ length: 401 }, (_, i) => ({
+    folderPath: ["分类"], title: String(i), url: "https://example.test/" + i,
+    summary: "文".repeat(500), faviconUrl: "https://example.test/" + "x".repeat(1900),
+    coverUrl: "https://example.test/" + "y".repeat(1900),
+  }));
+  const chunks = Array.from(importChunks(entries));
+  expect(chunks[0].length).toBeLessThan(200);
+  expect(chunks.flat()).toEqual(entries);
+  for (const chunk of chunks) expect(Buffer.byteLength(JSON.stringify(chunk))).toBeLessThanOrEqual(768 * 1024);
+  const short = entries.map(({ title, folderPath, url }) => ({ title, folderPath, url }));
+  expect(Array.from(importChunks(short), chunk => chunk.length)).toEqual([200, 200, 1]);
+});
 
 describe("parseBookmarkFile HTML root unwrapping", () => {
   it("unwraps top-level browser root folders by PERSONAL_TOOLBAR_FOLDER attribute and common root names", () => {

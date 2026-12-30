@@ -48,6 +48,8 @@ describe("sendMail", () => {
 
     await expect(sendMail(message)).rejects.toThrow(MailError);
     await expect(sendMail(message)).rejects.toThrow("发件地址未验证");
+    expect(console.error).toHaveBeenCalledWith("[mail] resend", { status: 422 });
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("domain not verified");
   });
 
   it("treats a network failure as a send failure", async () => {
@@ -63,7 +65,7 @@ describe("sendMail", () => {
     await expect(sendMail(message)).rejects.toThrow("邮件发送失败，请稍后重试");
   });
 
-  it("logs the mail in development instead of sending", async () => {
+  it("reports development mail without logging addresses or message contents", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -72,7 +74,10 @@ describe("sendMail", () => {
     await sendMail(message);
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("user@example.com"));
+    expect(console.log).toHaveBeenCalledOnce();
+    const logs = JSON.stringify(vi.mocked(console.log).mock.calls);
+    expect(logs).not.toContain(message.to);
+    expect(logs).not.toContain(message.text);
   });
 
   it("is disabled in production without mail configuration", async () => {

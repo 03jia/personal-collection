@@ -1,23 +1,25 @@
 "use client";
 
+import { useId } from "react";
 import { usePwaInstall } from "./pwa-provider";
 
 export function PwaInstallSection({ variant = "inline" }: { variant?: "inline" | "card" }) {
   const { installed, canInstall, installing, message, install } = usePwaInstall();
   const isCard = variant === "card";
+  const titleId = useId();
 
   return (
     <section
       className={isCard ? "account-card account-pwa-card" : "mt-6 border-t border-border pt-5"}
-      aria-labelledby="pwa-install-title"
+      aria-labelledby={isCard ? titleId : undefined}
     >
       {isCard ? (
         <div className="account-card-head">
-          <h3 id="pwa-install-title" className="account-card-title">安装应用</h3>
+          <h3 id={titleId} className="account-card-title">安装应用</h3>
           <span className="account-pref-badge">PWA</span>
         </div>
       ) : (
-        <h3 id="pwa-install-title" className="text-[12px] font-medium">安装应用</h3>
+        <h3 className="text-[12px] font-medium">安装应用</h3>
       )}
       {installed ? (
         <p className={isCard ? "account-pwa-copy" : "mt-2 text-[12px] leading-relaxed text-muted"}>

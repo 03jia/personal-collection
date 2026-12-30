@@ -3,7 +3,7 @@ import { guard } from "@/features/collection/action-guard";
 import { MAX_IMPORT_ENTRIES } from "@/features/sites/bookmark-import";
 import { fetchSitePreview, PreviewError } from "@/features/sites/preview";
 import { META_BATCH_SIZE, type ImportMetaResult } from "@/features/sites/reads";
-import { readInput, readResponse } from "@/lib/read-api";
+import { ACCOUNT_CHANGED, readInput, readResponse } from "@/lib/read-api";
 import { normalizeUrl } from "@/lib/validation";
 import { DEMO_READONLY_MESSAGE } from "@/server/auth/demo";
 import { consumeFetchQuota, FETCH_QUOTA_MESSAGE } from "@/server/auth/rate-limit";
@@ -15,6 +15,7 @@ export const runtime = "nodejs";
 
 const requestSchema = z.object({
   op: z.enum(["preview", "existing", "importMeta"]),
+  expectedUserId: z.string().uuid(),
   url: z.unknown().optional(),
   urls: z.unknown().optional(),
 });
@@ -77,6 +78,7 @@ export async function GET(request: Request) {
     const user = await requireUser();
     const parsed = requestSchema.safeParse(readInput(request));
     if (!parsed.success) return fail("读取请求不正确");
+    if (parsed.data.expectedUserId !== user.id) return ACCOUNT_CHANGED;
 
     switch (parsed.data.op) {
       case "preview":

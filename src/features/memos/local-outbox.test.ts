@@ -16,7 +16,8 @@ describe("local memo outbox", () => {
     const restored = await listLocalMemos(userId);
     expect(restored).toHaveLength(1);
     expect(restored[0].memo).toMatchObject({ id: saved.id, userId, body: "不能遗忘", tags: ["生活"], createdAt: saved.createdAt });
-    expect(await countLocalMemos()).toBe(1);
+    expect(await countLocalMemos(userId)).toBe(1);
+    expect(await countLocalMemos(other)).toBe(0);
   });
 
   it("isolates accounts for reads, failures and removal even when record ids are known", async () => {

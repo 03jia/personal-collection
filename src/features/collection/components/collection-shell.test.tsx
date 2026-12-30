@@ -221,6 +221,28 @@ it.each(["mouseEnter", "pointerDown", "focus"] as const)("warms only the inactiv
   expect(startNavigationProgress).toHaveBeenCalled();
 });
 
+it("keeps the AI link usable without prefetching on offline focus", () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    renderShell({ sidebar: { ...site, kind: "skill" } });
+    const target = screen.getByRole("link", { name: "Prompts" });
+    fireEvent.focus(target);
+    expect(target).toHaveAttribute("data-prefetch", "false");
+    expect(target).toHaveAttribute("href", "/ai/prompts");
+    online.mockReturnValue(true);
+    fireEvent.mouseEnter(target);
+    expect(target).toHaveAttribute("data-prefetch", "true");
+  } finally {
+    online.mockRestore();
+  }
+});
+
+it("does not prefetch the redirect or the profile separately from the Dock", () => {
+  renderShell();
+  expect(screen.getByRole("link", { name: "收藏夹首页" })).toHaveAttribute("data-prefetch", "false");
+  expect(screen.getByRole("link", { name: "个人中心" })).toHaveAttribute("data-prefetch", "false");
+});
+
 it("renders the desktop topbar avatar link and passes avatar into AppDock", () => {
   renderShell({
     sidebar: {

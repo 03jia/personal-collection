@@ -1,15 +1,16 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { ArrowUpRightIcon, CloseIcon, CopyIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
-import { useDialogLayer } from "@/components/dialog-layer";
+import { Modal } from "@/components/modal";
 import { TagInput } from "@/components/tag-input";
 import { notifyFailure } from "@/lib/action-feedback";
+import { actionFailure } from "@/lib/action-failure";
 import { copyText } from "@/lib/clipboard";
 import { formatCount } from "@/lib/format";
-import { isSafeGithubRepository, isSafeSkillUrl } from "@/lib/skill-url";
+import { isSafeGithubRepository, isSafeSkillUrl, skillInstallCommand } from "@/lib/skill-url";
 import { cn } from "@/lib/utils";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 import { generateSkillIntroAction } from "@/features/settings/actions";
@@ -43,6 +44,7 @@ export type SkillDrawerState = {
 };
 
 type Props = {
+  userId: string;
   detail: SkillDetailData;
   folders: Folder[];
   suggestions: string[];
@@ -53,11 +55,10 @@ type Props = {
   onFolderChanged?: () => void;
 };
 
-export function SkillDrawer({ detail, folders, suggestions, existing, library, onClose, onSaved, onFolderChanged }: Props) {
+export function SkillDrawer({ userId, detail, folders, suggestions, existing, library, onClose, onSaved, onFolderChanged }: Props) {
   const titleId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const backdropDownRef = useRef(false);
   const detailHref = isSafeSkillUrl(detail.detailUrl) ? detail.detailUrl : undefined;
+  const command = skillInstallCommand(detail.installCommand, detail.source, detail.skillId);
   const repositoryHref =
     detail.repository && isSafeGithubRepository(detail.repository) ? detail.repository : undefined;
   const initialFolderId = existing?.folderId ?? "";
@@ -92,11 +93,9 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
     onClose();
   }
 
-  useDialogLayer(panelRef, { onEscape: saving ? undefined : requestClose });
-
   async function copyCommand() {
-    if (!detail.installCommand) return toast.error("这个技能没有提供安装命令");
-    const copied = await copyText(detail.installCommand);
+    if (!command) return toast.error("这个技能没有可确认的安装命令");
+    const copied = await copyText(command);
     if (copied) toast.success("安装命令已复制");
     else toast.error("复制失败，请手动选择命令文本复制");
   }
@@ -109,7 +108,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
   }
 
   async function createFolder(rawName: string) {
-    const result = await createFolderAction("skill", rawName, newFolderParent || null);
+    const result = await createFolderAction(userId, "skill", rawName, newFolderParent || null);
     if (!result.ok) return result;
     setFolderId(result.id);
     setCreatingFolder(false);
@@ -121,10 +120,10 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
 
   async function runAiNote() {
     setGeneratingNote(true);
-    const result = await generateSkillIntroAction({
+    const result = await generateSkillIntroAction(userId, {
       source: detail.source,
       skillId: detail.skillId,
-    });
+    }).catch(actionFailure);
     setGeneratingNote(false);
     if (!result.ok) return notifyFailure(result);
     setNote(result.value ?? "");
@@ -140,52 +139,36 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
   }
 
   async function handleSave() {
-    if (saving || markdown.expired) return;
+    if (saving || generatingNote || markdown.expired) return;
     setSaving(true);
     const input = {
       folderId: folderId || null,
-      tagNames: tags,
+      tagNames: tagDraft.trim() && !tags.includes(tagDraft.trim()) ? [...tags, tagDraft.trim()] : tags,
       note,
+      original: existing,
     };
     const result = await (library
-      ? updateSavedSkillAction(library.id, input)
-      : saveSkillAction({ ...input, detail })
-    ).catch(() => ({ ok: false as const, message: "保存失败，请重试" }));
+      ? updateSavedSkillAction(userId, library.id, input)
+      : saveSkillAction(userId, { ...input, detail })
+    ).catch(actionFailure);
     setSaving(false);
     if (!result.ok) return notifyFailure(result);
 
-    toast.success(existing ? "快照已更新" : "已保存到我的 Skills");
+    toast.success(library ? "已保存修改" : !existing ? "已保存到我的 Skills"
+      : detail.partial ? "已保存修改，详情读取不完整，已保留原快照" : "快照已更新");
     if (!onSaved) clearCollectionCache();
     onSaved?.(result.bookmark);
     onClose();
   }
 
   return (
-    <div
-      className="drawer-backdrop fade-in fixed inset-0 z-50 flex justify-end"
-      onPointerDown={(event) => {
-        backdropDownRef.current = event.target === event.currentTarget;
-      }}
-      onPointerCancel={() => {
-        backdropDownRef.current = false;
-      }}
-      onClick={(event) => {
-        const startedOnBackdrop = backdropDownRef.current;
-        backdropDownRef.current = false;
-        if (creatingFolder || aiConfirmOpen || discardConfirmOpen || saving) return;
-        if (startedOnBackdrop && event.target === event.currentTarget) {
-          requestClose();
-        }
-      }}
+    <Modal
+      labelledBy={titleId}
+      className="modal-backdrop drawer-backdrop fade-in items-stretch justify-end p-0"
+      onEscape={saving ? undefined : requestClose}
+      dismissOnBackdrop={!creatingFolder && !aiConfirmOpen && !discardConfirmOpen && !saving}
     >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="drawer drawer-in"
-      >
+      <div className="drawer drawer-in">
         <div className="flex items-start justify-between gap-5 border-b border-border px-6 py-5 sm:px-8 sm:py-6">
           <div className="min-w-0">
             <p className="section-label">Skill detail</p>
@@ -275,6 +258,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
                 onChange={setNote}
                 onGenerate={handleAiNote}
                 generating={generatingNote}
+                disabled={saving}
                 placeholder="备注：准备用这个技能做什么"
                 hint="点击右下角图标，让 AI 根据 SKILL.md 提炼功能；结果只填入本框，不会自动保存。"
               />
@@ -284,7 +268,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saving || markdown.expired}
+                disabled={saving || generatingNote || markdown.expired}
                 className="btn btn-primary shrink-0 disabled:opacity-50"
               >
                 {saving ? "保存中…" : existing ? "保存修改" : "保存到我的 Skills"}
@@ -310,11 +294,11 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
 
           <section className="mt-7">
             <h3 className="section-label mb-2.5">安装命令</h3>
-            {detail.installCommand ? (
+            {command ? (
               <div className="group flex items-center gap-3 rounded-[14px] border border-border bg-bg px-4 py-3.5 transition-colors hover:border-ink/25">
-                <span className="font-mono text-[13px] text-muted/60">$</span>
-                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[13px]">
-                  {detail.installCommand}
+                <span className="font-mono text-[13px] text-muted">$</span>
+                <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-[13px]">
+                  {command}
                 </code>
                 <button
                   type="button"
@@ -326,7 +310,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
                 </button>
               </div>
             ) : (
-              <p className="text-[13.5px] text-muted">没有提供安装命令，可在 skills.sh 查看。</p>
+              <p className="text-[13.5px] text-muted">未找到与此技能匹配的安装命令，可在 skills.sh 核对。</p>
             )}
           </section>
 
@@ -424,7 +408,7 @@ export function SkillDrawer({ detail, folders, suggestions, existing, library, o
           }}
         />
       )}
-    </div>
+    </Modal>
   );
 }
 
@@ -446,7 +430,7 @@ function MetaCell({
 
   return (
     <div className="rounded-[14px] border border-border bg-bg/45 px-4 py-3.5 transition-colors hover:border-ink/20">
-      <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted/75">{label}</p>
+      <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">{label}</p>
       {href ? (
         <a
           href={href}

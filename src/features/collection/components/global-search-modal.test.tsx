@@ -73,6 +73,22 @@ it("opens from slash, command or control K, respects editable focus and closes w
   }
 });
 
+it("allows keyboard switching between scopes without losing focus or the search term", async () => {
+  const { user } = setup("site");
+  const field = screen.getByRole("searchbox");
+  await user.type(field, "test");
+  const tab = screen.getByRole("tab", { name: "网站" });
+  tab.focus();
+  for (const [key, name] of [["ArrowRight", "Skills"], ["Home", "全部"], ["ArrowLeft", "随记"], ["End", "随记"]]) {
+    await user.keyboard("{" + key + "}");
+    const selected = screen.getByRole("tab", { name });
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tab").filter(node => node.tabIndex === 0)).toEqual([selected]);
+    expect(field).toHaveValue("test");
+  }
+});
+
 it("searches all five first-render datasets locally, caps groups and opens the selected list", async () => {
   const seed = { userId, initialFetchedAt: Date.now() };
   renderHook(() => useCollectionDataset({ ...seed, initialDataset: [bookmark("term", "term")] }, "term"));

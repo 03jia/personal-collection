@@ -52,7 +52,8 @@ export function scheduleDockPrefetch(
     if (!waiting.length) return;
     const stamps = userId ? recent.get(userId) : undefined;
     const earliest = Math.min(...waiting.map(key => (stamps?.get(key) ?? -Infinity) + FRESH_MS));
-    const delay = Math.max(INITIAL_MS, Math.max(earliest, last + GAP_MS) - Date.now());
+    // These timestamps live only in this document. Wall-clock corrections must not overflow the timer.
+    const delay = Math.max(INITIAL_MS, Math.max(earliest, last + GAP_MS) - performance.now());
     timer = window.setTimeout(() => {
       if (!allowPrefetch()) return;
       if (window.requestIdleCallback) idle = window.requestIdleCallback(next);
@@ -65,15 +66,15 @@ export function scheduleDockPrefetch(
     if (!allowPrefetch()) return;
     const stamps = userId ? recent.get(userId) : undefined;
     const target = priority[active].find(key =>
-      !warmed.has(key) && Date.now() - (stamps?.get(key) ?? -Infinity) >= FRESH_MS,
+      !warmed.has(key) && performance.now() - (stamps?.get(key) ?? -Infinity) >= FRESH_MS,
     );
     if (target) warm(target);
     else schedule();
   }
 
   function warm(target: DockDestination) {
-    if (target === active || warmed.has(target)) return;
-    last = Date.now();
+    if (navigator.onLine === false || target === active || warmed.has(target)) return;
+    last = performance.now();
     warmed.add(target);
     if (userId) {
       const stamps = recent.get(userId) ?? new Map<DockDestination, number>();
@@ -101,6 +102,8 @@ export function scheduleDockPrefetch(
   ) : [];
   resets.add(reset);
   document.addEventListener("visibilitychange", schedule);
+  window.addEventListener("offline", cancel);
+  window.addEventListener("online", schedule);
   schedule();
   return {
     warm,
@@ -108,6 +111,8 @@ export function scheduleDockPrefetch(
       cancel();
       resets.delete(reset);
       document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("offline", cancel);
+      window.removeEventListener("online", schedule);
       unsubscribe.forEach(stop => stop());
     },
   };

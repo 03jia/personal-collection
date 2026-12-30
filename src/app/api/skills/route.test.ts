@@ -101,6 +101,8 @@ describe("GET /api/skills", () => {
       .resolves.toMatchObject({ ok: false });
     await expect((await get({ op: "search", query: " x " })).json())
       .resolves.toMatchObject({ ok: false });
+    await expect((await get({ op: "search", query: "x".repeat(81) })).json())
+      .resolves.toMatchObject({ ok: false, message: expect.stringContaining("80") });
     expect(mocks.getBookmark).not.toHaveBeenCalled();
     expect(mocks.consumeFetchQuota).not.toHaveBeenCalled();
     expect(mocks.fetchSkillDetail).not.toHaveBeenCalled();

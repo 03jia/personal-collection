@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { guard } from "@/features/collection/action-guard";
 import { COLLECTION_MEMORY_LIMIT, COLLECTION_PAGE_SIZE, collectionKinds } from "@/lib/kinds";
-import { readInput, readResponse } from "@/lib/read-api";
+import { ACCOUNT_CHANGED, readInput, readResponse } from "@/lib/read-api";
 import { requireUser } from "@/server/auth/session";
 import { countBookmarks, countPartialBookmarks, listExternalIds, listBookmarkIds, listBookmarks, listCollectionDataset, type ListInput } from "@/server/db/bookmarks";
 import { getCollectionOverview } from "@/server/db/folders";
@@ -65,7 +65,7 @@ export async function GET(request: Request) {
 
     const { expectedUserId, kind } = parsed.data;
     if (expectedUserId !== user.id) {
-      return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请刷新页面后重试" };
+      return ACCOUNT_CHANGED;
     }
 
     if (parsed.data.mode === "dataset") {

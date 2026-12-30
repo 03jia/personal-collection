@@ -9,7 +9,7 @@ function trimZero(value: number): string {
   return value.toFixed(1).replace(/\.0$/, "");
 }
 
-export function formatRelativeTime(value: string | Date, now = new Date()): string {
+export function formatRelativeTime(value: string | Date, now = new Date(), utc = false): string {
   const date = value instanceof Date ? value : new Date(value);
   const diffMs = now.getTime() - date.getTime();
   if (Number.isNaN(diffMs)) return "";
@@ -25,6 +25,7 @@ export function formatRelativeTime(value: string | Date, now = new Date()): stri
   if (days === 1) return "昨天";
   if (days < 7) return `${days} 天前`;
 
+  if (utc) return date.toISOString().slice(0, 10);
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");

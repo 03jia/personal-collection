@@ -33,7 +33,7 @@ Supabase Postgres                    api.deepseek.com
 - **不用 RLS 作为唯一隔离**：应用只通过服务端连接串访问数据库，所有 repository 方法强制传入 `userId`。RLS 关闭，隔离由代码保证；这要求任何新增查询都必须带归属条件。
 - **不用 Edge runtime**：`pg`、`node:crypto`、`node:dns` 都需要 Node runtime。
 - **不做静态导出**：页面依赖 Cookie 与实时数据库，必须动态渲染。
-- **统一表 + `kind` 分类**：四个分类共用收藏表和文件夹表。分类差异放在 `kind`、`external_id` 与 `meta` 中。代价是查询必须始终带 `kind`，否则不同分类会混在一起。
+- 网站、Skills、Prompts 和术语共用收藏与文件夹表。查询按 `userId` 和 `kind` 限定范围，分类特有信息存放在 `external_id` 与 `meta`。
 - **AI 生成走服务端、按用户自带 Key**：浏览器不直接调用 DeepSeek，Key 只在服务端解密使用；用户 Key 用 AES-256-GCM 加密存库，客户端只拿到末 4 位。代价是生成请求占用 Server Action 时长，页面需设置 `maxDuration = 60`。
 - **多账户而非单 Key**：每个用户可保存多个 DeepSeek 账户，分别记录可用模型与当前模型，便于切换额度与模型。代价是新增一张表与一层账户解析逻辑。
 - **只接 DeepSeek**：固定地址，不做多供应商抽象；模型列表从上游 `/models` 读取而不是硬编码，避免上游调整后失效。用户 Prompt 与生成结果长度都受限，避免长输出拖慢函数。
@@ -42,16 +42,17 @@ Supabase Postgres                    api.deepseek.com
 
 | 依赖 | 版本 | 用途 | 选择理由 |
 | --- | --- | --- | --- |
-| `next` | 15.5.29 | 路由、RSC、Server Actions | App Router 可在服务端完成鉴权与取数 |
+| `next` | 15.5.31 | 路由、RSC、Server Actions | App Router 可在服务端完成鉴权与取数 |
 | `react` / `react-dom` | 19.1.0 | UI | 与 Next 15 配套 |
 | `typescript` | 5.x | 类型 | `strict`，构建前做类型检查 |
 | `tailwindcss` | 4.x | 样式 | 与现有设计 token 配合，无需额外 UI 库 |
 | `drizzle-orm` | 0.45.4 | ORM | 类型安全、SQL 可控、迁移文件可审阅 |
-| `drizzle-kit` | 0.31.6 | 迁移生成 | 从 schema 生成 SQL |
-| `pg` | 8.16.3 | Postgres 驱动 | 直接使用连接池，兼容 Supabase pooler |
+| `drizzle-kit` | 0.31.11 | 迁移生成 | 从 schema 生成 SQL |
+| `pg` | 8.23.1 | Postgres 驱动 | 直接使用连接池，兼容 Supabase pooler |
 | `zod` | 4.6.7 | 输入校验 | Server Action 边界统一校验 |
-| `cheerio` | 1.1.2 | HTML 解析 | 抓取标题与 Open Graph 元信息 |
-| `sonner` | 2.0.7 | Toast | 轻量，无额外样式体系 |
+| `undici` | 7.30.5 | 网站抓取 | 自定义连接时绑定已校验的地址 |
+| `parse5` | 8.1.1 | HTML 解析 | 网站、正文及 Skills 共享 `src/server/html.ts`，按文档顺序遍历节点，无需 CSS 选择器引擎 |
+| `sonner` | 2.0.8 | Toast | 轻量，无额外样式体系 |
 | `clsx` + `tailwind-merge` | - | 类名组合 | 处理条件样式与覆盖 |
 
 新增依赖必须在本表登记用途与理由。
@@ -172,7 +173,7 @@ src/features/settings
     settings-security-tab.tsx # 修改密码
     settings-data-tab.tsx # 导出数据
     settings-fields.ts    # 表单共享类名
-    user-avatar.tsx       # 头像链接与失败回退
+    user-avatar.tsx       # 账号限定的头像地址、历史外链和加载失败回退
 
 src/features/pwa
   pwa-provider.tsx         # 全局安装事件、独立运行检测与生产 Service Worker 注册
@@ -195,10 +196,12 @@ src/server/auth
   rate-limit.ts           # Postgres 固定窗口限流与抓取配额
 
 src/server/mail
-  mailer.ts               # 发信入口；目前只有开发模式日志实现
+  mailer.ts               # Resend 发信与开发模式回显控制
 
 src/server/db
   client.ts               # pg Pool 与 Drizzle 实例
+  connection.mjs          # 应用、Drizzle 与脚本共用的连接与证书校验策略
+  backup.ts               # 同一只读事务读取本次下载所需的数据
   schema.ts               # 表定义
   bookmarks.ts            # 收藏的增删改查、列表、计数与导出；兼容导出 Folder、importBookmarks
   memos.ts                # 随记 CRUD、筛选分页、计数、listMemoTags 与 exportMemos，均带 userId
@@ -319,11 +322,11 @@ components/icons ← 任意层
 | 配置情况 | `mailEnabled()` | `sendMail` 行为 |
 | --- | --- | --- |
 | 两个变量都存在 | `true` | 调 Resend 发送；正文为纯文本 |
-| 缺任一个，且不是生产 | `true` | 整封邮件写入服务端日志，Action 把链接回显给页面（`devLink`） |
+| 缺任一个，非生产环境 | `true` | 日志只提示未发信，Action 把链接回显给开发页面（`devLink`） |
 | 缺任一个，且是生产 | `false` | 抛 `MailError("邮件服务未配置")`；注册、找回返回可读提示 |
 
 - 超时 8 秒，用 `AbortController` 中断；网络错误统一映射为“邮件发送失败，请稍后重试”。
-- 上游非 2xx 按状态码映射：401/403 → 鉴权失败，422 → 发件地址未验证，429 → 发信过于频繁；响应体只写服务端日志，截断到 300 字符，不返回客户端。
+- 上游失败时按状态码映射提示。401/403 为鉴权失败，422 为发件地址未验证，429 为发信过于频繁。日志只记录上游状态码，不记录邮件、响应体或链接。
 - 注册流程把 `MailError` 的文案直接展示（账号刚创建，不涉及枚举）；重新发送验证与找回密码仍然只回中性提示，发信失败不改变响应，避免账号探测。
 - 邮件正文只包含链接，不含密码或其它凭证；发件域名必须已在 Resend 验证。
 - 链接的站点地址依次取 `APP_URL` → `VERCEL_URL` → （仅非生产）`Host` 头；生产环境三者都没有时抛 `MailError("站点地址未配置")`，不会让请求头决定收件人点开的域名。
@@ -344,9 +347,11 @@ components/icons ← 任意层
 
 ### 4.7 页面与 Action 鉴权
 
-- 页面：`requirePageUser(nextPath?)`，未登录 `redirect("/login")`；传入 `nextPath` 时跳转 `/login?next=...`，登录或注册成功后回到该路径。`next` 由 `safeNextPath` 校验，只允许站内路径。
+- `requirePageUser(nextPath?)` 在未登录时跳转至登录页并携带合法的站内目的地。收藏与随记使用对应的 URL 解析与序列化逻辑保留有效筛选。`src/lib/return-path.ts` 在 500 字符上限内优先保留页面与非搜索筛选，快速保存优先保留完整 URL。
 - 登录页读取并校验 `next` 后传给 `AuthForm`；登录与注册 Action 使用同一校验函数，拒绝 `//`、反斜杠与控制字符，避免开放重定向。
-- 受保护的 Server Action：`requireUser()`，未登录抛出 `UNAUTHENTICATED`，由 `src/features/collection/action-guard.ts` 的 `guard()` 转成 `{ ok: false, code: "UNAUTHENTICATED", message }`。所有 Action 的异常统一经过该文件；未知错误日志只记录代码内的 `[scope]` 与固定 `{ code: "UNKNOWN" }`，不记录原始异常、message、SQL、参数或 cause，返回客户端只保留可读文案与可选 `code`。
+- 受保护的 Server Action：`requireWritableUser(expectedUserId)` 先调用 `requireUser()` 并核对页面账号，再拒绝只读演示写操作，未登录抛出 `UNAUTHENTICATED`，由 `src/features/collection/action-guard.ts` 的 `guard()` 转成 `{ ok: false, code: "UNAUTHENTICATED", message }`。业务 Action 的异常经该文件统一处理；未知错误日志只记录代码内的 `[scope]` 与固定 `{ code: "UNKNOWN" }`，不记录原始异常、message、SQL、参数或 cause，返回客户端只保留可读文案与可选 `code`。
+- 客户端的 `expectedUserId` 只用来发现账号切换，查询始终以当前会话身份为准。退出绑定页面账号，其他标签页的 `SessionBoundary` 收到对应的存储事件后撤下旧页面。存储通知不可用时，服务端检查仍生效。账号不一致时保留输入，提示先复制再刷新。
+- 网站、Skill、Prompt 和随记编辑表单随请求传入打开时的可编辑字段 `original`。更新语句原子比较原值或已提交的目标值，冲突时保留表单。随记的置顶时间和完成状态独立更新。个人资料按变动字段检查，昵称保存不重写未改动的头像。
 - 外部抓取接口（`previewSite`、Skills 搜索与详情）同样先调用 `requireUser()`，再按用户扣减抓取配额；新增抓取入口必须复用鉴权与配额检查。
 - AI 生成 Action 先 `requireUser()`，再读取并解密当前用户的 Key、扣减 `ai-user` 配额；设置类 Action 同样只读写当前 `userId` 的 `user_settings`，Key 永不下发。
 - 数据层：所有查询与写入都带 `userId`，删除与更新使用 `(id, userId)` 双条件。
@@ -385,7 +390,7 @@ components/icons ← 任意层
       → 校验协议与 DNS
       → fetch（手动重定向，最多 3 次）
       → 限制 2MB
-      → cheerio 解析
+      → parse5 解析
       → 返回预填数据
   → 用户确认
   → createBookmarkAction
@@ -425,20 +430,22 @@ components/icons ← 任意层
       → 校验 source 与 skillId 格式，过滤非法条目
   → 用户打开详情
   → readSkillDetail
-      → 命中 5 分钟内存缓存则直接返回
+      → 命中 5 分钟内存缓存则直接返回（仅缓存完整详情）
       → GET https://www.skills.sh/{source}/{skillId}
-      → cheerio 解析 JSON-LD、安装命令、仓库、Stars 等
+      → parse5 解析 JSON-LD、安装命令、仓库、Stars 等
       → 优先 GET raw.githubusercontent.com/{source}/main/skills/{skillId}/SKILL.md
       → raw 失败时回退到详情页预览片段
-      → 页面抓取失败时返回 partial: true，并保留可用的 SKILL.md
+      → 页面抓取失败或只得到没有详情的维护页时返回 partial: true，并保留可用的 SKILL.md
   → saveSkillAction
       → 校验 source/skillId 与文件夹归属（kind = "skill"）
       → 以 source/skillId 查询 external_id
-      → 已存在则更新文件夹、标签、备注与快照
+      → 已存在时核对原整理信息，更新文件夹、标签、备注，详情不完整时保留旧快照
       → 不存在则插入 bookmarks(kind = "skill", external_id = source/skillId)
 ```
 
 刷新使用同一套抓取函数并强制绕过缓存；单条刷新与批量刷新（最多 200 条、并发 3）失败时保留旧快照。
+
+发现搜索关键词限定为 2–80 字符。历史按账号分别保存在本机 `collection.skill-search-history:<userId>`，未记录归属的旧历史不再读取。切换“只看信息不完整”时清除不再可见的选择。
 
 | 约束 | 值 |
 | --- | --- |
@@ -480,7 +487,7 @@ components/icons ← 任意层
 | IPv4 | 拒绝 `0/8`、`10/8`、`127/8`（含 `127.1` 等缩短写法）、`169.254/16`、`172.16/12`、`192.168/16`、`100.64/10`、`192.0.0/24`、`192.0.2/24`、`198.18/15`、组播与保留段 |
 | IPv6 | 拒绝 `::1`、`::`、`fc00::/7`、`fe80::/10`，并递归检查 `::ffff:` 映射地址 |
 | DNS | `lookup(hostname, { all: true })`，任一地址为私有即拒绝 |
-| 连接绑定 | 把校验通过的 IP 交给 `undici` 自定义 `lookup`，连接不会重新解析 DNS |
+| 连接绑定 | 把校验通过的 IP 交给 `undici` 自定义 `lookup`，连接不会重新解析 DNS。按 [Node.js 的回调约定](https://nodejs.org/docs/latest-v24.x/api/dns.html#dnslookuphostname-options-callback)，`all: true` 时返回只含该地址的数组，其他情况返回单个地址和地址族 |
 | 重定向 | `redirect: "manual"`，最多 3 次，每跳重新校验主机与 DNS |
 | 超时 | 8 秒 `AbortController` |
 | 体积 | 流式读取，超过 2MB 立即取消 |
@@ -494,54 +501,53 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 ### 5.5 文件夹删除
 
-`deleteFolder` 先读取该账号全部文件夹，在内存中构建子树，再一次性删除这些 id。由于 `bookmarks.folder_id` 是 `ON DELETE SET NULL`，树内收藏不会被删除，而是变为未分类。
+`deleteFolder` 只对当前用户、分类、目录 ID 和确认时的原名称执行条件删除。`folders.parent_id` 的级联外键删除子树，`bookmarks.folder_id` 上的 `ON DELETE SET NULL` 保留所有收藏并移到未分类。操作不再需要先读完整目录树。
 
-删除确认框通过 React portal 挂载到 `document.body`，避免被侧栏滚动容器与手机目录面板的层叠上下文裁剪或遮挡。新建与重命名文件夹在客户端使用提交锁，提交期间禁用输入；`createFolder` 与 `renameFolder` 在服务端按 `(user_id, kind, parent_id, name)` 检查同名，用于提前返回可读提示，并发窗口由数据库唯一索引兜住（根级为 `folders_user_root_name_unique`，生产库已于 2026-11-27 执行迁移 `0008`）。
+删除确认框通过 React portal 挂载到 `document.body`。创建、改名期间禁用重复提交。改名在同一条 SQL 核对用户、分类、目录 ID 和原名，允许重试相同的新名。目标被改名或删除时提示刷新，不再报告成功。根级与非根级重名由数据库唯一索引处理，通过 `guard()` 映射为用户可读的错误。
 
-`/sites`、`/skills` 与 `/memos` 各自保留路由级 `loading.tsx`。页内筛选由客户端处理，等待分页结果时继续显示上一屏的列表。
+收藏与随记由页面加载首屏数据，页内筛选优先使用客户端已有数据。需要分页时显示等待状态，避免把已失效的请求结果写入新筛选。
 
 ### 5.6 浏览器书签导入
 
 ```text
-选择文件或本机浏览器
-  → 浏览器读取 File.text()；本机模式由 GET /api/sites 读取白名单内的浏览器书签文件
+选择浏览器导出的书签文件
+  → 浏览器通过 File.text() 读取，不开放服务器文件读取接口
   → parseBookmarkFile（Netscape HTML 或 Chromium JSON）
       → 限制 5MB / 5000 条 / 1000 个文件夹 / 8 层
       → 展平为 { folderPath, title, url }
       → normalizeUrl、文件内去重、统计文件夹
   → checkExistingUrls（按当前账号、kind = "site" 查重，服务端每 1000 条分块）
   → 预览（不写库）
-  → 用户点击“获取页面信息”
+  → 可选勾选“读取页面信息”（默认关闭）
   → 可选：每批至多 25 条调用 fetchImportMeta，客户端 2 批并发
       → 并发 4，单批共享 8 秒截止时间
       → 进度按已完成条目数显示，可取消
   → 确认页：展示成功/失败数量，可只重试失败 URL
   → 用户确认导入
-  → 每 200 条调用 importBookmarksAction
-      → requireUser + zod 校验
+  → 按条数与体积拆分，顺序调用 importBookmarksAction
+      → requireWritableUser(expectedUserId) 与 zod 校验
       → 再次 normalizeUrl，不信任客户端
       → 事务内查询库中已有 URL，过滤重复
-      → 按层级批量创建缺失文件夹（同名同父级复用）
+      → 按层级创建文件夹，同名并发创建时复用数据库中同级目录，无法定位父级则中止该批
       → 分批 insert bookmarks，onConflictDoNothing
       → 返回 created / skipped / foldersCreated
-  → 有写入的批次由 Action 的 revalidatePath 随响应带回刷新后的页面（侧栏计数等）
+  → 有写入的批次由 Action 的 revalidatePath 随响应带回刷新后的页面
   → 结束或中途失败后 clearCollectionCache()，经 onImported 调用列表 reload()
   → 仅当请求本身抛错（网络中断等）时额外 router.refresh() 做最终对账
 ```
 
-选择在浏览器解析而不是把文件上传给 Server Action，原因：
+文件由浏览器解析，预览阶段只提交网址给本站查重。勾选读取页面信息后，服务器才会访问相应站点。
 
-- Next.js Server Actions 默认请求体上限为 1MB，5MB 书签文件会被框架直接拒绝。
-- Vercel Serverless 无法读取用户本机浏览器书签目录，只支持上传文件；本机浏览器读取仅在本地开发时可用。
+- [Next.js Server Actions 默认请求体上限](https://nextjs.org/docs/15/app/api-reference/config/next-config-js/serverActions)为 1 MB。客户端每批最多 200 条、JSON 数据至多 768 KiB，为框架封装留余量。
 - 解析结果分块提交，避免单个请求携带数千条记录与长时间占用函数。
 
 `importBookmarksAction` 每批最多 200 条，客户端按顺序调用；任一批失败时保留已成功批次并提示错误，不自动回滚前面的批次。
 
-元数据抓取是可选项，默认开启。`fetchImportMeta` 每批最多 25 条、服务端并发 4，并为整批设置 8 秒总截止时间；`fetchSitePreview` 每次请求的超时取 `min(8s, 剩余时间)`，超时后整批剩余条目按失败处理。客户端同时运行 2 个批次，并为整个抓取阶段设置 60 秒总时限，超出后不再发起新批次，剩余条目按失败处理。这样把单次读取的耗时限制在 Vercel 函数时长边界内，同时把网络等待重叠起来。
+元数据抓取是可选项，默认关闭。`fetchImportMeta` 每批最多 25 条、服务端并发 4，并为整批设置 8 秒总截止时间；`fetchSitePreview` 每次请求的超时取 `min(8s, 剩余时间)`，超时后整批剩余条目按失败处理。客户端同时运行 2 个批次，并为整个抓取阶段设置 60 秒总时限，超出后不再发起新批次，剩余条目按失败处理。这样把单次读取的耗时限制在 Vercel 函数时长边界内，同时把网络等待重叠起来。
 
 批量抓取复用 `previewSite` 的 SSRF 校验：只允许 `http/https`、逐跳校验重定向、拒绝私有地址、限制响应体大小。抓取完成后不直接写库，而是进入确认页；用户可只重试失败 URL，重试后仍失败时提示按标题与 URL 导入并稍后手动补全。每次调用按条目数扣减用户抓取配额，超限时整批返回失败，不发起网络请求。
 
-抓取到的 `faviconUrl` 与 `coverUrl` 只保存 URL 字符串，不下载图片，也不写入 Supabase Storage；页面直接从原站加载图片。
+新抓取的网站只保存图标 URL，`coverUrl` 为空，不向 Supabase Storage 上传图片。浏览器按需从图标来源加载，使用 `no-referrer`，公开域名的图标失败后会尝试 DuckDuckGo 和 Google 的图标服务。这两家服务可见该站点域名。图标不可用时展示名称首字。
 
 `findExistingUrls` 对 URL 先去重，再按每 1000 条分块查询，避免单条 SQL 的 `IN` 参数过多。
 
@@ -627,32 +633,34 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 关键词使用 `ilike` 匹配标题、摘要、备注、URL、站点名、标签以及 Skills 的 `meta.source` / `meta.skillId`。术语另匹配 `meta` 的 `en`、`aliases`、`whenToUse`、`caution`、`related` 与 `example`，本地检索覆盖相同字段。
 - 时间字段在数据库为 `timestamptz`，返回给客户端时转为 ISO 字符串。
 - `user_settings` 以 `user_id` 为主键，所有读写都带当前 `userId`；`ai_accounts` 的读写同样带 `userId`，删除使用 `(id, userId)`。
-- 公开设置只包含显示名称、头像链接、Prompt 与账户摘要（末 4 位、模型、可用模型、添加时间），不包含任何密文。
-- 收藏导出走 `exportCollection(userId)`，读取该账号全部收藏与文件夹，跨分类读取仍由 `userId` 隔离。随记独立使用 `exportMemos(userId)` 读取全部状态且不分页，仅用于 JSON，HTML 仍只含网站收藏。
+- 页面初始设置只含显示名称、头像地址。头像字节由受保护的 `/api/avatar` 读取。AI 设置按需加载 Prompt 和账户摘要，不返回密文、密钥或头像文件。
+- `readBackup(userId, format)` 在一次 `REPEATABLE READ` 只读事务中依次读取该账号的文件夹、收藏及已同步随记。HTML 只读网站及其文件夹。事务结束后再生成下载流，不占用数据库连接等待浏览器接收。
 
 ## 7. 渲染与状态
+
+随记本机队列按当前账号索引读取并逐条校验，异常项不上传、不移除。顶栏「立即同步」通过恢复流程重试所有正常项，不必等退避结束。独立本机备份沿用 `version: 1` 和 `records`，有可恢复的异常项时另附 `damagedRecords`，只提取能确认归属的文字字段及标签。无法确认归属时警告并跳过。标签批量重命名前仍需保证整个队列可读。
 
 手机四项底部导航与 `/me` 个人中心已经接入当前应用；需求与边界见[手机导航需求](./features/mobile-navigation/REQUIREMENTS.md)、[技术设计](./features/mobile-navigation/TECH_DESIGN.md)和[实施计划](./plans/plan-2026-12-03-1224.md#第二阶段手机四项导航与个人中心实施中)。
 
 - 新建随记采用本机优先队列：`local-outbox.ts` 使用原生 IndexedDB 数据库 `pc.memos.outbox.v1`、`pending` store，复合键 `[memo.userId,memo.id]`、`userId` 索引，仅保存未确认上传的新增记录。按事务 `complete` 而非单条 request success 确认本机保存；之后清当前草稿并展示。UUID 与设备创建时间在本机生成，上传沿用同一编号；不增加运行时依赖、数据库字段或迁移。`fake-indexeddb` 仅用于开发测试。
-- `useMemoOutbox` 恢复当前账号队列、串行上传，单次等待上限 15 秒，失败保留并按 2/4/8/16/32/60 秒退避；网络恢复、聚焦和页面可见时尝试，支持逐条手动重试。`syncMemoAction` 先鉴权，校验预期账号与会话一致，再按现有主键插入；冲突只读取 `(id,userId)` 现有记录，不覆盖云端编辑。仅收到数据库确认并成功移除本机项后更新云端视图；按编号去重，旧读取不能覆盖写入反馈。
+- `useMemoOutbox` 恢复当前账号队列、串行上传，单次等待上限 15 秒，失败保留并按 2/4/8/16/32/60 秒退避。若设备校时使本机记录的剩余等待时间超过 60 秒，按已到期处理。网络恢复、聚焦和页面可见时尝试，支持逐条手动重试。`syncMemoAction` 先鉴权，校验预期账号与会话一致，再按现有主键插入。冲突只读取 `(id,userId)` 现有记录，不覆盖云端编辑。仅收到数据库确认并成功移除本机项后更新云端视图。按编号去重，旧读取不能覆盖写入反馈。
 - 未同步区独立于云端筛选、统计和分页，上传前禁止内容及状态修改；云端卡片保留原有操作。IndexedDB 是持久记录队列，localStorage 草稿是未提交输入，两者分别处理；队列不属于完整云端 JSON 导出，提供当前账号未同步记录的独立 JSON 下载。变更通过同页事件和不含正文的 localStorage 信号通知其他标签页；并发上传依靠服务端主键去重，迟到失败不复活已删除的队列项。
 - 标签摘要 `listMemoTags` 按 `status=note` 与 `inbox/done` 派生 note/todo，返回 `{type,name,count}`，不新增表或字段；记录/编辑建议按同一分组过滤。全部/今日的精确标签筛选额外使用 `tagType`，类型视图由 status 限定，旧无类型标签 URL 保持兼容。`renameMemoTagAction` 在 requireUser/guard/zod 后调用参数化更新，where 同时限定 userId、对应 status 与原标签；`array_replace` 后按首次位置去重。客户端提交前读取本机队列，存在该类型待上传项时保留输入并要求先同步；不改变不可变上传协议，也不改草稿。成功失效列表缓存、刷新摘要/已加载页并将当前原标签筛选替换为新名称。
 - 退出按钮先检查本机待同步数量（不读取其他账号正文），存在或无法检查时用现有 Confirm 提醒；确认退出后沿用草稿清理信号停止当前及其他标签页的后续上传；已经发出的请求仍可能在服务端完成，不是取消或回滚。但不删除队列，不改变认证 Action。会话失效暂停，账号变化重挂载视图，旧账号迟到响应不改变新视图。本机不加密，清理站点数据仍会丢失；持久存储申请为尽力而为。当前不含 Service Worker，不保证离开随记页/关闭浏览器后上传或断网重启。
-- `/sites`、`/ai/skills`、`/ai/prompts` 与 `/ai/terms` 用 `requirePageUser()` 鉴权后调用 `loadCollectionPageData`。先并行读取当前分类概览、标签、公开设置与待办数。无效文件夹回落到根级。除下述首页预览外，每账号每分类至多 2,000 条时按数据库标题与 id 顺序读取精简列表，查询再用 `LIMIT 2001` 防止并发新增造成截断。超过上限时按当前条件查首页 15 条与总数，Skills 额外查已存标识和信息不完整数。
+- `/sites`、`/ai/skills`、`/ai/prompts` 与 `/ai/terms` 用 `requirePageUser()` 鉴权后调用 `loadCollectionPageData`。先并行读取当前分类概览、标签、公开设置与待办数。无效文件夹回落到根级。除下述首页预览外，每账号每分类至多 2,000 条时按数据库标题与 id 顺序读取精简列表，查询再用 `LIMIT 2001` 防止并发新增造成截断。列表 JSON 的 UTF-8 字节数超过 2 MiB 或超过条数上限时按当前条件查首页 15 条与总数，Skills 额外查已存标识和信息不完整数。
 - `/sites` 根目录无筛选且未选「全部」时，121 至 2,000 条、非空根目录与未分类合计至多 30 组，首屏仅取文件夹预览。`listSitePreviews` 在当前用户的网站中按直属文件夹分组，复用列表排序和 id 次序，用 `row_number()` 每组取前 4 条。只选 id、目录、标题、网址、站点名、图标和封面。首屏最多 120 条预览，超过预算的首页沿用完整列表或分页路径。
 - `getCollectionOverview(userId, kind)` 并行执行两条查询：文件夹列表，以及按 `folder_id` 分组的收藏计数（同组用 `count(*) filter` 算本周新增，起点为 `weekStart()`：Asia/Shanghai 六天前零点，与服务器时区无关）。文件夹子树计数、未分类数（`folder_id is null` 组）、总数与本周数都由这一次分组结果在内存中得出；`listFolders` 复用它，签名不变。
 - 四类收藏与个人中心使用服务端待办数作为 Dock 角标初值。随记页按账号将最新待处理数写入 `memos-inbox-store`，各页通过 `useSyncExternalStore` 订阅。会话失效或清缓存时清除对应覆盖值。
-- `/memos` 用 `parseMemoUrlState` 恢复筛选。每账号至多 2,000 条时，`useMemoDataset` 复用首屏完整记录和较新的内存快照，在本地计算视图、搜索、标签、日历和加载更多。设备日期区间在挂载后确定。超限时使用每页 20 条的分页和独立摘要，按设备日期处理深链接。
+- `/memos` 用 `parseMemoUrlState` 恢复筛选。每账号至多 2,000 条且列表 JSON 不超过 2 MiB 时，`useMemoDataset` 复用首屏完整记录和较新的内存快照，在本地计算视图、搜索、标签、日历和加载更多。设备日期区间在挂载后确定。超限时使用每页 20 条的分页和独立摘要，按设备日期处理深链接。
 - 随记以 URL 的 `view`、`tag`、`q`、`date` 维护全部、笔记、待处理、已完成、今日五视图及组合筛选；顶部导航将待处理和已完成归入待办分组，默认 all 不写参数。显式 `view=note` / `inbox` / `done` / `today` 仍可分享和刷新。`useMemoUrlState` 复用原生 History API 与 `useSearchParams`：视图/标签/日期 push，300ms 搜索 replace，后退/前进驱动列表；非法视图、超长标签和无效日期忽略，今日视图忽略额外日期，关键词 trim 并限制 120 字符。服务端与客户端共用解析和查询构造；草稿、分页、弹窗不进入 URL。
 - 用途沿用 `memos.status` 文本取值：note 为笔记、inbox/done 为待办的待处理/已完成；不增加表或字段，不重写旧记录。应用创建默认显式 note，数据库历史默认 inbox 保持。`NoteCapture` 与 `TodoCapture` 的独立提交函数分别固定创建 note/inbox，共用 `MemoCapture` 的输入布局、标签、草稿及提交生命周期；共用组件不决定记录状态。笔记视图使用笔记入口，待处理/已完成视图使用待办入口，全部/今日可切换；两个组件保持挂载并分别保留正文、标签，隐藏入口不可聚焦；挂载、草稿恢复、入口切换与保存结束均不主动聚焦输入。正文保留原生 Enter 换行，仅按钮触发保存；标签面板展开和选择建议不自动聚焦输入，完成仍归还触发按钮焦点。笔记与待办不互转，卡片移除对应入口；编辑仅发送正文/来源/主题标签，数据层使用显式字段白名单，保留类型、状态、完成时间及置顶。状态 Action 只接受 inbox/done，数据层还要求原记录也是 inbox/done；待办完成、撤销和重开保留原文与创建时间，失败恢复条目和计数。顶部导航以非交互待办分组包含待处理/已完成，分组计数相加，不新增 URL 视图；保存至其他视图仍提供可跳转反馈。
 - 随记分页模式的 `memo-cache.ts` 使用当前标签页模块级 Map，按 50 组和 4,000 行两个预算独立执行 LRU 淘汰，至少保留最新一组；键为当前用户 id 和 `toMemoQuery` 构造的完整查询（含实际 ISO 日期区间），值为 items / total / pages。同键同 offset 的请求通过 Promise 去重；`clearMemoCache()` 清 Map、在途表并递增 epoch，使写入前响应无法重新填缓存。初次 SSR 保留服务端快照；条目带写入时间 `savedAt`，重新挂载时 30 秒内写入的条目直接恢复、不发请求（与 `staleTimes.dynamic` 相同），更早的条目恢复后后台重校验，页内切换筛选命中缓存时也照常后台重校验；全部成功才写缓存，后台失败保留已有内容。创建、编辑、处理、撤销、删除成功后清空缓存，乐观处理开始时也清空，结束再次失效；退出表单同时清空收藏和随记缓存，不改服务端退出 Action。
-- `useMemoDraft(userId, entry)` 只持久化两个新建入口的标题、正文和已选标签，键为 `pc.memos.draft.v1:<userId>:<note|todo>`。SSR 和首次 hydration 保持空稿，挂载后用 zod 校验并恢复；编辑事件立即写入，不依赖离页计时器。空稿移除，成功只清除对应快照，不删除其他页面更新后的草稿。退出表单调用 `clearMemoDrafts()` 清理此站点全部随记草稿，保留主题等其他键；同页自定义事件与跨页 `pc.memos.draft-reset` 存储事件清空已挂载草稿并停止后续写回。存储异常只影响本机保护提示，不阻止正式创建或退出。草稿不加密、不跨设备、不进入导出、URL 或数据库；同账号多页并行编辑以最后一次编辑写入为准，不提供合并或历史版本。
+- `useMemoDraft(userId, entry)` 只持久化两个新建入口的标题、正文和已选标签，键为 `pc.memos.draft.v1:<userId>:<note|todo>`。SSR 和首次 hydration 保持空稿，挂载后用 zod 校验并恢复；编辑事件立即写入，不依赖离页计时器。空稿移除，成功只清除对应快照，不删除其他页面更新后的草稿。退出表单调用 `clearMemoDrafts(userId)` 只清理此账号的随记草稿，保留主题等其他键；同页自定义事件与跨页 `pc.memos.draft-reset` 存储事件清空已挂载草稿并停止后续写回。存储异常只影响本机保护提示，不阻止正式创建或退出。草稿不加密、不跨设备、不进入导出、URL 或数据库；同账号多页并行编辑以最后一次编辑写入为准，不提供合并或历史版本。
 - 随记分页列表在成功读取时记录查询键与已加载页数；写后按同一查询的已加载页数最多 3 路并行重读（每页 20 条），全部成功才去重、整体替换，后台刷新期间暂禁加载更多。未命中的新查询保留旧列表并请求第一页，失败复用 `CollectionLoadError` 原位重试；分页/后台失败保留现有内容，传输异常映射为可读提示。处理开始时使旧读取失效，失败只恢复原筛选内的本地条目及数量；编辑成功后也重新对账，使先前读取无法覆盖新正文。侧栏状态总数以独立摘要及本地写入反馈维护，列表结果只更新当前筛选总数。
 - 设备挂载后以本地零点和下一日零点生成 ISO 半开区间，今日列表查询全部三种状态；定时器在跨午夜时刷新区间、摘要和当前今日列表。分页模式的只读 `readMemoSummary` 对当前用户统计 note、inbox、done、today（`countMemoTotals` 一条查询）与全部标签，不受搜索/分页影响；挂载时设备当天区间与 `initialToday` 相同就直接使用服务端计数、不请求摘要，不同（设备不在 UTC+8 或已跨日）才请求；成功写入后重新读取，并以独立请求序号丢弃旧摘要。
 - 置顶使用 `memos.pinned_at` 可空时间（`0010_memo_pins.sql` 已于 2026-12-01 在当前应用连接的生产库执行并只读核验，详见 database 迁移记录）。`setMemoPinned` 原子限定 `(id, userId, status=note)`，置顶用 `coalesce(pinned_at, now())` 保留首次时间、取消置空；普通编辑保留，待办状态更新不能命中笔记。列表先应用完整筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，避免只排序首屏；JSON 白名单包含 pinnedAt。其他环境仍须先应用新列再部署对应查询代码；真实置顶写入交互未在本轮验收。
 - 内存模式立即更新置顶状态，成功后用服务端时间校准，失败恢复该条记录。分页模式保留服务端对账。置顶和状态请求对同一条记录互斥，分区变化后恢复键盘焦点。
-- 随记的未置顶记录按创建时间倒序，客户端按设备本地创建日期合组；服务端首屏和首次 hydration 使用 UTC，挂载后使用设备时区，避免服务端时区与设备不同导致 hydration 不一致。
+- 随记的未置顶记录按创建时间倒序，客户端按设备本地创建日期合组。服务端和浏览器首次渲染使用同一取数时刻和 UTC，挂载后切到设备本地时间。随记、提示词和 Skills 的相对时间通过 `RelativeTimeProvider` 共用页面时钟，可见时每分钟更新，切到后台暂停，返回时立即校时。
 - `MemoDatePicker` 复用 `Modal`，内存模式直接计算日期分布，分页模式打开或切月时通过 `readMemoDays` 并行读取当月逐日计数与 `getFirstMemoCreatedAt(userId)`；数据库查询均限定会话用户，以半开区间和参数化时区聚合 inbox / total，不加载正文或整份记录。客户端将最早创建时间转换为设备本地日期，只显示首条现存记录日至今天并限制翻月，无记录显示空态。`dates.ts` 共用本地日/月边界计算，兼容夏令时；切月时忽略失效响应，关闭后不保留统计缓存。日期筛选复用列表查询，无数据库结构变更。
 - `settings` 快照从四类收藏和随记页面传给外壳；设置与退出入口集中在 `/me`，打开现有设置模态框。`/me` 页面先调用 `requirePageUser("/me")`，再按 `user.id` 并行调用 `getPublicSettings`、`countBookmarksByKind` 和 `countMemoTotals`，将公开快照传给 `AccountView`。个人中心不属于 `collectionKinds`，不构造收藏目录；设置入口复用 `SettingsDialog(initialTab)`，主题复用本地 `pc.theme`，安装和退出分别复用 `PwaInstallSection` 与 `LogoutButton`。不添加 Action、数据库字段、迁移或 Key 明文返回。
 - 页面快照 `PublicSettings` 只含 `displayName`、`avatarUrl`，`getPublicSettings` 只读这两列，1 次查询。AI 账户、当前账户与 Prompt 由 `getAiSettings(userId)` 读取（`user_settings` 与 `ai_accounts` 并行各 1 次，不选密文列），只在设置弹窗第一次进入 AI 分页时经 `GET /api/settings` 获取。读取中原位显示“正在读取 AI 设置…”，失败原位显示原因与“重试”，登录失效另用 `notifyFailure()` 提示；同一次打开内切换分页不重复读取，弹窗关闭后不保留。
@@ -674,10 +682,12 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - `CollectionView` 与 `SkillsView` 维护 `visibleFolders`：初值是服务端 `folders`，props 更新时对账；新建成功后先乐观插入本地列表再选中新文件夹，删除成功后先用 `collectSubtreeIds` 移除整棵子树，服务端最终对账由 Action 响应附带的页面完成。
 - 内存模式下，网站与 Skills 新增、编辑及单条 Skill 刷新直接合并 Action 返回的列表记录。随记编辑和本机同步用返回记录更新。移动、确认删除、待办状态和置顶先在本地更新，失败按记录回滚。写入版本阻止迟到的 GET 覆盖新状态。收藏同步重算目录、未分类、标签、总量及 Skills 统计。文件夹、标签管理、导入、批量刷新及部分分块成功后仍需对账。超限保留分页刷新。
 - `pc-cache-sync` 只广播 `{ userId, domain }`。其他标签页按账号与类型刷新已挂载的数据集，并清除对应的 Dock 预热时间戳。退出时清空分页、正文和完整快照缓存。
+- 品牌首页、顶栏头像和个人中心的统计链接只在点击时导航，不单独触发自动预取。主导航的预热统一由 Dock 调度，避免在节省流量模式下提前读取其他页面。
+- 浏览器报告离线时，Dock、AI 类型导航和网站文件夹墙暂停发起预取，普通链接保持可点击。恢复联网后 Dock 重新调度，仍只有预览数据的触屏首页会再检查是否需要补齐列表。
 - Dock 四个链接首帧均关闭预取。当前项始终保留查询参数并禁用预取。其他项在鼠标进入、指针按下或键盘聚焦时立即开启 [Next.js 15 Link 完整预取](https://nextjs.org/docs/15/app/api-reference/components/link#prefetch)。自动预热仅在页面可见且未启用省流量或 2G 限制时运行。首次等待 600 ms，再用 `requestIdleCallback` 调度，不支持时用定时器。每次只开启一项，间隔至少 800 ms，切后台或卸载时取消待执行任务。
   - 网站页依次预热我的、Skills、随记。Skills 页依次预热我的、网站、随记。随记页依次预热我的、网站、Skills。我的页依次预热网站、随记、Skills。用户意图可提前触发目标并顺延空闲任务。
   - 预热时间按账号和目的地在内存中去重 30 秒，未提供账号时仅在本次挂载生效。会话失效和 `clearDockPrefetch` 可清理时间戳。项目保留 `experimental.staleTimes.dynamic = 30`，完整预取使用 [Next.js 的 static 缓存窗口](https://nextjs.org/docs/15/app/api-reference/config/next-config-js/staleTimes)。调度时间戳只记录预取开关开启时间，无法判断请求完成或缓存命中。慢请求可能重叠，数据库连接池仍为 `max: 5`。
-- 网站新增、编辑和导入只重新校验 `/sites`。移动、删除收藏、新建文件夹与标签写入按分类校验 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms`。重命名、删除文件夹没有分类参数，校验全部四条路径。随记写入只校验 `/memos`。Action 响应可携带更新后的页面，客户端无需再调用 `router.refresh()`。Next.js 15 的 [revalidatePath](https://nextjs.org/docs/15/app/api-reference/functions/revalidatePath) 仍可能影响其他已访问页面的回访缓存，实际请求以生产构建核验为准。
+- 网站新增、编辑和导入只重新校验 `/sites`。移动、删除收藏、文件夹和标签变更按分类校验 `/sites`、`/ai/skills`、`/ai/prompts` 或 `/ai/terms`。随记写入只校验 `/memos`。Action 响应可携带更新后的页面，客户端无需再调用 `router.refresh()`。Next.js 15 的 [revalidatePath](https://nextjs.org/docs/15/app/api-reference/functions/revalidatePath) 仍可能影响其他已访问页面的回访缓存，实际请求以生产构建核验为准。
 - 低频弹窗按需加载：`src/components/lazy-dialog.tsx` 的 `lazyDialog(load)` 把下列弹窗拆成独立 chunk：设置（`/me`）、书签导入、Bookmarklet、各收藏分类的标签管理、Skills 发现弹窗、术语编辑、阅读、组合与导入弹窗。
   - 仅搜索、网站详情与 Prompt 阅读器开启 `preloadOnIdle`。其余按需弹窗在首次打开时加载。等待代码期间使用原有 `nav-progress` 样式和可读状态提示，保留当前页面。
   - 加载失败时，调用 `notifyFailure()` 提示“加载失败，请检查网络后重试”，再调用弹窗的 `onClose`，下次打开时重新加载，不会进入 `error.tsx`。
@@ -685,9 +695,9 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
   - 不用 `next/dynamic`：`ssr: true` 且不传 `loading` 时它不加 Suspense 边界。
 - 路由级异常由 `src/app/error.tsx`、`src/app/not-found.tsx` 与 `src/app/global-error.tsx` 承载；`error.tsx` 只显示可读文案与可选 `digest`，不把异常 message 暴露给用户。
 - 列表首次加载失败由 `usePagedBookmarks` 的 `error` / `errorCode` 原位呈现，`retry()` 与筛选变化共用同一个加载函数；`loadMore` 失败保留现有条目并单独标记 `loadMoreError`。
-- 客户端处理 Action 失败统一调用 `src/lib/action-feedback.ts` 的 `notifyFailure()`：`UNAUTHENTICATED` 使用固定 id 的持续提示与登录回跳，其他错误显示原可读文案。登录地址由同文件的 `loginHref()` 统一生成，保留当前路径与查询参数。
-- 五个只读 GET Route Handler 分别为 `/api/collection`、`/api/sites`、`/api/skills`、`/api/memos` 和 `/api/settings`。另有 `/api/export` 提供文件下载，使用 `getSessionUser()` 鉴权，未登录跳转 `/login`。
-- 四类收藏和随记各自以 2,000 条为内存上限。完整数据集在客户端筛选、排序和统计，超限时由 SQL 按条件分页，避免把截断的数据当作完整结果。
+- `notifyFailure()` 区分会话失效、账号不一致、只读演示和常规失败。失效时提供重新登录，账号不一致时持续提示刷新。`loginHref()` 复用长度受控的回跳逻辑。
+- 只读 JSON 接口 `/api/{collection,sites,skills,memos,settings}` 在读取前核对 `expectedUserId`，设置 `private, no-store`。下载 `/api/export` 和头像 GET 从查询串取得预期账号，头像 POST 从 `X-Expected-User-Id` 取得。下载拒绝只读演示，未登录跳转登录页。JSON 与 HTML 均在查询完成后按行生成响应流，导出仍需在服务端持有查询结果。
+- 网站、Skills、Prompts、术语和随记各自以 2,000 条和 2 MiB 作为完整列表限制。`boundedDataset` 按 UTF-8 计量，超限返回 `null`，触发 SQL 分页。不能将截断的列表用于搜索或全选。
 
 ### 7.1 PWA 安装与公开离线回退
 
@@ -695,7 +705,7 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 - 实际生产浏览器验收发现 Next.js 15 的流式 metadata 把 manifest 放入 body，Chrome 报 `no-manifest`；使用官方 `htmlLimitedBots: /.*/` 配置关闭 metadata 流式输出，使 manifest 与 Apple 标签位于初始 head。当前页面 metadata 均为静态声明，没有新增取数；今后引入异步 `generateMetadata` 时需同时评估其阻塞首字节的代价。
 - 根布局的客户端 `PwaProvider` 在设置未打开时也接收 `beforeinstallprompt`，只在用户点击后使用一次安装事件；处理取消、失败、`appinstalled`、`display-mode: standalone` 和 iOS `navigator.standalone`，卸载时移除监听。支持情况不影响页面取数、认证或原同步。
 - 只在 production 且支持 Service Worker 时注册 `/sw.js`，scope 为 `/`，`updateViaCache: none`；注册失败不阻断原功能。`/sw.js` 下发 JavaScript 内容类型、`no-cache, no-store, must-revalidate` 和局部 worker CSP，其他安全头保留。
-- `pc.pwa.public.v2` 只预缓存 `/offline.html` 与四个专用 PNG 图标。导航先网络，响应只透传不缓存；连接失败才读取本版本公开离线页。非 GET、跨域、RSC / `_rsc`、Next-Action、API 和导出请求不被离线回退接管。没有缓存受保护 HTML、登录/token 响应或动态数据，也没有运行时缓存任意资源。
+- `pc.pwa.public.v2` 预缓存 `/offline.html` 和四个图标，运行中缓存同源、无查询参数、可公开复用的 `/_next/static/` 文件。导航先联网，网络失败才显示通用离线页。跨域、非 GET、RSC、Action、API 与导出不走离线回退，账号页面和动态数据不写入 Cache Storage。
 - 修改离线页或图标时同步递增 `sw.js` 缓存版本。升级不调用 `skipWaiting`，等待旧页面退出后激活，只删除 `pc.pwa.public.` 前缀的其他版本；不修改 IndexedDB、localStorage、内存列表或待上传协议，不强制 reload。开发环境不新注册，也不擅自注销已有 worker；开发/生产预览使用独立来源避免互相控制。
 - 公开离线页为自包含 HTML，复用现有主题配色和字体栈，仅读取 `pc.theme`。它不含账号、列表或编辑器；「重新连接」重载原地址，「进入随记」走正常受保护路由。恢复联网后仍由原服务端鉴权决定页面，不以离线缓存代替认证。
 - 不提供离线冷启动录入、关页后台同步、推送或完整离线镜像；已打开随记页的 IndexedDB 队列行为保持不变。没有新增 Action、数据库字段、迁移、权限或环境变量。
@@ -704,16 +714,15 @@ DNS rebinding 窗口已通过自定义 `lookup` 绑定关闭：连接只使用�
 
 ```ts
 new Pool({
-  connectionString,
-  ssl: { rejectUnauthorized: false },
+  connectionString: databaseConnectionString(raw),
   max: 5,
 })
 ```
 
 - 连接串优先级：`DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。
-- 移除 `sslmode` 与 `uselibpqcompat`，避免 Supabase pooler 自签证书校验失败。
-- 模块级单例 Pool，在同一个 Serverless 实例内复用。
-- 首屏每轮并行查询不超过 `max: 5`：`/sites` 第一轮 5 条、第二轮 2 条；`/skills` 第一轮 5 条、第二轮 4 条（Skills 独有的 `listExternalIds`、`countPartialBookmarks` 与首屏列表同轮）。不调大连接池（性能计划非目标）。
+- 应用、Drizzle 配置和维护脚本通过 `src/server/db/connection.mjs` 统一生成连接串。远程连接强制 `sslmode=verify-full`，保留 `sslrootcert`。不叠加可能被连接串覆盖的 `ssl` 对象。回环与 Unix 套接字默认无需 TLS，显式请求 TLS 时同样校验。见 [pg SSL 参数](https://node-postgres.com/features/ssl)。
+- 每个 Serverless 实例复用模块级连接池。监听[空闲客户端错误](https://node-postgres.com/apis/pool)，仅写入固定提示，不输出连接信息。
+- 首屏同时执行的查询至多 5 条。收藏概览两条、标签、个人资料和待办计数先并行，概览完成后才查预览、完整列表或分页。随记完整列表超限后再读取首页和摘要。
 - Serverless 必须使用 pooler 端口 `6543`；直连 `5432` 容易耗尽连接。
 
 ## 9. 部署
@@ -726,7 +735,9 @@ new Pool({
 
 函数区域固定为东京 `hnd1`，由仓库根目录的 `vercel.json` 的 `regions` 字段控制；与 Supabase 东京同区域，目的是减少每次请求 2–3 次数据库往返的跨太平洋延迟。Vercel Hobby 计划只支持单区域，当前即单区域；控制台的 Function Region 设置会被 `vercel.json` 覆盖。
 
-`next.config.ts` 为所有路由下发基础安全响应头：CSP（默认 `'self'`，允许 `https:`/`http:` 图片与内联样式，开发模式额外放行 HMR）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`、`Permissions-Policy`；生产环境追加 HSTS。`/api/export` 额外返回私有缓存与沙箱 CSP。
+`next.config.ts` 为所有路由下发基础安全响应头：CSP（默认 `'self'`，允许 `https:`/`http:` 图片与内联样式，开发模式额外放行 HMR）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`、`Permissions-Policy` 和 `X-Robots-Tag`（私人内容不索引）；生产环境追加 HSTS。`/api/export` 额外返回私有缓存与沙箱 CSP。
+
+浏览器使用的 Zod 校验从 `src/lib/browser-validation.ts` 引入，创建第一个对象规则前启用 `jitless`，避免动态代码探测触发生产 CSP。服务端沿用默认执行方式。
 
 迁移不随部署自动执行。新增迁移后，在本地执行：
 

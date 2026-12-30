@@ -4,6 +4,8 @@ import { createContext, useCallback, useEffect } from "react";
 import { COLLECTION_MEMORY_LIMIT, type CollectionKind } from "@/lib/kinds";
 import { createDatasetStore, type DatasetSeed } from "@/lib/use-dataset";
 import { allowPrefetch } from "@/lib/allow-prefetch";
+import { withFolderCounts } from "@/lib/folder-counts";
+import { weekStart } from "@/lib/shanghai-calendar";
 import type { Bookmark, Folder, SitePreview } from "@/server/db/bookmarks";
 import { readCollectionDataset } from "../reads";
 import { collectionCache } from "./collection-cache";
@@ -19,17 +21,17 @@ export const getCachedCollectionDataset = store.getCached;
 function summarize(items: Bookmark[], folders: Folder[], kind: CollectionKind, fetchedAt: number): Snapshot {
   const counts = new Map<string | null, number>();
   const tags = new Map<string, number>();
-  const weekStart = Date.now() - 7 * 86400000;
+  const since = weekStart().getTime();
   let thisWeek = 0;
   for (const item of items) {
     counts.set(item.folderId, (counts.get(item.folderId) ?? 0) + 1);
     for (const tag of item.tags) tags.set(tag, (tags.get(tag) ?? 0) + 1);
-    if (Date.parse(item.createdAt) >= weekStart) thisWeek++;
+    if (Date.parse(item.createdAt) >= since) thisWeek++;
   }
   return {
     ok: true, fetchedAt,
     items: items.length > COLLECTION_MEMORY_LIMIT ? null : items,
-    folders: folders.map(folder => ({ ...folder, count: counts.get(folder.id) ?? 0 })),
+    folders: withFolderCounts(folders, counts),
     unfiledCount: counts.get(null) ?? 0,
     tags: Array.from(tags, ([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
@@ -62,9 +64,11 @@ export function useCollectionDataset(
     if (touch && document.readyState !== "complete") window.addEventListener("load", prefetch, { once: true });
     else recheck();
     window.addEventListener("focus", recheck);
+    window.addEventListener("online", recheck);
     return () => {
       window.removeEventListener("load", prefetch);
       window.removeEventListener("focus", recheck);
+      window.removeEventListener("online", recheck);
     };
   }, [previewOnly, savedAt, prefetch]);
 

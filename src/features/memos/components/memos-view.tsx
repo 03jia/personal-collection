@@ -23,6 +23,7 @@ import type { MemoDateRange, MemoTotals, MemoViewFilter } from "@/features/memos
 import { MEMO_PAGE_SIZE, MEMO_TITLE_MAX } from "@/features/memos/schema";
 import { generateTitleAction } from "@/features/settings/actions";
 import { notifyFailure } from "@/lib/action-feedback";
+import { actionFailure } from "@/lib/action-failure";
 import { titleContentError } from "@/lib/title-content";
 import { computeMemoTags, computeMemoTotals, filterMemos } from "../filter";
 import { broadcastChange } from "@/lib/cache-sync";
@@ -353,12 +354,13 @@ export function MemosView({
       dayRangeRef.current = range;
       const first = initialTodayRef.current;
       initialTodayRef.current = undefined;
-      if (local) {
-        setDayRange(range);
-      } else if (!overflow && first && first.range.createdFrom === range.createdFrom && first.range.createdBefore === range.createdBefore) {
-        setTotals((current) => ({ ...current, today: first.total }));
-      } else {
-        void refreshSummary();
+      setDayRange(range);
+      if (!local) {
+        if (!overflow && first && first.range.createdFrom === range.createdFrom && first.range.createdBefore === range.createdBefore) {
+          setTotals((current) => ({ ...current, today: first.total }));
+        } else {
+          void refreshSummary();
+        }
       }
       if (!local && viewRef.current === "today" && loadedQueryRef.current !== null) void load("today", 0, true);
       timer = setTimeout(updateDay, Date.parse(dayRangeRef.current.createdBefore) - Date.now() + 50);
@@ -455,7 +457,7 @@ export function MemosView({
     const change = local ? patch(items => items.map(item => item.id === memo.id ? {
       ...item, status: nextStatus, doneAt: nextStatus === "done" ? new Date().toISOString() : null,
     } : item), true) : undefined;
-    const result = await setMemoStatusAction(memo.id, nextStatus).catch(() => ({
+    const result = await setMemoStatusAction(userId, memo.id, nextStatus).catch(() => ({
       ok: false as const, message: "待办状态暂时无法保存，请重试",
     }));
     pendingStatusesRef.current.delete(memo.id);
@@ -494,7 +496,7 @@ export function MemosView({
 
   async function undoStatus(memo: Memo) {
     if (local) return handleStatus(memo, "inbox");
-    const result = await setMemoStatusAction(memo.id, "inbox").catch(() => ({
+    const result = await setMemoStatusAction(userId, memo.id, "inbox").catch(() => ({
       ok: false as const, message: "待办状态暂时无法保存，请重试",
     }));
     if (!result.ok) {
@@ -519,7 +521,7 @@ export function MemosView({
     setRefreshing(false);
     const change = local ? patch(items => items.map(item => item.id === memo.id
       ? { ...item, pinnedAt: item.pinnedAt ? null : new Date().toISOString() } : item), true) : undefined;
-    const result = await setMemoPinnedAction(memo.id, !memo.pinnedAt).catch(() => ({
+    const result = await setMemoPinnedAction(userId, memo.id, !memo.pinnedAt).catch(() => ({
       ok: false as const, message: "置顶暂时无法保存，请重试",
     }));
     if (hadFocus && (document.activeElement === button || document.activeElement === document.body)) pinFocusRef.current = memo.id;
@@ -547,28 +549,23 @@ export function MemosView({
 
   async function saveEdit(input: { title: string | null; body: string; sourceUrl: string | null; tags: string[] }): Promise<{ ok: boolean; message?: string }> {
     if (!editing) return { ok: true };
-    const change = local ? patch(items => items.map(item => item.id === editing.id
-      ? { ...item, ...input } : item), true) : undefined;
-    if (local) setEditing(null);
-
+    const { title, body, sourceUrl, tags } = editing;
     const result = await withTimeout(
-      updateMemoAction(editing.id, input).catch(() => ({ ok: false as const, message: "随记暂时无法保存，请重试" })),
+      updateMemoAction(userId, editing.id, { ...input, original: { title, body, sourceUrl, tags } })
+        .catch(() => ({ ok: false as const, message: "随记暂时无法保存，请重试" })),
       MEMO_SAVE_TIMEOUT_MS,
       { ok: false as const, message: "保存超时，请检查网络后重试" },
     );
     if (!result.ok) {
-      change?.rollback();
-      if (!local || ("code" in result && result.code === "UNAUTHENTICATED")) {
-        notifyFailure(result);
-      } else {
-        toast.error(result.message, {
-          duration: Infinity,
-          action: {
-            label: "重新编辑",
-            onClick: () => setEditing({ ...editing, ...input }),
-          },
-        });
+      if ("conflict" in result) {
+        if (local) void refresh(true);
+        else {
+          clearMemoCache();
+          void load(viewRef.current, 0, true);
+          void refreshSummary();
+        }
       }
+      notifyFailure(result);
       return { ok: false, message: result.message };
     }
     if (!local) {
@@ -579,10 +576,9 @@ export function MemosView({
         ? current.map((item) => (item.id === result.memo.id ? result.memo : item))
         : current.filter((item) => item.id !== result.memo.id));
       if (!matchesView) setTotal((value) => Math.max(0, value - 1));
-      setEditing(null);
     }
+    setEditing(null);
     finishWrite(result.memo);
-    change?.commit();
     return { ok: true };
   }
 
@@ -592,7 +588,7 @@ export function MemosView({
     const id = deleting.id;
     const change = local ? patch(items => items.filter(item => item.id !== id), true) : undefined;
     if (local) setDeleting(null);
-    const result = await deleteMemoAction(id).catch(() => ({
+    const result = await deleteMemoAction(userId, id).catch(() => ({
       ok: false as const, message: "删除失败，请重试",
     }));
     deletingRef.current = false;
@@ -635,7 +631,7 @@ export function MemosView({
   const pinnedItems = visibleItems.filter((memo) => memo.status === "note" && memo.pinnedAt)
     .sort((a, b) => b.pinnedAt!.localeCompare(a.pinnedAt!) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
   const dayGroups = groupByCreatedDate(visibleItems.filter((memo) => !(memo.status === "note" && memo.pinnedAt)), timeZone);
-  const todayKey = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date());
+  const todayKey = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date(dayRange?.createdFrom ?? initialFetchedAt ?? 0));
   const suggestionsFor = (type: MemoTagType) => tagSuggestions.filter((item) => item.type === type);
 
   async function renameTag(from: string, to: string) {
@@ -648,7 +644,7 @@ export function MemosView({
         }
       } catch { return { ok: false as const, message: "本机队列暂时无法读取，请保留输入，恢复后重试" }; }
     }
-    const result = await renameMemoTagAction({ type: managingTags, from, to });
+    const result = await renameMemoTagAction(userId, { type: managingTags, from, to }).catch(actionFailure);
     if (!result.ok) return result;
     broadcastChange(userId, "memos");
     if (!local) clearMemoCache();
@@ -671,6 +667,7 @@ export function MemosView({
 
   return (
     <CollectionShell
+      initialFetchedAt={initialFetchedAt}
       isDemo={isDemo}
       sidebar={{
         kind: "memos", userId, email, settings, tags: [], memoTags: tagSuggestions, memoTagType: tagType,
@@ -837,6 +834,7 @@ export function MemosView({
       )}
       {editing && (
         <MemoEditDialog
+          userId={userId}
           memo={editing}
           expired={expired}
           tagSuggestions={suggestionsFor(editing.status === "note" ? "note" : "todo")}
@@ -876,6 +874,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, timeoutResult: T): Prom
 }
 
 function MemoEditDialog({
+  userId,
   memo,
   expired = false,
   onCancel,
@@ -883,6 +882,7 @@ function MemoEditDialog({
   tagSuggestions,
   onTagCreated,
 }: {
+  userId: string;
   memo: Memo;
   expired?: boolean;
   tagSuggestions: MemoTagSuggestion[];
@@ -933,7 +933,7 @@ function MemoEditDialog({
     setGenerating(true);
     setError(null);
     try {
-      const result = await generateTitleAction({ kind: "memo", content: body });
+      const result = await generateTitleAction(userId, { kind: "memo", content: body });
       if (!mounted.current) return;
       if (!result.ok) return notifyFailure(result);
       if (!result.value) return notifyFailure({ message: "未提取到标题，请手动填写" });
@@ -982,7 +982,7 @@ function MemoEditDialog({
       onBackdropClick={saving ? undefined : requestClose}
     >
       <div className="modal-panel sheet-in memo-edit-dialog" aria-busy={saving || generating}>
-        <header className="memo-edit-header">
+        <header role="presentation" className="memo-edit-header">
           <div>
             <h2 id={titleId} className="modal-title">编辑随记</h2>
             <p className="modal-hint">标题、正文、来源和标签可以随时修改。</p>
@@ -1054,7 +1054,7 @@ function MemoEditDialog({
           {error && <p className="mt-3 text-[13px] text-accent" role="alert">{error}</p>}
         </div>
 
-        <footer className="memo-edit-footer">
+        <footer role="presentation" className="memo-edit-footer">
           <button type="button" className="btn btn-secondary" onClick={requestClose} disabled={saving}>取消</button>
           <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={saving || generating || expired}>
             {saving ? "保存中" : "保存"}

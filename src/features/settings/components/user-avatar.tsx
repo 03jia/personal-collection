@@ -2,15 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { safeAvatarUrl } from "@/lib/validation";
+import { isLocalAvatarUrl, safeAvatarUrl } from "@/lib/validation";
 
 export function UserAvatar({
+  userId,
   name,
   email,
   avatarUrl,
   size = 30,
   className,
 }: {
+  userId?: string;
   name?: string | null;
   email: string;
   avatarUrl?: string | null;
@@ -21,7 +23,10 @@ export function UserAvatar({
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const initial = (name?.trim() || email.trim() || "?").slice(0, 1).toUpperCase();
-  const src = safeAvatarUrl(avatarUrl);
+  const safeUrl = safeAvatarUrl(avatarUrl);
+  const src = safeUrl && isLocalAvatarUrl(safeUrl)
+    ? userId ? `${safeUrl}&expectedUserId=${encodeURIComponent(userId)}` : null
+    : safeUrl;
   const fontSize = Math.max(11, Math.round(size * 0.42));
   const showImage = Boolean(src && brokenUrl !== src);
 

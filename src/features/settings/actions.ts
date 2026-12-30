@@ -20,12 +20,12 @@ import {
   setActiveAccount,
   updateAiAccountModel,
 } from "@/server/db/ai-accounts";
-import { saveProfile } from "@/server/db/user-settings";
+import { saveProfile, type PublicUserSettings } from "@/server/db/user-settings";
 import { findUserById, updatePasswordHash } from "@/server/db/users";
 import { deleteUserAuthTokens } from "@/server/db/auth-tokens";
 import { findBookmarkByExternalId } from "@/server/db/bookmarks";
 import { parseSkillMeta } from "@/lib/skill-meta";
-import { isLocalAvatarUrl, normalizeUrl } from "@/lib/validation";
+import { isHttpUrl, isLocalAvatarUrl, normalizeUrl } from "@/lib/validation";
 import { fetchSiteContent, PreviewError } from "@/features/sites/preview";
 import {
   fetchSkillDetail,
@@ -54,6 +54,10 @@ const AI_HOURLY_LIMIT = 30;
 const profileSchema = z.object({
   displayName: z.string().max(40).nullable().default(null),
   avatarUrl: z.string().max(500).nullable().default(null),
+  original: z.object({
+    displayName: z.string().max(40).nullable(),
+    avatarUrl: z.string().max(500).nullable(),
+  }).optional(),
 });
 
 const aiAccountSchema = z.object({
@@ -104,27 +108,30 @@ const run = <T,>(fn: () => Promise<T>) =>
       error instanceof AiError || error instanceof AiKeyConfigError ? error.message : null,
   });
 
-export async function updateProfileAction(raw: unknown): Promise<Result> {
+export async function updateProfileAction(expectedUserId: string, raw: unknown): Promise<Result<PublicUserSettings>> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = profileSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "填写内容不完整" };
 
     const displayName = parsed.data.displayName?.trim() || null;
     const avatarUrl = parsed.data.avatarUrl?.trim() || null;
-    if (avatarUrl && !isLocalAvatarUrl(avatarUrl)) {
+    // 仅改昵称时允许原样带回历史头像。saveProfile 不会将未改动的字段写入数据库。
+    const unchangedLink = avatarUrl && avatarUrl === parsed.data.original?.avatarUrl && isHttpUrl(avatarUrl);
+    if (avatarUrl && !isLocalAvatarUrl(avatarUrl) && !unchangedLink) {
       return { ok: false as const, message: "请通过上传头像更新头像" };
     }
 
-    await saveProfile(user.id, { displayName, avatarUrl });
+    const saved = await saveProfile(user.id, { displayName, avatarUrl, original: parsed.data.original });
+    if (!saved) return { ok: false as const, message: "资料已在其他地方修改。请先保留输入，再刷新页面核对。" };
     revalidateSettings();
-    return { ok: true as const };
+    return { ok: true as const, value: saved };
   });
 }
 
-export async function addAiAccountAction(raw: unknown): Promise<Result<string>> {
+export async function addAiAccountAction(expectedUserId: string, raw: unknown): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = aiAccountSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "API Key 格式不正确" };
 
@@ -146,9 +153,9 @@ export async function addAiAccountAction(raw: unknown): Promise<Result<string>> 
   });
 }
 
-export async function deleteAiAccountAction(raw: unknown): Promise<Result> {
+export async function deleteAiAccountAction(expectedUserId: string, raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -160,9 +167,9 @@ export async function deleteAiAccountAction(raw: unknown): Promise<Result> {
   });
 }
 
-export async function setActiveAiAccountAction(raw: unknown): Promise<Result> {
+export async function setActiveAiAccountAction(expectedUserId: string, raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -174,9 +181,9 @@ export async function setActiveAiAccountAction(raw: unknown): Promise<Result> {
   });
 }
 
-export async function updateAiModelAction(raw: unknown): Promise<Result> {
+export async function updateAiModelAction(expectedUserId: string, raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = modelSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "模型不可用" };
 
@@ -192,9 +199,9 @@ export async function updateAiModelAction(raw: unknown): Promise<Result> {
   });
 }
 
-export async function refreshAiModelsAction(raw: unknown): Promise<Result<string[]>> {
+export async function refreshAiModelsAction(expectedUserId: string, raw: unknown): Promise<Result<string[]>> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -210,9 +217,9 @@ export async function refreshAiModelsAction(raw: unknown): Promise<Result<string
   });
 }
 
-export async function testAiAccountAction(raw: unknown): Promise<Result> {
+export async function testAiAccountAction(expectedUserId: string, raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = idSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "账户不存在" };
 
@@ -250,9 +257,9 @@ const titleSchema = z.object({
   content: z.string().max(20_000),
 });
 
-export async function generateTitleAction(raw: unknown): Promise<Result<string>> {
+export async function generateTitleAction(expectedUserId: string, raw: unknown): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = titleSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "标题提取参数不正确，正文最多 20000 个字符" };
     const message = titleContentError(parsed.data.content);
@@ -278,10 +285,11 @@ const siteIntroSchema = z.union([
 ]);
 
 export async function generateSiteIntroAction(
+  expectedUserId: string,
   input: unknown,
 ): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = siteIntroSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "链接格式不正确" };
     const rawUrl = typeof parsed.data === "string" ? parsed.data : parsed.data.url;
@@ -337,9 +345,9 @@ export async function generateSiteIntroAction(
   });
 }
 
-export async function generateSkillIntroAction(raw: unknown): Promise<Result<string>> {
+export async function generateSkillIntroAction(expectedUserId: string, raw: unknown): Promise<Result<string>> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = skillTargetSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "技能标识不合法" };
     if (!isSafeSource(parsed.data.source) || !isSafeSkillId(parsed.data.skillId)) {
@@ -402,9 +410,9 @@ export async function generateSkillIntroAction(raw: unknown): Promise<Result<str
   });
 }
 
-export async function changePasswordAction(raw: unknown): Promise<Result> {
+export async function changePasswordAction(expectedUserId: string, raw: unknown): Promise<Result> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = changePasswordSchema.safeParse(raw);
     if (!parsed.success) return { ok: false as const, message: "新密码至少 10 位" };
     if (parsed.data.password !== parsed.data.confirmPassword) {

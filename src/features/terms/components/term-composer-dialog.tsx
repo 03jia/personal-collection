@@ -29,7 +29,7 @@ export function TermComposerDialog({ terms, userId, onRemove, onClose }: {
     if (saving) return;
     setSaving(true);
     try {
-      const result = await createPromptAction({ ...prompt, folderId: null });
+      const result = await createPromptAction(userId, { ...prompt, folderId: null });
       if (!result.ok) return notifyFailure(result);
       clearCollectionCache();
       broadcastChange(userId, "prompt");

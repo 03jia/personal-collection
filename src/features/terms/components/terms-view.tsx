@@ -216,13 +216,13 @@ function TermLibrary(props: Props) {
         onCompose={() => setDialog("composer")} />}
       {dialog === "composer" && !!chosen.size && <TermComposerDialog terms={chosenTerms} userId={userId}
         onRemove={toggleTerm} onClose={closeDialog} />}
-      {dialog === "import" && <TermImportDialog known={known} folders={folders} partial={!dataset} onClose={closeDialog}
+      {dialog === "import" && <TermImportDialog userId={userId} known={known} folders={folders} partial={!dataset} onClose={closeDialog}
         onImported={() => void saved()} />}
-      {dialog === "tags" && <TagManagerDialog kind="term" tags={tags} onClose={closeDialog}
+      {dialog === "tags" && <TagManagerDialog userId={userId} kind="term" tags={tags} onClose={closeDialog}
         onChanged={() => { update({ tag: null }, "replace"); void saved(); }} />}
       {current && <TermReaderDialog term={current} domain={folderPathLabel(folders, current.folderId)}
         controls={controls} onSearch={search} onClose={() => setReading(null)} />}
-      {editor && <TermEditorDialog term={editor === "new" ? null : editor} folders={folders} known={known}
+      {editor && <TermEditorDialog userId={userId} term={editor === "new" ? null : editor} folders={folders} known={known}
         defaultFolder={folder === UNFILED ? null : folder} defaultTag={tag}
         suggestions={tags.map(item => item.name)} onClose={() => setEditor(null)} onFoldersChanged={() => void saved()}
         onSaved={item => {

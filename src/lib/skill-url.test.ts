@@ -4,7 +4,30 @@ import {
   isSafeSkillId,
   isSafeSkillUrl,
   isSafeSource,
+  skillInstallCommand,
 } from "./skill-url";
+import { parseSkillMeta } from "./skill-meta";
+
+describe("skill installation text", () => {
+  it("keeps plain commands for the selected repository and skill", () => {
+    for (const target of ["owner/repo", "owner/repo@demo", "owner/repo --skill demo", "https://github.com/owner/repo.git --skill demo"]) {
+      const command = "npx skills add " + target;
+      expect(skillInstallCommand(command, "owner/repo", "demo")).toBe(command);
+    }
+  });
+
+  it("omits ambiguous copies from a stored snapshot without changing the original", () => {
+    for (const target of ["other/repo", "owner/repo --skill other", "owner/repo\nnext", "owner/repo;more", "owner/repo --extra"]) {
+      const installCommand = "npx skills add " + target;
+      const row = { source: "owner/repo", skillId: "demo", snapshotAt: "2026-12-30",
+        detailUrl: "https://www.skills.sh/owner/repo/demo", installCommand, skillMd: "正文" };
+      const result = parseSkillMeta(row);
+      expect(result?.installCommand).toBeUndefined();
+      expect(result?.skillMd).toBe("正文");
+      expect(row.installCommand).toBe(installCommand);
+    }
+  });
+});
 
 describe("isSafeSkillUrl", () => {
   it("accepts canonical skills.sh detail pages and GitHub raw SKILL.md files", () => {
@@ -17,6 +40,7 @@ describe("isSafeSkillUrl", () => {
   it("rejects other hosts, schemes, queries and path traversal", () => {
     for (const value of [
       "http://www.skills.sh/mattpocock/skills/frontend-design",
+      "https://user@www.skills.sh/mattpocock/skills/frontend-design",
       "https://skills.sh/mattpocock/skills/frontend-design",
       "https://evil.example/mattpocock/skills/frontend-design",
       "https://www.skills.sh/mattpocock/skills",
@@ -36,6 +60,7 @@ describe("isSafeGithubRepository", () => {
     expect(isSafeGithubRepository("https://github.com/mattpocock/skills/")).toBe(true);
     for (const value of [
       "http://github.com/mattpocock/skills",
+      "https://user@github.com/mattpocock/skills",
       "https://gitlab.com/mattpocock/skills",
       "https://github.com/mattpocock",
       "https://github.com/mattpocock/skills/tree/main",

@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { CloseIcon } from "@/components/icons";
 import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
+import { navigateTabs } from "@/components/tab-navigation";
 import { notifyFailure } from "@/lib/action-feedback";
+import { actionFailure } from "@/lib/action-failure";
 import { getThemePreference, setThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { AvatarCropError, compressAvatarFile } from "./avatar-crop";
@@ -28,7 +30,10 @@ import { SettingsDataTab } from "./settings-data-tab";
 import { SettingsProfileTab } from "./settings-profile-tab";
 import { SettingsSecurityTab } from "./settings-security-tab";
 
-type Tab = "profile" | "ai" | "security" | "data";
+const TABS = [
+  ["profile", "个人资料"], ["ai", "AI 设置"], ["security", "安全"], ["data", "数据"],
+] as const;
+type Tab = (typeof TABS)[number][0];
 
 const AI_LOAD_FAILED = "AI 设置读取失败，请检查网络后重试";
 
@@ -54,6 +59,8 @@ export function SettingsDialog({
     setTheme(getThemePreference());
   }, []);
 
+  const [savedProfile, setSavedProfile] = useState(settings);
+  const [profileConfirm, setProfileConfirm] = useState<"discard" | "remove" | null>(null);
   const [displayName, setDisplayName] = useState(settings.displayName ?? "");
   const [avatarUrl, setAvatarUrl] = useState(settings.avatarUrl ?? "");
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -103,14 +110,19 @@ export function SettingsDialog({
   }
 
   async function reload() {
-    const result = await readAiSettings(userId);
+    const result = await readAiSettings(userId).catch(actionFailure);
     if (!result.ok) return notifyFailure(result);
     if (!result.value) return toast.error("读取账户失败，请重新打开设置");
     applyAccounts(result.value.accounts, result.value.activeId);
   }
 
-  function handleRemoveAvatar() {
-    setAvatarUrl("");
+  function requestClose() {
+    if (savingProfile || uploadingAvatar) return;
+    if (displayName.trim() !== (savedProfile.displayName ?? "") || avatarUrl !== (savedProfile.avatarUrl ?? "")) {
+      setProfileConfirm("discard");
+      return;
+    }
+    onClose();
   }
 
   async function handleUploadAvatar(file: File) {
@@ -120,7 +132,7 @@ export function SettingsDialog({
       const body = new FormData();
       body.append("file", compressed);
 
-      const response = await fetch("/api/avatar", { method: "POST", body });
+      const response = await fetch("/api/avatar", { method: "POST", body, headers: { "X-Expected-User-Id": userId } });
       const data = (await response.json().catch(() => null)) as
         | { ok: true; avatarUrl: string }
         | { ok: false; code?: string; message?: string }
@@ -135,6 +147,7 @@ export function SettingsDialog({
       }
 
       setAvatarUrl(data.avatarUrl);
+      setSavedProfile(previous => ({ ...previous, avatarUrl: data.avatarUrl }));
       router.refresh();
       toast.success("头像已更新");
     } catch (error) {
@@ -145,14 +158,20 @@ export function SettingsDialog({
   }
 
   async function handleSaveProfile() {
+    if (savingProfile || uploadingAvatar) return;
     setSavingProfile(true);
-    const result = await updateProfileAction({
+    const input = {
       displayName: displayName.trim() || null,
       avatarUrl: avatarUrl.trim() || null,
-    });
+    };
+    const result = await updateProfileAction(userId, { ...input, original: savedProfile }).catch(actionFailure);
     setSavingProfile(false);
     if (!result.ok) return notifyFailure(result);
 
+    const saved = result.value ?? input;
+    setSavedProfile(saved);
+    setDisplayName(saved.displayName ?? "");
+    setAvatarUrl(saved.avatarUrl ?? "");
     toast.success("资料已更新");
   }
 
@@ -162,11 +181,11 @@ export function SettingsDialog({
     if (newPassword !== confirmPassword) return toast.error("两次输入的新密码不一致");
 
     setSavingPassword(true);
-    const result = await changePasswordAction({
+    const result = await changePasswordAction(userId, {
       currentPassword,
       password: newPassword,
       confirmPassword,
-    });
+    }).catch(actionFailure);
     setSavingPassword(false);
     if (!result.ok) return notifyFailure(result);
 
@@ -179,7 +198,7 @@ export function SettingsDialog({
   async function handleAddAccount() {
     if (!keyInput.trim()) return toast.error("请填写 API Key");
     setSavingKey(true);
-    const result = await addAiAccountAction({ apiKey: keyInput, label: labelInput.trim() || null });
+    const result = await addAiAccountAction(userId, { apiKey: keyInput, label: labelInput.trim() || null }).catch(actionFailure);
     setSavingKey(false);
     if (!result.ok) return notifyFailure(result);
 
@@ -195,7 +214,7 @@ export function SettingsDialog({
     if (!target) return;
     setDeleteTarget(null);
     setBusyId(target.id);
-    const result = await deleteAiAccountAction(target.id);
+    const result = await deleteAiAccountAction(userId, target.id).catch(actionFailure);
     setBusyId(null);
     if (!result.ok) return notifyFailure(result);
 
@@ -206,7 +225,7 @@ export function SettingsDialog({
   async function handleActivate(account: PublicAiAccount) {
     if (account.id === activeId) return;
     setBusyId(account.id);
-    const result = await setActiveAiAccountAction(account.id);
+    const result = await setActiveAiAccountAction(userId, account.id).catch(actionFailure);
     setBusyId(null);
     if (!result.ok) return notifyFailure(result);
 
@@ -215,7 +234,7 @@ export function SettingsDialog({
 
   async function handleModelChange(account: PublicAiAccount, model: string) {
     setBusyId(account.id);
-    const result = await updateAiModelAction({ id: account.id, model });
+    const result = await updateAiModelAction(userId, { id: account.id, model }).catch(actionFailure);
     setBusyId(null);
     if (!result.ok) return notifyFailure(result);
 
@@ -226,7 +245,7 @@ export function SettingsDialog({
 
   async function handleRefreshModels(account: PublicAiAccount) {
     setBusyId(account.id);
-    const result = await refreshAiModelsAction(account.id);
+    const result = await refreshAiModelsAction(userId, account.id).catch(actionFailure);
     setBusyId(null);
     if (!result.ok) return notifyFailure(result);
 
@@ -243,14 +262,14 @@ export function SettingsDialog({
 
   async function handleTest(account: PublicAiAccount) {
     setBusyId(account.id);
-    const result = await testAiAccountAction(account.id);
+    const result = await testAiAccountAction(userId, account.id).catch(actionFailure);
     setBusyId(null);
     if (!result.ok) return notifyFailure(result);
     toast.success(`连接成功，${account.model} 可用`);
   }
 
   return (
-    <Modal labelledBy={titleId} className="modal-backdrop" onEscape={onClose}>
+    <Modal labelledBy={titleId} className="modal-backdrop" onEscape={requestClose}>
       <div className="modal-panel modal-panel--settings sheet-in max-w-[34rem]">
         <div className="settings-modal-header">
           <div className="flex items-start justify-between gap-4">
@@ -262,7 +281,8 @@ export function SettingsDialog({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
+              disabled={savingProfile || uploadingAvatar}
               aria-label="关闭"
               className="icon-button -mr-1 -mt-1"
             >
@@ -271,20 +291,17 @@ export function SettingsDialog({
           </div>
 
           <div role="tablist" aria-label="设置分类" className="mt-4 flex gap-1">
-            {(
-              [
-                ["profile", "个人资料"],
-                ["ai", "AI 设置"],
-                ["security", "安全"],
-                ["data", "数据"],
-              ] as const
-            ).map(([key, label]) => (
+            {TABS.map(([key, label]) => (
               <button
                 key={key}
+                id={`${titleId}-${key}`}
                 type="button"
                 role="tab"
+                tabIndex={tab === key ? 0 : -1}
+                aria-controls={`${titleId}-panel`}
                 aria-selected={tab === key}
                 onClick={() => setTab(key)}
+                onKeyDown={event => navigateTabs(event, index => setTab(TABS[index][0]))}
                 className={cn(
                   "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
                   tab === key
@@ -298,15 +315,16 @@ export function SettingsDialog({
           </div>
         </div>
 
-        <div className="settings-modal-body">
+        <div className="settings-modal-body" id={`${titleId}-panel`} role="tabpanel" aria-labelledby={`${titleId}-${tab}`}>
           {tab === "profile" ? (
             <SettingsProfileTab
+              userId={userId}
               email={email}
               displayName={displayName}
               setDisplayName={setDisplayName}
               avatarUrl={avatarUrl}
               onUploadAvatar={handleUploadAvatar}
-              onRemoveAvatar={handleRemoveAvatar}
+              onRemoveAvatar={() => setProfileConfirm("remove")}
               uploadingAvatar={uploadingAvatar}
               savingProfile={savingProfile}
               handleSaveProfile={handleSaveProfile}
@@ -351,7 +369,7 @@ export function SettingsDialog({
               handleAddAccount={handleAddAccount}
             />
           ) : tab === "data" ? (
-            <SettingsDataTab />
+            <SettingsDataTab userId={userId} />
           ) : (
             <SettingsSecurityTab
               currentPassword={currentPassword}
@@ -367,6 +385,15 @@ export function SettingsDialog({
         </div>
       </div>
 
+      {profileConfirm === "remove" && (
+        <Confirm title="移除头像？" message="点击「保存资料」后，当前头像将被删除。"
+          confirmLabel="确认移除" onCancel={() => setProfileConfirm(null)}
+          onConfirm={() => { setAvatarUrl(""); setProfileConfirm(null); }} />
+      )}
+      {profileConfirm === "discard" && (
+        <Confirm title="放弃未保存的资料修改？" message="关闭后将放弃本次未保存的更改。已上传的新头像不受影响。"
+          cancelLabel="继续编辑" confirmLabel="放弃" onCancel={() => setProfileConfirm(null)} onConfirm={onClose} />
+      )}
       {deleteTarget && (
         <Confirm
           title="删除 DeepSeek 账户"

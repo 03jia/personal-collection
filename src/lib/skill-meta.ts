@@ -1,5 +1,5 @@
-import { z } from "zod";
-import { isSafeGithubRepository, isSafeSkillId, isSafeSkillUrl, isSafeSource } from "@/lib/skill-url";
+import { z } from "./browser-validation";
+import { isSafeGithubRepository, isSafeSkillId, isSafeSkillUrl, isSafeSource, skillInstallCommand } from "@/lib/skill-url";
 
 export const skillMetaSchema = z.object({
   source: z.string().max(120).refine(isSafeSource),
@@ -20,5 +20,10 @@ export type SkillMeta = z.infer<typeof skillMetaSchema>;
 
 export function parseSkillMeta(meta: Record<string, unknown>): SkillMeta | null {
   const parsed = skillMetaSchema.safeParse(meta);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const item = parsed.data;
+  if (item.installCommand && !skillInstallCommand(item.installCommand, item.source, item.skillId)) {
+    delete item.installCommand;
+  }
+  return item;
 }

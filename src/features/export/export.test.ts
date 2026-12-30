@@ -84,6 +84,23 @@ describe("buildJsonExport", () => {
     expect(raw).not.toContain("internal-user");
   });
 
+  it("preserves terms and prompts in JSON while keeping browser imports site-only", () => {
+    const input = {
+      email: "me@example.org", folders: [folder({ kind: "term", name: "术语分组" })], memos: [], exportedAt,
+      bookmarks: [
+        bookmark({ kind: "term", id: "t1", url: "term://t1", title: "网格", meta: { en: "Grid" } }),
+        bookmark({ kind: "prompt", id: "p1", url: "prompt://p1", note: "提示词正文" }),
+      ],
+    };
+    const data = JSON.parse(buildJsonExport(input));
+    expect(data.folders[0]).toMatchObject({ kind: "term", name: "术语分组" });
+    expect(data.bookmarks).toMatchObject([
+      { kind: "term", title: "网格", meta: { en: "Grid" } },
+      { kind: "prompt", note: "提示词正文" },
+    ]);
+    expect(buildBookmarksHtml(input)).not.toMatch(/术语分组|网格|提示词正文|term:|prompt:/);
+  });
+
   it("includes an empty memos array when the user has no memos", () => {
     const data = JSON.parse(buildJsonExport({ email: "me@example.com", folders: [], bookmarks: [], memos: [], exportedAt }));
     expect(data.memos).toEqual([]);

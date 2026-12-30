@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./browser-validation";
 
 function words(count: number, length: number) {
   return z.array(z.string().trim().min(1).max(length)).max(count)

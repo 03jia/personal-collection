@@ -10,7 +10,8 @@ import {
   TrashIcon,
 } from "@/components/icons";
 import { TagPill } from "@/components/tag-pill";
-import { formatCount, formatRelativeTime } from "@/lib/format";
+import { RelativeTime } from "@/components/relative-time";
+import { formatCount } from "@/lib/format";
 import { spring } from "@/lib/motion";
 import { isSafeGithubRepository } from "@/lib/skill-url";
 import { cn } from "@/lib/utils";
@@ -40,6 +41,7 @@ export function folderColorResolver(folders: Folder[]) {
 
 type Props = {
   items: Bookmark[];
+  filtered?: boolean;
   total: number;
   folders: Folder[];
   loading: boolean;
@@ -54,6 +56,7 @@ type Props = {
   selected: Set<string>;
   toggleSelect: (id: string) => void;
   refreshingId: string | null;
+  batchRefreshing?: boolean;
   folderNameOf: (item: Bookmark) => string;
   detailFromItem: (item: Bookmark) => SkillDetailData | null;
   handleOpenItem: (item: Bookmark) => void;
@@ -67,6 +70,7 @@ type Props = {
 /** 「我的 Skills」实体工具模组卡网格（design.md §5.6）。 */
 export function SkillsLibraryList(props: Props) {
   const { items, total, loading, error, errorCode, retry, openDiscover, resetFilters } = props;
+  const emptyLibrary = !props.filtered && total === 0;
   const colorOf = useMemo(() => folderColorResolver(props.folders), [props.folders]);
 
   return (
@@ -79,14 +83,14 @@ export function SkillsLibraryList(props: Props) {
         <EmptyState
           className="mt-8"
           icon={<ToolCaseIcon size={22} />}
-          title={total === 0 ? "我的 Skills 还是空的" : "没有匹配的 Skills"}
+          title={emptyLibrary ? "我的 Skills 还是空的" : "没有匹配的 Skills"}
           description={
-            total === 0
+            emptyLibrary
               ? "打开「发现 Skills」，找到技能后打开详情保存，就能在这里按文件夹和标签管理。"
               : "换个关键词，或清除文件夹、标签与信息完整性筛选。"
           }
           actions={
-            total === 0 ? (
+            emptyLibrary ? (
               <button type="button" onClick={openDiscover} className="btn btn-primary w-full sm:w-auto">
                 <ToolCaseIcon size={14} />
                 去发现 Skills
@@ -136,10 +140,6 @@ function SkillCard({ item, color, ...props }: Props & { item: Bookmark; color: s
   const selected = props.selected.has(item.id);
   const summary = detail?.summary || item.summary;
   const repository = detail?.repository && isSafeGithubRepository(detail.repository) ? detail.repository : null;
-  const meta = [
-    detail?.installs != null ? `${formatCount(detail.installs)} 安装` : null,
-    formatRelativeTime(item.updatedAt),
-  ].filter(Boolean).join(" · ");
 
   return (
     <m.article
@@ -166,11 +166,11 @@ function SkillCard({ item, color, ...props }: Props & { item: Bookmark; color: s
           />
         )}
         <div className="min-w-0 flex-1">
-          <h3 className="skill-card-title">
+          <h2 className="skill-card-title">
             <button type="button" onClick={() => props.handleOpenItem(item)} title={item.title}>
               {item.title}
             </button>
-          </h3>
+          </h2>
           <p className="skill-card-source">{detail?.source ?? "—"}</p>
         </div>
       </header>
@@ -193,14 +193,17 @@ function SkillCard({ item, color, ...props }: Props & { item: Bookmark; color: s
       </p>
 
       <footer className="skill-card-foot">
-        <span className="skill-card-meta">{meta}</span>
+        <span className="skill-card-meta">
+          {detail?.installs != null && `${formatCount(detail.installs)} 安装 · `}
+          <RelativeTime value={item.updatedAt} />
+        </span>
         <span className="skill-card-actions">
           <span className="skill-card-more">
             <button
               type="button"
               aria-label="刷新元数据"
               data-tip="刷新元数据"
-              disabled={props.refreshingId === item.id}
+              disabled={props.batchRefreshing || Boolean(props.refreshingId)}
               onClick={() => void props.handleRefresh(item)}
               className="tip-hint tip-top icon-button icon-button-sm disabled:opacity-50"
             >

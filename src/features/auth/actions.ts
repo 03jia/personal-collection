@@ -387,7 +387,9 @@ export async function enterDemoAction(next?: string | null): Promise<void> {
   redirect(target);
 }
 
-export async function logoutAction(): Promise<void> {
+export async function logoutAction(expectedUserId: string): Promise<void> {
+  const current = await getSessionUser();
+  if (current && current.id !== expectedUserId) redirect("/me");
   await destroySession();
   revalidatePath("/", "layout");
   redirect("/login");

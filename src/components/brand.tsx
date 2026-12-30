@@ -20,7 +20,7 @@ export function Brand({
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/favicon.ico"
+        src="/icon.svg"
         alt=""
         width={38}
         height={38}
@@ -48,7 +48,7 @@ export function Brand({
   }
 
   return (
-    <Link href={href} onClick={onClick} className={classNameMerged} aria-label="收藏夹首页">
+    <Link href={href} prefetch={false} onClick={onClick} className={classNameMerged} aria-label="收藏夹首页">
       {content}
     </Link>
   );

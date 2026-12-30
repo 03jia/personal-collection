@@ -36,10 +36,11 @@ function ImportDetails({ summary, note, tags, meta }: {
   </>;
 }
 
-export function TermImportDialog({ known, folders, partial, onClose, onImported }: {
+export function TermImportDialog({ userId, known, folders, partial, onClose, onImported }: {
   known: Bookmark[];
   folders: Folder[];
   partial: boolean;
+  userId: string;
   onClose: () => void;
   onImported: () => void;
 }) {
@@ -128,7 +129,7 @@ export function TermImportDialog({ known, folders, partial, onClose, onImported 
     setSaving(true);
     try {
       const entries = rows.filter(row => row.checked).map(row => row.item);
-      const result = await importTermsAction({ entries, conflictMode: mode });
+      const result = await importTermsAction(userId, { entries, conflictMode: mode });
       if (!result.ok) return notifyFailure(result);
       toast.success(`新增 ${result.created} 条，更新 ${result.updated} 条，跳过 ${result.skipped} 条，新建 ${result.foldersCreated} 个领域`);
       onImported();

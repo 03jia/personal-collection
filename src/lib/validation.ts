@@ -45,6 +45,23 @@ export function safeHttpUrl(raw: string | null | undefined): string | null {
   return raw && isHttpUrl(raw) ? raw : null;
 }
 
+/** 自动加载的图片和图标服务不应访问已知的本地、内部或测试地址。用户仍可主动打开收藏。 */
+export function publicImageHost(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    if (!host.includes(".") || hostnameIsPrivate(host) || /\.(local|lan|test|invalid|onion|home\.arpa)$/.test(host)) return null;
+    return host;
+  } catch {
+    return null;
+  }
+}
+
+export function safeImageUrl(raw: string | null): string | null {
+  return raw && publicImageHost(raw) ? raw : null;
+}
+
 const LOCAL_AVATAR_PATTERN = /^\/api\/avatar\?v=[a-f0-9]{8,16}$/;
 
 /** 仅放行同源上传头像接口的带版本号路径。 */

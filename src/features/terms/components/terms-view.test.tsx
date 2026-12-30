@@ -217,7 +217,7 @@ it("keeps terms across packs and saves an editable composition into Prompts", as
   await user.type(screen.getByLabelText("补充当前项目/任务背景"), "图片站");
   vi.mocked(createPromptAction).mockResolvedValue({ ok: true, id: "p", bookmark: { ...first, kind: "prompt" } });
   await user.click(button("保存到 Prompts"));
-  expect(createPromptAction).toHaveBeenCalledWith({
+  expect(createPromptAction).toHaveBeenCalledWith("owner", {
     title: "性能优化专项 · 懒加载 · 缓存", folderId: null, tags: ["打开太慢", "重复请求"],
     body: expect.stringMatching(/图片站[\s\S]*懒加载[\s\S]*避开首屏[\s\S]*缓存[\s\S]*先建立基线/),
   });
@@ -244,7 +244,7 @@ it("previews existing entries, changes conflict strategy, and refreshes after im
     ok: true, items: records, folders, tags, unfiledCount: 1, stats: { total: 4, thisWeek: 0 }, fetchedAt: Date.now() + 100,
   });
   await user.click(button("确认导入 1 条"));
-  expect(importTermsAction).toHaveBeenCalledWith({ entries: [expect.objectContaining({ externalId: "懒加载" })], conflictMode: "overwrite" });
+  expect(importTermsAction).toHaveBeenCalledWith("owner", { entries: [expect.objectContaining({ externalId: "懒加载" })], conflictMode: "overwrite" });
   expect(readCollectionDataset).toHaveBeenCalledWith("owner", "term");
 });
 
@@ -261,7 +261,7 @@ it("filters a flat pack, confirms deletion and removes the deleted selection", a
   await user.click(button("删除"));
   expect(deleteBookmarksAction).not.toHaveBeenCalled();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "删除" }));
-  expect(deleteBookmarksAction).toHaveBeenCalledWith("term", ["a"]);
+  expect(deleteBookmarksAction).toHaveBeenCalledWith("owner", "term", ["a"]);
   expect(screen.queryByRole("complementary", { name: "已选术语" })).toBeNull();
   expect(screen.queryByLabelText("查看术语：懒加载")).toBeNull();
 });
@@ -283,7 +283,7 @@ it("follows a related term to the global flat list and creates with advanced fie
   await user.click(button("继续编辑"));
   vi.mocked(createTermAction).mockResolvedValue({ ok: true, id: "e", bookmark: { ...other, id: "e", title: "缓存策略", externalId: "缓存策略" } });
   await user.click(button("保存"));
-  expect(createTermAction).toHaveBeenCalledWith(expect.objectContaining({
+  expect(createTermAction).toHaveBeenCalledWith("owner", expect.objectContaining({
     title: "缓存策略", summary: "解释", note: "指令", meta: expect.objectContaining({ aliases: ["慢", "等"] }),
   }));
 });
@@ -329,7 +329,7 @@ it("keeps the selected term after a failed deletion and clears it on account swi
   await user.click(button("完整详情"));
   await user.click(await screen.findByRole("button", { name: "删除 懒加载" }));
   await user.click(button("删除"));
-  expect(deleteBookmarksAction).toHaveBeenCalledWith("term", ["a"]);
+  expect(deleteBookmarksAction).toHaveBeenCalledWith("owner", "term", ["a"]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(button("已加入")).toBeVisible();
   expect(screen.getByText("已选 1")).toBeVisible();
@@ -359,7 +359,7 @@ it("flags name collisions before saving and continues with a clean form in the s
   await user.click(button("保存并继续"));
   expect(name).toHaveValue("资源优先级");
   await user.click(button("保存并继续"));
-  expect(createTermAction).toHaveBeenLastCalledWith(expect.objectContaining({
+  expect(createTermAction).toHaveBeenLastCalledWith("owner", expect.objectContaining({
     folderId: "child", note: expect.stringContaining("先看首页。"), tags: ["慢"],
   }));
   expect(screen.getByLabelText("术语名称")).toHaveFocus();
@@ -384,7 +384,7 @@ it("opens the management list directly, edits without losing hidden fields and m
   expect(screen.queryByText("保存并继续")).toBeNull();
   vi.mocked(updateTermAction).mockResolvedValue({ ok: true, bookmark: first });
   await user.click(button("保存"));
-  expect(updateTermAction).toHaveBeenCalledWith("a", expect.objectContaining({
+  expect(updateTermAction).toHaveBeenCalledWith("owner", "a", expect.objectContaining({
     meta: expect.objectContaining({ caution: "避开首屏", related: ["缓存"] }),
   }));
   await user.click(button("批量选择"));
@@ -394,7 +394,7 @@ it("opens the management list directly, edits without losing hidden fields and m
   vi.mocked(moveBookmarksAction).mockResolvedValue({ ok: true, moved: 2 });
   await user.click(button("移动到文件夹"));
   await user.click(within(await screen.findByRole("dialog")).getByText("设计"));
-  expect(moveBookmarksAction).toHaveBeenCalledWith("term", ["a", "c"], "empty");
+  expect(moveBookmarksAction).toHaveBeenCalledWith("owner", "term", ["a", "c"], "empty");
   expect(screen.queryByText("懒加载")).toBeNull();
   expect(screen.getByText("预加载")).toBeVisible();
   await user.click(screen.getByLabelText("选择 预加载"));
@@ -483,7 +483,7 @@ it("recalculates writes after deselection and compares overwrites before importi
   await user.selectOptions(screen.getByLabelText("导入领域"), "child");
   vi.mocked(importTermsAction).mockResolvedValueOnce({ ok: false, message: "导入失败" });
   await user.click(button("确认导入 1 条"));
-  expect(importTermsAction).toHaveBeenCalledWith({
+  expect(importTermsAction).toHaveBeenCalledWith("owner", {
     conflictMode: "overwrite", entries: [expect.objectContaining({ note: "指令二", folderPath: ["前端", "性能"] })],
   });
   await user.click(button("重新编辑"));

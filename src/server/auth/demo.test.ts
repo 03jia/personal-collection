@@ -97,7 +97,7 @@ describe("demo auth helpers", () => {
     mocks.cookieGet.mockReturnValue({ value: "valid-token" });
 
     mocks.selectLimit.mockResolvedValueOnce([{ id: "owner-1", email: "owner@example.com" }]);
-    const normalUser = await requireWritableUser();
+    const normalUser = await requireWritableUser("owner-1");
     expect(normalUser).toEqual({ id: "owner-1", email: "owner@example.com", isDemo: false });
 
     mocks.selectLimit.mockResolvedValueOnce([{ id: "demo-1", email: "demo@example.com" }]);
@@ -105,7 +105,15 @@ describe("demo auth helpers", () => {
     expect(demoSession).toEqual({ id: "demo-1", email: "demo@example.com", isDemo: true });
 
     mocks.selectLimit.mockResolvedValueOnce([{ id: "demo-1", email: "demo@example.com" }]);
-    await expect(requireWritableUser()).rejects.toThrow(DEMO_READONLY_ERROR);
+    await expect(requireWritableUser("demo-1")).rejects.toThrow(DEMO_READONLY_ERROR);
+  });
+
+  it("rejects writes from stale pages and old clients with no owner", async () => {
+    mocks.cookieGet.mockReturnValue({ value: "test-session" });
+    for (const expected of ["other", "", undefined]) {
+      mocks.selectLimit.mockResolvedValueOnce([{ id: "current", email: "current@example.com" }]);
+      await expect(requireWritableUser(expected as string)).rejects.toThrow("ACCOUNT_CHANGED");
+    }
   });
 
   it("supports custom session duration for demo sessions", async () => {

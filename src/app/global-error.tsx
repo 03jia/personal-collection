@@ -9,7 +9,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error(error);
+    console.error("[app] render failed", { digest: error.digest });
   }, [error]);
 
   return (
@@ -37,7 +37,7 @@ export default function GlobalError({
               lineHeight: 1.7,
             }}
           >
-            可能是网络或服务暂时不可用。你的收藏没有受影响。
+            请检查网络后重试。如果刚刚提交了修改，请先核对保存结果。
           </p>
           <button
             type="button"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 const FOCUSABLE = [
   "a[href]",
@@ -179,7 +179,8 @@ export function useDialogLayer(
   optionsRef.current = options;
   const layerRef = useRef<Layer | null>(null);
 
-  useEffect(() => {
+  // 首次绘制前就接管焦点和键盘，避免快速关闭时漏掉 Escape 或误关底层。
+  useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
 

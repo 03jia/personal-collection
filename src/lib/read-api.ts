@@ -4,6 +4,9 @@ import type { Failure } from "@/features/collection/action-guard";
 const INPUT_HEADER = "X-Collection-Query";
 export const READ_INPUT_MAX_LENGTH = 7168;
 export const SESSION_EXPIRED_EVENT = "pc:read-session-expired";
+export const ACCOUNT_CHANGED = {
+  ok: false, code: "UNAUTHENTICATED", message: "账号已切换，请刷新页面后重试",
+} as const;
 
 export async function readApi<T>(path: string, input: unknown): Promise<T | Failure> {
   try {

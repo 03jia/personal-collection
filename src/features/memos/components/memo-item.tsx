@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowUpRightIcon, BookmarkIcon, CheckIcon, CloudCheckIcon, CloudOffIcon, CloudUploadIcon, HardDriveIcon, ListTodoIcon, NotebookPenIcon, PenIcon, PinIcon, TrashIcon } from "@/components/icons";
 import { TagPill } from "@/components/tag-pill";
 import type { Memo } from "@/server/db/memos";
-import { formatRelativeTime } from "@/lib/format";
+import { RelativeTime } from "@/components/relative-time";
 import { siteDomain, safeHttpUrl } from "@/lib/validation";
 
 export type SyncState = "pending" | "syncing" | "failed";
@@ -89,7 +89,7 @@ export function MemoItem({
           </button>
         )}
         <div className="memo-item-meta">
-          <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
+          <RelativeTime value={memo.createdAt} />
           <MemoSyncBadge state={syncState} />
         </div>
       </header>

@@ -5,12 +5,14 @@ import { toast } from "sonner";
 import { CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Confirm } from "@/components/confirm";
+import { actionFailure } from "@/lib/action-failure";
 import { TagPill } from "@/components/tag-pill";
 import type { CollectionKind } from "@/lib/kinds";
 import { deleteTagAction, renameTagAction } from "@/features/collection/actions";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 
 type Props = {
+  userId: string;
   kind: CollectionKind;
   tags: { name: string; count: number }[];
   onClose: () => void;
@@ -19,7 +21,7 @@ type Props = {
 
 type Editing = { from: string; value: string };
 
-export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
+export function TagManagerDialog({ userId, kind, tags, onClose, onChanged }: Props) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<{ name: string; count: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
       return;
     }
     setBusy(true);
-    const result = await renameTagAction(kind, editing.from, next);
+    const result = await renameTagAction(userId, kind, editing.from, next).catch(actionFailure);
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
@@ -58,9 +60,10 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
   async function remove() {
     if (!deleting || busy) return;
     setBusy(true);
-    const result = await deleteTagAction(kind, deleting.name);
+    const result = await deleteTagAction(userId, kind, deleting.name).catch(actionFailure);
     setBusy(false);
     if (!result.ok) {
+      setDeleting(null);
       setError(result.message);
       return;
     }
@@ -207,6 +210,7 @@ export function TagManagerDialog({ kind, tags, onClose, onChanged }: Props) {
       {deleting && (
         <Confirm
           title="删除标签"
+          busy={busy}
           message={`将从 ${deleting.count} 条收藏中移除标签「${deleting.name}」，不会删除收藏本身。`}
           onCancel={() => setDeleting(null)}
           onConfirm={() => void remove()}
