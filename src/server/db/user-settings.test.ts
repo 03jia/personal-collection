@@ -91,6 +91,38 @@ describe("uploaded avatar settings", () => {
     expect(await getUserAvatar(userA)).toBeNull();
   });
 
+  it("does not clear a newly uploaded avatar when an older window only changes a name", async () => {
+    const avatarUrl = "/api/avatar?v=0123456789ab";
+    queryMock.mockResolvedValueOnce({ rows: [["新版", avatarUrl]] });
+    expect(await saveProfile(userA, {
+      displayName: "新版", avatarUrl: null, original: { displayName: "之前", avatarUrl: null },
+    })).toEqual({ displayName: "新版", avatarUrl });
+    const sql = queryMock.mock.calls[0][0].text.split("do update set")[1].split(" returning ")[0];
+    expect(sql).not.toMatch(/avatar_(data|mime|url)/);
+    expect(sql).toMatch(/where .*"display_name"/);
+  });
+
+  it("never writes an unchanged external URL, even when supplied in both profile fields", async () => {
+    const link = "https://legacy.invalid/a.png";
+    queryMock.mockResolvedValueOnce({ rows: [["新名", null]] });
+    await saveProfile(userA, {
+      displayName: "新名", avatarUrl: link, original: { displayName: "旧名", avatarUrl: link },
+    });
+    expect(queryMock.mock.calls[0][1]).not.toContain(link);
+    expect(queryMock.mock.calls[0][0].text.split("do update set")[1].split(" returning ")[0]).not.toContain("avatar_");
+  });
+
+  it("only removes the avatar the user saw and retains an unrelated name change", async () => {
+    const avatarUrl = "/api/avatar?v=0123456789ab";
+    queryMock.mockResolvedValueOnce({ rows: [] });
+    expect(await saveProfile(userA, {
+      displayName: "之前", avatarUrl: null, original: { displayName: "之前", avatarUrl },
+    })).toBeNull();
+    const sql = queryMock.mock.calls[0][0].text.split("do update set")[1].split(" returning ")[0];
+    expect(sql).toMatch(/"avatar_data".*where .*"avatar_url"/);
+    expect(sql).not.toContain("display_name");
+  });
+
   it("persists uploaded avatar blob and clears it when saveProfile switches away from local avatar", async () => {
     queryMock.mockResolvedValue({ rows: [] });
 

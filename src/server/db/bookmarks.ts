@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { COLLECTION_MEMORY_LIMIT, SITE_PREVIEW_SIZE, isCollectionKind, type CollectionKind } from "@/lib/kinds";
-import { getDb } from "./client";
+import { getDb, type Db } from "./client";
+import { boundedDataset } from "./dataset";
 import { bookmarks, folders } from "./schema";
 
 export type { Folder } from "./folders";
@@ -178,7 +179,7 @@ export async function listCollectionDataset(
     sort: "title",
     limit: COLLECTION_MEMORY_LIMIT + 1,
   });
-  return items.length <= COLLECTION_MEMORY_LIMIT ? items : null;
+  return boundedDataset(items, COLLECTION_MEMORY_LIMIT);
 }
 
 export async function countBookmarks(
@@ -354,26 +355,52 @@ export async function createBookmark(input: {
   return toBookmark(rows[0]);
 }
 
+type EditableFields = Pick<Bookmark, "folderId" | "tags" | "note"> &
+  Partial<Pick<Bookmark, "title" | "summary" | "siteName" | "faviconUrl" | "coverUrl">>;
+
+function matchesFields(fields: EditableFields) {
+  return and(
+    fields.folderId === null ? isNull(bookmarks.folderId) : eq(bookmarks.folderId, fields.folderId),
+    eq(bookmarks.tags, fields.tags),
+    fields.note === null ? isNull(bookmarks.note) : eq(bookmarks.note, fields.note),
+    fields.title === undefined ? undefined : eq(bookmarks.title, fields.title),
+    ...(["summary", "siteName", "faviconUrl", "coverUrl"] as const).map(key => {
+      const value = fields[key];
+      if (value === undefined) return undefined;
+      return value === null ? isNull(bookmarks[key]) : eq(bookmarks[key], value);
+    }),
+  );
+}
+
 export async function updateBookmark(
   userId: string,
   kind: CollectionKind,
   id: string,
-  input: {
-    folderId: string | null;
-    title?: string;
-    summary?: string | null;
-    note: string | null;
-    tags: string[];
-    siteName?: string | null;
-    faviconUrl?: string | null;
-    coverUrl?: string | null;
-    meta?: Record<string, unknown>;
-  },
+  input: EditableFields & { meta?: Bookmark["meta"]; original?: EditableFields },
+): Promise<Bookmark | null> {
+  const { original, ...changes } = input;
+  const rows = await getDb()
+    .update(bookmarks)
+    .set({ ...changes, updatedAt: new Date() })
+    .where(and(
+      eq(bookmarks.id, id), eq(bookmarks.userId, userId), eq(bookmarks.kind, kind),
+      // 单条 SQL 内比较，允许上次已经写入、但响应丢失时重试同一份内容。
+      original && or(matchesFields(original), matchesFields(changes)),
+    ))
+    .returning(listFields);
+  return rows[0] ? toBookmark(rows[0]) : null;
+}
+
+// 抓取可能耗时数秒，期间用户可能已改备注、标签或移动文件夹。
+export async function refreshSkillMetadata(
+  userId: string,
+  id: string,
+  { title, summary, meta }: Pick<Bookmark, "title" | "summary" | "meta">,
 ): Promise<Bookmark | null> {
   const rows = await getDb()
     .update(bookmarks)
-    .set({ ...input, updatedAt: new Date() })
-    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId), eq(bookmarks.kind, kind)))
+    .set({ title, summary, meta, updatedAt: new Date() })
+    .where(and(eq(bookmarks.id, id), eq(bookmarks.userId, userId), eq(bookmarks.kind, "skill")))
     .returning(listFields);
   return rows[0] ? toBookmark(rows[0]) : null;
 }
@@ -426,26 +453,27 @@ export type CollectionExport = {
   bookmarks: Bookmark[];
 };
 
-export async function exportCollection(userId: string): Promise<CollectionExport> {
-  const db = getDb();
-  const [folderRows, bookmarkRows] = await Promise.all([
-    db
-      .select({
-        id: folders.id,
-        kind: folders.kind,
-        name: folders.name,
-        parentId: folders.parentId,
-        position: folders.position,
-      })
-      .from(folders)
-      .where(eq(folders.userId, userId))
-      .orderBy(asc(folders.kind), asc(folders.position), asc(folders.name)),
-    db
-      .select()
-      .from(bookmarks)
-      .where(eq(bookmarks.userId, userId))
-      .orderBy(asc(bookmarks.kind), asc(bookmarks.createdAt), asc(bookmarks.id)),
-  ]);
+export async function exportCollection(
+  userId: string,
+  kind?: CollectionKind,
+  db: Pick<Db, "select"> = getDb(),
+): Promise<CollectionExport> {
+  const folderRows = await db
+    .select({
+      id: folders.id,
+      kind: folders.kind,
+      name: folders.name,
+      parentId: folders.parentId,
+      position: folders.position,
+    })
+    .from(folders)
+    .where(and(eq(folders.userId, userId), kind ? eq(folders.kind, kind) : undefined))
+    .orderBy(asc(folders.kind), asc(folders.position), asc(folders.name));
+  const bookmarkRows = await db
+    .select()
+    .from(bookmarks)
+    .where(and(eq(bookmarks.userId, userId), kind ? eq(bookmarks.kind, kind) : undefined))
+    .orderBy(asc(bookmarks.kind), asc(bookmarks.createdAt), asc(bookmarks.id));
 
   return {
     folders: folderRows.map((row) => ({ ...row, kind: row.kind as CollectionKind })),

@@ -31,6 +31,19 @@ describe("FolderDialog", () => {
     expect(input).toBeDisabled();
   });
 
+  it("preserves the folder name and announces how to recover after a network failure", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ ok: true });
+    const user = userEvent.setup();
+    render(<FolderDialog mode="create" onCancel={vi.fn()} onSubmit={onSubmit} />);
+    const input = screen.getByRole("textbox", { name: "文件夹名称" });
+    await user.type(input, "新名字{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("检查网络");
+    expect(input).toHaveValue("新名字");
+    await user.click(input);
+    await user.keyboard("{Enter}");
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
   it("shows the failure message returned by the action", async () => {
     const onSubmit = vi.fn().mockResolvedValue({ ok: false, message: "已存在同名文件夹" });
     const user = userEvent.setup();

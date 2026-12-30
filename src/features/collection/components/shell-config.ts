@@ -1,7 +1,7 @@
 import type { PublicSettings } from "@/features/settings/types";
 import type { MemoTotals, MemoViewFilter } from "@/features/memos/schema";
 import type { CollectionKind } from "@/lib/kinds";
-import type { Folder, SortKey } from "@/server/db/bookmarks";
+import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import type { MemoTag, MemoTagType } from "@/server/db/memos";
 
 type SharedNavConfig = {
@@ -32,6 +32,7 @@ export type ShellNavConfig = SharedNavConfig &
         stats: { total: number; thisWeek: number };
         unfiledCount: number;
         onFolder: (id: string | null) => void;
+        onReadPrompt?: (item: Bookmark) => void;
         onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
         onFolderDeleted?: (id: string) => void;
       }

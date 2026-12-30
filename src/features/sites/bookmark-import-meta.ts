@@ -20,6 +20,7 @@ export type MetaProgress = {
 const META_BATCH_CONCURRENCY = 2;
 
 export async function fetchMetaFor(
+  userId: string,
   entries: ImportEntry[],
   deadline: number,
   runId: number,
@@ -44,7 +45,7 @@ export async function fetchMetaFor(
     while (cursor < chunks.length) {
       if (metaRunRef.current !== runId || Date.now() >= deadline) return;
       const chunk = chunks[cursor++];
-      const result = await fetchImportMeta(chunk.map((entry) => entry.url));
+      const result = await fetchImportMeta(userId, chunk.map((entry) => entry.url));
       if (metaRunRef.current !== runId) return;
 
       if (!result.ok) {

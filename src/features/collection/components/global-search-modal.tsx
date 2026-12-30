@@ -5,6 +5,7 @@ import { startNavigationProgress } from "@/components/navigation-progress";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/modal";
+import { navigateTabs } from "@/components/tab-navigation";
 import { CloseIcon, GlobeIcon, NotebookPenIcon, SearchIcon, SparklesIcon, ToolCaseIcon } from "@/components/icons";
 import { notifyFailure } from "@/lib/action-feedback";
 import { SESSION_EXPIRED_EVENT } from "@/lib/read-api";
@@ -177,12 +178,12 @@ export function GlobalSearchModal({ userId, current, onSearch, onClose }: {
     }
   }
 
-  function choose(next: Scope) {
+  function choose(next: Scope, returnToInput = true) {
     if (scope !== next) {
       immediate.current = true;
       setScope(next);
     }
-    field.current?.focus();
+    if (returnToInput) field.current?.focus();
   }
 
   let index = 0;
@@ -220,6 +221,8 @@ export function GlobalSearchModal({ userId, current, onSearch, onClose }: {
         </div>
         <div className="segmented" role="tablist" aria-label="搜索范围">
           {scopes.map(kind => <button key={kind} type="button" role="tab" aria-selected={scope === kind}
+            tabIndex={scope === kind ? 0 : -1}
+            onKeyDown={event => navigateTabs(event, index => choose(scopes[index], false))}
             data-active={scope === kind} aria-controls="search-results" onClick={() => choose(kind)}>
             {labels[kind]}
           </button>)}
@@ -239,7 +242,7 @@ export function GlobalSearchModal({ userId, current, onSearch, onClose }: {
                 const position = index++;
                 const content = <><Icon size={16} /><span className="min-w-0">
                   <span className="block truncate">{row.title}</span>
-                  {row.detail && <span className="block truncate text-xs text-muted">{row.detail}</span>}
+                  {row.detail && <span className="global-search-detail block truncate text-xs">{row.detail}</span>}
                 </span></>;
                 const id = "search-item-" + position;
                 return <div key={row.id} className="global-search-row" data-active={active === position}

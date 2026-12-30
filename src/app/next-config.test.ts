@@ -15,3 +15,10 @@ it("declares the collection JSON MIME type before the Next compression middlewar
     key: "Content-Type", value: "application/json",
   });
 });
+
+it("opts the entire private library out of indexing, including non-HTML responses", async () => {
+  const headers = await nextConfig.headers!();
+  expect(headers.find(rule => rule.source === "/:path*")?.headers).toContainEqual({
+    key: "X-Robots-Tag", value: "noindex, nofollow",
+  });
+});

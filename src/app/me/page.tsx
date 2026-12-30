@@ -23,6 +23,7 @@ export default async function MePage() {
   };
   return (
     <AccountView
+      key={user.id}
       userId={user.id}
       email={user.email}
       settings={settings}

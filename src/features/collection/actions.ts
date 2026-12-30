@@ -19,12 +19,13 @@ function revalidateCollection(kind: CollectionKind) {
 }
 
 export async function renameTagAction(
+  expectedUserId: string,
   kind: CollectionKind,
   from: string,
   to: string,
 ): Promise<{ ok: true; updated: number } | Failure> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsedKind = kindSchema.safeParse(kind);
     const parsedFrom = tagSchema.safeParse(from);
     const parsedTo = tagSchema.safeParse(to);
@@ -45,11 +46,12 @@ export async function renameTagAction(
 }
 
 export async function deleteTagAction(
+  expectedUserId: string,
   kind: CollectionKind,
   name: string,
 ): Promise<{ ok: true; updated: number } | Failure> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsedKind = kindSchema.safeParse(kind);
     const parsedName = tagSchema.safeParse(name);
     if (!parsedKind.success || !parsedName.success) {

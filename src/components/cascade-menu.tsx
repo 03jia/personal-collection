@@ -52,12 +52,15 @@ function resolveColumns(root: CascadeLevel, path: string[]): Column[] {
 }
 
 function LevelStatus({ level }: { level: CascadeLevel }) {
+  const message = level.loading ? "加载中…" : level.error || (level.items.length === 0 && level.empty);
   return (
     <>
-      {level.loading && <p className="cascade-status" role="status">加载中…</p>}
-      {level.error && <p className="cascade-status is-error" role="alert">{level.error}</p>}
-      {!level.loading && !level.error && level.items.length === 0 && level.empty && (
-        <p className="cascade-status">{level.empty}</p>
+      {message && (
+        <div role="menuitem" aria-disabled="true">
+          <p className={cn("cascade-status", level.error && "is-error")} role={level.error ? "alert" : "status"}>
+            {message}
+          </p>
+        </div>
       )}
       {level.footer}
     </>

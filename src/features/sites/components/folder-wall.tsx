@@ -7,7 +7,7 @@ import { FolderIcon } from "@/components/icons";
 import { SITE_PREVIEW_SIZE } from "@/lib/kinds";
 import { groupCollection } from "@/features/collection/local-collection";
 import { spring } from "@/lib/motion";
-import { safeHttpUrl, siteDomain } from "@/lib/validation";
+import { safeImageUrl, siteDomain } from "@/lib/validation";
 import { groupByParent, UNFILED } from "@/features/collection/folders";
 import { useFolderPreview } from "@/features/collection/components/use-folder-preview";
 import type { SitePreview, Folder, SortKey } from "@/server/db/bookmarks";
@@ -239,7 +239,7 @@ function FolderPocket({
 
 function PreviewCard({ item, custom }: { item: SitePreview; custom: CardCustom }) {
   const [broken, setBroken] = useState(false);
-  const cover = safeHttpUrl(item.coverUrl);
+  const cover = safeImageUrl(item.coverUrl);
   const letter = (item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase();
 
   return (

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { z } from "@/lib/browser-validation";
 import { MEMO_BODY_MAX, MEMO_TITLE_MAX } from "../schema";
-import { prefix, resetEvent, resetKey } from "../draft-storage";
+import { prefix } from "../draft-storage";
+import { isSessionReset, resetEvent } from "@/lib/session-reset";
 
 const emptyDraft = { title: "", body: "", tags: [] as string[] };
 const draftSchema = z.object({
@@ -55,7 +56,7 @@ export function useMemoDraft(userId: string, entry: "note" | "todo") {
       setStorageStatus(null);
     }
     function onStorage(event: StorageEvent) {
-      if (event.key === resetKey || event.key === null) reset();
+      if (isSessionReset(event, userId)) reset();
     }
     window.addEventListener(resetEvent, reset);
     window.addEventListener("storage", onStorage);
@@ -64,7 +65,7 @@ export function useMemoDraft(userId: string, entry: "note" | "todo") {
       window.removeEventListener(resetEvent, reset);
       window.removeEventListener("storage", onStorage);
     };
-  }, [key]);
+  }, [key, userId]);
 
   function update(next: Draft) {
     if (loadedKey.current !== key) return;

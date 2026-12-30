@@ -4,12 +4,13 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CascadeMenu, type CascadeItem, type CascadeLevel } from "@/components/cascade-menu";
 import { Confirm } from "@/components/confirm";
+import { actionFailure } from "@/lib/action-failure";
 import { HoverMenu } from "@/components/hover-menu";
-import { FolderIcon, InboxIcon, PenIcon, PlusIcon, TrashIcon } from "@/components/icons";
+import { FolderIcon, InboxIcon, PenIcon, PlusIcon, SparklesIcon, TrashIcon } from "@/components/icons";
 import { notifyFailure } from "@/lib/action-feedback";
 import type { CollectionKind } from "@/lib/kinds";
 import { safeHttpUrl } from "@/lib/validation";
-import type { Folder, SortKey } from "@/server/db/bookmarks";
+import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
 import { createFolderAction, deleteFolderAction, renameFolderAction } from "@/features/sites/actions";
 import { Favicon } from "@/features/sites/components/bookmark-card";
 import { groupByParent, UNFILED } from "@/features/collection/folders";
@@ -31,17 +32,19 @@ export function FolderNavMenu({
   unfiledCount,
   sort,
   onFolder,
+  onReadPrompt,
   onChanged,
   onFolderCreated,
   onFolderDeleted,
 }: {
   kind: CollectionKind;
-  userId?: string;
+  userId: string;
   folders: Folder[];
   current: string | null;
   unfiledCount: number;
   sort: SortKey;
   onFolder: (id: string | null) => void;
+  onReadPrompt?: (item: Bookmark) => void;
   onChanged?: () => void;
   onFolderCreated?: (folder: { id: string; name: string; parentId: string | null }) => void;
   onFolderDeleted?: (id: string) => void;
@@ -50,12 +53,13 @@ export function FolderNavMenu({
   const [creating, setCreating] = useState<{ parentId: string | null } | null>(null);
   const [renaming, setRenaming] = useState<Folder | null>(null);
   const [confirming, setConfirming] = useState<Folder | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const children = useMemo(() => groupByParent(folders), [folders]);
 
   async function submitCreate(name: string) {
     const parentId = creating?.parentId ?? null;
-    const result = await createFolderAction(kind, name, parentId);
+    const result = await createFolderAction(userId, kind, name, parentId);
     if (!result.ok) return result;
     setCreating(null);
     onFolderCreated?.({ id: result.id, name, parentId });
@@ -66,7 +70,7 @@ export function FolderNavMenu({
   }
 
   async function submitRename(folder: Folder, name: string) {
-    const result = await renameFolderAction(folder.id, name);
+    const result = await renameFolderAction(userId, kind, folder.id, folder.name, name);
     if (!result.ok) return result;
     setRenaming(null);
     clearCollectionCache();
@@ -75,7 +79,10 @@ export function FolderNavMenu({
   }
 
   async function submitDelete(folder: Folder) {
-    const result = await deleteFolderAction(folder.id);
+    if (deleting) return;
+    setDeleting(true);
+    const result = await deleteFolderAction(userId, kind, folder.id, folder.name).catch(actionFailure);
+    setDeleting(false);
     setConfirming(null);
     if (!result.ok) return notifyFailure(result);
     onFolderDeleted?.(folder.id);
@@ -89,8 +96,9 @@ export function FolderNavMenu({
     return preview.get(id).items.map((item) => ({
       id: `b:${item.id}`,
       label: item.title,
-      icon: <Favicon item={item} size={14} />,
-      href: safeHttpUrl(item.url) ?? undefined,
+      icon: kind === "prompt" ? <SparklesIcon size={14} /> : <Favicon item={item} size={14} />,
+      href: kind === "prompt" ? undefined : safeHttpUrl(item.url) ?? undefined,
+      onSelect: kind === "prompt" && onReadPrompt ? () => onReadPrompt(item) : undefined,
     }));
   }
 
@@ -104,7 +112,7 @@ export function FolderNavMenu({
       error: entry.error,
       empty: entry.pages > 0 ? "这里还没有收藏" : undefined,
       footer: more ? (
-        <button type="button" className="cascade-more" disabled={entry.loading} onClick={() => preview.loadMore(id)}>
+        <button type="button" role="menuitem" className="cascade-more" disabled={entry.loading} onClick={() => preview.loadMore(id)}>
           {entry.loadMoreError
             ? "加载失败，点击重试"
             : entry.loading
@@ -127,13 +135,13 @@ export function FolderNavMenu({
       submenu: () => levelFor(folder.id),
       actions: (
         <>
-          <button type="button" className={ROW_BUTTON} aria-label={`在「${folder.name}」中新建子文件夹`} title="新建子文件夹" onClick={() => setCreating({ parentId: folder.id })}>
+          <button type="button" role="menuitem" className={ROW_BUTTON} aria-label={`在「${folder.name}」中新建子文件夹`} title="新建子文件夹" onClick={() => setCreating({ parentId: folder.id })}>
             <PlusIcon size={12} />
           </button>
-          <button type="button" className={ROW_BUTTON} aria-label={`重命名「${folder.name}」`} title="重命名" onClick={() => setRenaming(folder)}>
+          <button type="button" role="menuitem" className={ROW_BUTTON} aria-label={`重命名「${folder.name}」`} title="重命名" onClick={() => setRenaming(folder)}>
             <PenIcon size={12} />
           </button>
-          <button type="button" className={ROW_BUTTON} aria-label={`删除「${folder.name}」`} title="删除" onClick={() => setConfirming(folder)}>
+          <button type="button" role="menuitem" className={ROW_BUTTON} aria-label={`删除「${folder.name}」`} title="删除" onClick={() => setConfirming(folder)}>
             <TrashIcon size={12} />
           </button>
         </>
@@ -210,6 +218,7 @@ export function FolderNavMenu({
           title="删除文件夹"
           message={`「${confirming.name}」及其子文件夹会被删除，里面的收藏会移到未分类。`}
           onCancel={() => setConfirming(null)}
+          busy={deleting}
           onConfirm={() => submitDelete(confirming)}
         />
       )}

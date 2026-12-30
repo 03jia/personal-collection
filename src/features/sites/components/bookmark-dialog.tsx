@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloseIcon, PlusIcon } from "@/components/icons";
@@ -8,6 +8,8 @@ import { Confirm } from "@/components/confirm";
 import { Modal } from "@/components/modal";
 import { TagInput } from "@/components/tag-input";
 import { notifyFailure } from "@/lib/action-feedback";
+import { actionFailure } from "@/lib/action-failure";
+import { normalizeUrl } from "@/lib/validation";
 import { cn } from "@/lib/utils";
 import type { CollectionKind } from "@/lib/kinds";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
@@ -27,21 +29,27 @@ const TEXTAREA = "field h-auto resize-none py-3 leading-relaxed";
 const LABEL = "form-label";
 
 export function BookmarkDialog({
+  userId,
   kind,
   folders,
   tagSuggestions,
   editing,
   initial,
+  defaultFolder,
+  defaultTag,
   redirectOnSave,
   onClose,
   onSaved,
   onFolderChanged,
 }: {
+  userId: string;
   kind: CollectionKind;
   folders: Folder[];
   tagSuggestions: string[];
   editing: Bookmark | null;
-  initial?: { url: string; title: string };
+  initial?: { url: string; title: string; reenter?: boolean };
+  defaultFolder?: string | null;
+  defaultTag?: string | null;
   redirectOnSave?: string;
   onClose: () => void;
   onSaved?: (bookmark: Bookmark) => void;
@@ -52,9 +60,12 @@ export function BookmarkDialog({
   const initialTitle = editing?.title ?? initial?.title ?? "";
   const initialSummary = editing?.summary ?? "";
   const initialNote = editing?.note ?? "";
-  const initialFolderId = editing?.folderId ?? "";
-  const initialTags = editing?.tags ?? [];
+  const initialFolderId = (editing ? editing.folderId : defaultFolder) ?? "";
+  const initialTags = editing?.tags ?? (defaultTag ? [defaultTag] : []);
   const [url, setUrl] = useState(initialUrl);
+  const linkWarning = url.trim().length > 2000
+    ? "链接超过 2000 个字符，请精简后再收藏。"
+    : initial?.reenter && !url.trim() ? "登录时无法保留长链接，请重新粘贴完整网址。" : "";
   const [title, setTitle] = useState(initialTitle);
   const [summary, setSummary] = useState(initialSummary);
   const [note, setNote] = useState(initialNote);
@@ -75,6 +86,11 @@ export function BookmarkDialog({
   const [folderDraft, setFolderDraft] = useState("");
   const [newFolderParent, setNewFolderParent] = useState("");
   const creatingFolderRef = useRef(false);
+  const previewId = useRef(0);
+  const lastPreview = useRef<{ title: string; summary: string } | null>(null);
+  const [createdFolders, setCreatedFolders] = useState<Folder[]>([]);
+  const availableFolders = [...folders, ...createdFolders.filter(item => !folders.some(folder => folder.id === item.id))];
+  useEffect(() => () => { previewId.current++; }, []);
 
   const isDirty =
     url !== initialUrl ||
@@ -95,24 +111,43 @@ export function BookmarkDialog({
     onClose();
   }
 
-  async function handleFetch() {
-    const target = editing ? editing.url : url;
+  function changeUrl(value: string) {
+    previewId.current++;
+    setFetching(false);
+    setUrl(value);
+    setSiteName(null);
+    setFaviconUrl(null);
+    setCoverUrl(null);
+    const previous = lastPreview.current;
+    if (previous) {
+      if (title === previous.title) setTitle("");
+      if (summary === previous.summary) setSummary("");
+      lastPreview.current = null;
+    }
+  }
+
+  async function handleFetch(target: string, automatic = false) {
     if (!target.trim()) return toast.error("先粘贴一个链接");
 
+    const request = ++previewId.current;
     setFetching(true);
-    const result = await previewSite(target);
+    const result = await previewSite(userId, target).catch(actionFailure);
+    if (request !== previewId.current) return;
     setFetching(false);
     if (!result.ok) {
       if (result.code === "UNAUTHENTICATED") return notifyFailure(result);
-      return toast.error(`${result.message}，可手动填写`);
+      return notifyFailure({ message: `${result.message}，可手动填写` });
     }
 
-    if (!editing) setUrl(result.preview.url);
-    setTitle(result.preview.title);
-    setSummary(result.preview.summary ?? "");
-    setSiteName(result.preview.siteName);
-    setFaviconUrl(result.preview.faviconUrl);
-    setCoverUrl(result.preview.coverUrl);
+    const { preview } = result;
+    if (!editing && preview.url.length <= 2000) setUrl(preview.url);
+    // 请求返回前可能已经手动输入。自动读取只补空白，主动重读只替换未动过的字段。
+    setTitle(current => (automatic ? !current.trim() : current === title) ? preview.title : current);
+    setSummary(current => (automatic ? !current.trim() : current === summary) ? preview.summary ?? "" : current);
+    lastPreview.current = { title: preview.title, summary: preview.summary ?? "" };
+    setSiteName(preview.siteName);
+    setFaviconUrl(preview.faviconUrl);
+    setCoverUrl(preview.coverUrl ?? editing?.coverUrl ?? null);
     toast.success("已读取页面信息");
   }
 
@@ -125,8 +160,9 @@ export function BookmarkDialog({
     }
     creatingFolderRef.current = true;
     try {
-      const result = await createFolderAction(kind, name, newFolderParent || null);
+      const result = await createFolderAction(userId, kind, name, newFolderParent || null).catch(actionFailure);
       if (!result.ok) return notifyFailure(result);
+      setCreatedFolders(list => [...list, { id: result.id, name, parentId: newFolderParent || null, count: 0, position: availableFolders.length }]);
       setFolderId(result.id);
       setFolderDraft("");
       setCreatingFolder(false);
@@ -141,8 +177,9 @@ export function BookmarkDialog({
     if (!url.trim()) return toast.error("请先填写链接");
     setGeneratingNote(true);
     const result = await generateSiteIntroAction(
+      userId,
       pasted ? { url: url.trim(), content: pasted } : url.trim(),
-    );
+    ).catch(actionFailure);
     setGeneratingNote(false);
     if (!result.ok) {
       // 抓不到正文或正文不足时给出可操作的补救路径：粘贴正文再生成。
@@ -165,9 +202,15 @@ export function BookmarkDialog({
   }
 
   async function handleSave() {
+    if (saving || generatingNote || creatingFolderRef.current) return;
     if (!url.trim()) return toast.error("请填写链接");
+    const normalized = normalizeUrl(url);
+    if (!normalized) return toast.error("请填写以 http:// 或 https:// 开头的有效链接");
+    if (url.trim().length > 2000 || normalized.length > 2000) return toast.error("链接过长，请精简后再收藏");
     if (!title.trim()) return toast.error("请填写标题");
 
+    previewId.current++;
+    setFetching(false);
     setSaving(true);
     const payload = {
       url,
@@ -182,9 +225,16 @@ export function BookmarkDialog({
     };
 
     const result = await (editing
-      ? updateBookmarkAction(editing.id, payload)
-      : createBookmarkAction(payload)
-    ).catch(() => ({ ok: false as const, message: "保存失败，请重试" }));
+      ? updateBookmarkAction(userId, editing.id, {
+          ...payload,
+          original: {
+            title: editing.title, summary: editing.summary, note: editing.note,
+            folderId: editing.folderId, tags: editing.tags, siteName: editing.siteName,
+            faviconUrl: editing.faviconUrl, coverUrl: editing.coverUrl,
+          },
+        })
+      : createBookmarkAction(userId, payload)
+    ).catch(actionFailure);
     setSaving(false);
 
     if (!result.ok) return notifyFailure(result);
@@ -237,21 +287,36 @@ export function BookmarkDialog({
           <div className="flex gap-2">
             <input
               id="url"
+              aria-describedby={linkWarning ? "url-warning" : undefined}
+              aria-invalid={linkWarning ? true : undefined}
               value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              disabled={Boolean(editing)}
+              onChange={(event) => changeUrl(event.target.value)}
+              onPaste={event => {
+                const { selectionStart, selectionEnd, value } = event.currentTarget;
+                if (selectionStart !== 0 || selectionEnd !== value.length) return;
+                const pasted = event.clipboardData.getData("text/plain").trim();
+                if (!/^https?:\/\//i.test(pasted) || pasted.length > 2000 || !normalizeUrl(pasted)) return;
+                event.preventDefault();
+                changeUrl(pasted);
+                void handleFetch(pasted, true);
+              }}
+              inputMode="url"
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={Boolean(editing) || saving || generatingNote}
               placeholder="https://example.com"
               className={cn(FIELD, editing && "text-muted")}
             />
             <button
               type="button"
-              onClick={handleFetch}
-              disabled={fetching}
+              onClick={() => void handleFetch(url)}
+              disabled={fetching || saving || generatingNote || Boolean(linkWarning)}
               className="btn btn-secondary shrink-0"
             >
               {fetching ? "读取中" : editing ? "重新读取" : "读取"}
             </button>
           </div>
+          {linkWarning && <p role="alert" id="url-warning" className="mt-2 text-sm text-accent">{linkWarning}</p>}
         </div>
 
         <div className="mt-4">
@@ -260,6 +325,7 @@ export function BookmarkDialog({
           </label>
           <input
             id="title"
+            disabled={saving}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             maxLength={200}
@@ -273,6 +339,7 @@ export function BookmarkDialog({
           </label>
           <textarea
             id="summary"
+            disabled={saving}
             value={summary}
             onChange={(event) => setSummary(event.target.value)}
             rows={2}
@@ -287,6 +354,7 @@ export function BookmarkDialog({
             onChange={setNote}
             onGenerate={handleAiNote}
             generating={generatingNote}
+            disabled={saving}
             placeholder="为什么值得收藏？"
             hint="点击右下角图标，让 AI 提炼功能；结果只填入本框，不会自动保存。"
           />
@@ -297,6 +365,7 @@ export function BookmarkDialog({
               </label>
               <textarea
                 id="ai-pasted-content"
+                disabled={generatingNote || saving}
                 value={pastedContent}
                 onChange={(event) => setPastedContent(event.target.value)}
                 rows={4}
@@ -311,6 +380,7 @@ export function BookmarkDialog({
                 <div className="flex shrink-0 gap-2">
                   <button
                     type="button"
+                    disabled={generatingNote || saving}
                     onClick={() => {
                       setPasteOpen(false);
                       setPastedContent("");
@@ -322,7 +392,7 @@ export function BookmarkDialog({
                   <button
                     type="button"
                     onClick={() => void runAiNote(pastedContent)}
-                    disabled={generatingNote || !pastedContent.trim()}
+                    disabled={saving || generatingNote || !pastedContent.trim()}
                     className="btn btn-secondary btn-sm disabled:opacity-45"
                   >
                     {generatingNote ? "生成中…" : "用这段正文生成"}
@@ -338,8 +408,9 @@ export function BookmarkDialog({
           {creatingFolder ? (
             <div className="space-y-2">
               <FolderPicker
-                folders={folders}
+                folders={availableFolders}
                 value={newFolderParent || null}
+                  disabled={saving}
                 onChange={(id) => setNewFolderParent(id ?? "")}
                 ariaLabel="选择新建文件夹的上级"
                 placeholder="新建在根目录"
@@ -349,6 +420,7 @@ export function BookmarkDialog({
               <div className="flex gap-1.5">
                 <input
                   autoFocus
+                  disabled={saving}
                   value={folderDraft}
                   onChange={(event) => setFolderDraft(event.target.value)}
                   onKeyDown={(event) => {
@@ -366,6 +438,7 @@ export function BookmarkDialog({
                 <button
                   type="button"
                   onClick={handleCreateFolder}
+                  disabled={saving}
                   className="btn btn-primary shrink-0"
                 >
                   创建
@@ -376,7 +449,7 @@ export function BookmarkDialog({
             <div className="flex gap-1.5">
               <div className="min-w-0 flex-1">
                 <FolderPicker
-                  folders={folders}
+                  folders={availableFolders}
                   value={folderId || null}
                   onChange={(id) => setFolderId(id ?? "")}
                   disabled={saving}
@@ -389,6 +462,7 @@ export function BookmarkDialog({
                   setCreatingFolder(true);
                 }}
                 aria-label="新建文件夹"
+                disabled={saving}
                 className="icon-button h-[42px] w-[42px] border border-border"
               >
                 <PlusIcon size={15} />
@@ -399,7 +473,7 @@ export function BookmarkDialog({
 
         <div className="mt-4">
           <label className={LABEL} htmlFor="tags">
-            标签 <span className="font-normal opacity-60">· 最多 8 个</span>
+            标签 <span className="font-normal text-muted">· 最多 8 个</span>
           </label>
           <TagInput
             id="tags"
@@ -426,7 +500,7 @@ export function BookmarkDialog({
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || generatingNote}
             className="btn btn-primary"
           >
             {saving ? "保存中" : editing ? "保存" : "收藏"}

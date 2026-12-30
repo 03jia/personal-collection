@@ -68,7 +68,7 @@
 }
 
 .discovery-input::placeholder {
-  color: color-mix(in srgb, var(--muted) 58%, transparent);
+  color: var(--muted);
 }
 
 .discovery-input:focus {
@@ -121,7 +121,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--muted) 55%, transparent);
+  color: var(--muted);
 }
 
 /* ---------- Skills module cards (design.md §5.6) ---------- */
@@ -237,7 +237,7 @@
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: color-mix(in srgb, var(--muted) 80%, transparent);
+  color: var(--muted);
 }
 
 .skill-card-badges {
@@ -294,10 +294,6 @@
   font-size: 13.5px;
   line-height: 1.6;
   color: var(--muted);
-}
-
-.skill-card-summary.is-empty {
-  color: color-mix(in srgb, var(--muted) 62%, transparent);
 }
 
 .skill-card-foot {

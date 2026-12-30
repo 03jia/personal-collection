@@ -126,9 +126,8 @@ export async function importBookmarks(input: {
       const inserted = await tx
         .insert(folders)
         .values(batch)
-        .onConflictDoNothing({
-          target: [folders.userId, folders.kind, folders.parentId, folders.name],
-        })
+        // 根目录和子目录的同名约束来自两个不同的唯一索引，冲突后统一回查。
+        .onConflictDoNothing()
         .returning({ id: folders.id, name: folders.name, parentId: folders.parentId });
       foldersCreated += inserted.length;
       for (const row of inserted) {
@@ -170,6 +169,7 @@ export async function importBookmarks(input: {
           ? folderIdByPath.get(JSON.stringify(entry.folderPath)) ?? null
           : null;
 
+      if (entry.folderPath.length && !folderId) throw new Error("IMPORT_FOLDER_CHANGED");
       values.push({
         userId: input.userId,
         kind: input.kind,

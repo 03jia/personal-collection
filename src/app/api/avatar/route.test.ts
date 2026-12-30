@@ -31,7 +31,7 @@ const WEBP_BYTES = Buffer.from("RIFF\x10\x00\x00\x00WEBPVP8 ", "binary");
 function postWithFile(bytes: Buffer, name = "avatar.png", type = "image/png") {
   const form = new FormData();
   form.append("file", new File([new Uint8Array(bytes)], name, { type }));
-  return new Request("http://localhost/api/avatar", { method: "POST", body: form });
+  return new Request("http://localhost/api/avatar", { method: "POST", body: form, headers: { "X-Expected-User-Id": "u1" } });
 }
 
 describe("GET /api/avatar", () => {
@@ -39,7 +39,7 @@ describe("GET /api/avatar", () => {
 
   it("returns 401 when unauthenticated", async () => {
     mocks.getSessionUser.mockResolvedValue(null);
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/avatar?expectedUserId=u1"));
     expect(res.status).toBe(401);
     expect(mocks.getUserAvatar).not.toHaveBeenCalled();
   });
@@ -47,21 +47,28 @@ describe("GET /api/avatar", () => {
   it("returns 404 when the user has no uploaded avatar", async () => {
     mocks.getSessionUser.mockResolvedValue({ id: "u1", email: "me@example.com" });
     mocks.getUserAvatar.mockResolvedValue(null);
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/avatar?expectedUserId=u1"));
     expect(res.status).toBe(404);
   });
 
-  it("serves decoded avatar bytes with immutable private cache headers", async () => {
+  it("does not return an avatar to an old tab", async () => {
+    mocks.getSessionUser.mockResolvedValue({ id: "u2" });
+    const response = await GET(new Request("http://localhost/api/avatar?expectedUserId=u1"));
+    expect(response.status).toBe(401);
+    expect(mocks.getUserAvatar).not.toHaveBeenCalled();
+  });
+
+  it("does not persist session-dependent avatar bytes in the browser cache", async () => {
     mocks.getSessionUser.mockResolvedValue({ id: "u1", email: "me@example.com" });
     mocks.getUserAvatar.mockResolvedValue({
       data: WEBP_BYTES.toString("base64"),
       mime: "image/webp",
     });
 
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/avatar?expectedUserId=u1"));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/webp");
-    expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    expect(res.headers.get("cache-control")).toBe("private, no-store, max-age=0");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(Buffer.from(await res.arrayBuffer())).toEqual(WEBP_BYTES);
   });
@@ -87,6 +94,16 @@ describe("POST /api/avatar", () => {
       code: "DEMO_READ_ONLY",
       message: DEMO_READONLY_MESSAGE,
     });
+    expect(mocks.saveUploadedAvatar).not.toHaveBeenCalled();
+  });
+
+  it("checks the upload owner before reading or saving an image", async () => {
+    mocks.requireWritableUser.mockRejectedValueOnce(new Error("ACCOUNT_CHANGED"));
+    const request = postWithFile(PNG_BYTES);
+    const response = await POST(request);
+    expect(mocks.requireWritableUser).toHaveBeenCalledWith("u1");
+    expect(request.bodyUsed).toBe(false);
+    expect(response.status).toBe(401);
     expect(mocks.saveUploadedAvatar).not.toHaveBeenCalled();
   });
 

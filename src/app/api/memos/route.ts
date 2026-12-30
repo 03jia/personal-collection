@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { guard } from "@/features/collection/action-guard";
 import { listMemosSchema, memoCalendarSchema, memoDateRangeSchema, MEMO_PAGE_SIZE } from "@/features/memos/schema";
-import { readInput, readResponse } from "@/lib/read-api";
+import { ACCOUNT_CHANGED, readInput, readResponse } from "@/lib/read-api";
 import { requireUser } from "@/server/auth/session";
 import { countMemos, countMemoTotals, getFirstMemoCreatedAt, listMemoDataset, listMemoDays, listMemos, listMemoTags } from "@/server/db/memos";
 
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     if (!parsed.success) return { ok: false as const, message: "筛选条件不正确" };
     const { mode, expectedUserId, input } = parsed.data;
     if (expectedUserId !== user.id) {
-      return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请刷新页面后重试" };
+      return ACCOUNT_CHANGED;
     }
 
     if (mode === "dataset") {

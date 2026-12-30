@@ -25,7 +25,7 @@ describe("memo outbox synchronizer", () => {
   it("still acknowledges a committed local save if the following queue read fails", async () => {
     const { result } = renderHook(() => useMemoOutbox(userId, vi.fn()));
     await waitFor(() => expect(result.current.ready).toBe(true));
-    vi.spyOn(localOutbox, "listLocalMemos").mockRejectedValue(new Error("read unavailable"));
+    vi.spyOn(localOutbox, "readLocalMemoQueue").mockRejectedValue(new Error("read unavailable"));
     await act(async () => { expect((await result.current.enqueue(input)).ok).toBe(true); });
     expect(result.current.records[0]?.memo.body).toBe(input.body);
   });
@@ -41,6 +41,17 @@ describe("memo outbox synchronizer", () => {
     vi.mocked(syncMemoAction).mockResolvedValue({ ok: true, memo: result.current.records[0].memo });
     await waitFor(() => expect(result.current.records).toHaveLength(0), { timeout: 3500 });
     expect(syncMemoAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers a retry deadline after the device clock moves backwards", async () => {
+    const saved = await addLocalMemo(userId, input);
+    await localOutbox.recordSyncFailure(userId, saved.id, "离线", "UNKNOWN", 1, Date.now() + 31 * 86400000);
+    vi.mocked(syncMemoAction).mockResolvedValueOnce({ ok: true, memo: saved });
+    const onSynced = vi.fn();
+    renderHook(() => useMemoOutbox(userId, onSynced));
+    await waitFor(() => expect(onSynced).toHaveBeenCalledWith(saved));
+    expect(syncMemoAction).toHaveBeenCalledTimes(1);
+    expect(await listLocalMemos(userId)).toEqual([]);
   });
 
   it("acknowledges a local save and accepts the next memo while cloud upload is pending", async () => {

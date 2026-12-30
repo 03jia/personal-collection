@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync } from "node:crypto";
 import { Pool } from "pg";
+import { databaseConnectionString } from "../src/server/db/connection.mjs";
 
 const raw = process.env.DATABASE_URL ?? process.env.POSTGRES_URL_NON_POOLING ?? process.env.POSTGRES_URL;
 if (!raw) {
@@ -21,10 +22,7 @@ function hashPassword(value) {
   return `scrypt$16384$${salt}$${derived.toString("hex")}`;
 }
 
-const url = new URL(raw);
-url.searchParams.delete("sslmode");
-url.searchParams.delete("uselibpqcompat");
-const pool = new Pool({ connectionString: url.toString(), ssl: { rejectUnauthorized: false } });
+const pool = new Pool({ connectionString: databaseConnectionString(raw) });
 
 try {
   const normalized = email.trim().toLowerCase();

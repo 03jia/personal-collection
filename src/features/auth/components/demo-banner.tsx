@@ -6,11 +6,11 @@ import { clearCollectionCache } from "@/features/collection/components/collectio
 import { clearMemoCache } from "@/features/memos/components/memo-cache";
 import { clearMemoDrafts } from "@/features/memos/draft-storage";
 
-export function DemoBanner() {
+export function DemoBanner({ userId }: { userId: string }) {
   function handleLogout() {
     clearCollectionCache();
     clearMemoCache();
-    clearMemoDrafts();
+    clearMemoDrafts(userId);
   }
 
   return (
@@ -26,7 +26,7 @@ export function DemoBanner() {
           </span>
         </p>
       </div>
-      <form action={logoutAction} onSubmit={handleLogout} className="demo-banner-form">
+      <form action={logoutAction.bind(null, userId)} onSubmit={handleLogout} className="demo-banner-form">
         <button type="submit" className="demo-banner-exit">
           <LogoutIcon size={14} />
           <span>退出登录</span>

@@ -1,17 +1,24 @@
 "use client";
 
-import { resetEvent, resetKey } from "../draft-storage";
+import { isSessionReset, resetEvent } from "@/lib/session-reset";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Memo } from "@/server/db/memos";
 import { notifyFailure } from "@/lib/action-feedback";
 import { DEMO_READONLY_MESSAGE } from "@/lib/demo";
 import { syncMemoAction, type ActionResult } from "../actions";
-import { addLocalMemo, listLocalMemos, recordSyncFailure, removeLocalMemo, OUTBOX_CHANGE, OUTBOX_STORAGE_KEY,
+import { addLocalMemo, readLocalMemoQueue, recordSyncFailure, removeLocalMemo, OUTBOX_CHANGE, OUTBOX_STORAGE_KEY,
   type LocalMemoInput, type LocalMemoRecord } from "../local-outbox";
 
 const STORAGE_ERROR = "本机记录暂时无法读写，请保留当前输入，勿清理网站数据，恢复后重试";
 const UPLOAD_TIMEOUT = 15000;
-export const syncRetryDelay = (attempts: number) => Math.min(60000, 2000 * 2 ** Math.min(attempts - 1, 5));
+const MAX_RETRY_MS = 60000;
+export const syncRetryDelay = (attempts: number) => Math.min(MAX_RETRY_MS, 2000 * 2 ** Math.min(attempts - 1, 5));
+
+function remainingDelay(nextAttemptAt: number) {
+  // A persisted deadline outside the retry window can follow a device clock correction.
+  const delay = nextAttemptAt - Date.now();
+  return delay > MAX_RETRY_MS ? 0 : Math.max(0, delay);
+}
 
 export function useMemoOutbox(
   userId: string,
@@ -20,6 +27,7 @@ export function useMemoOutbox(
 ) {
   const readOnly = Boolean(options?.readOnly);
   const [records, setRecords] = useState<LocalMemoRecord[]>([]);
+  const [damagedCount, setDamagedCount] = useState(0);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -27,12 +35,13 @@ export function useMemoOutbox(
   const onSyncedRef = useRef(onSynced);
   onSyncedRef.current = onSynced;
   const controllerRef = useRef<{ userId: string; active: () => boolean;
-    wake: (id?: string) => void } | null>(null);
+    wake: (id?: string) => void; resume: () => void } | null>(null);
 
   useEffect(() => {
     if (readOnly) {
       controllerRef.current = null;
       setRecords([]);
+      setDamagedCount(0);
       setReady(true);
       setError(null);
       setPaused(false);
@@ -50,6 +59,7 @@ export function useMemoOutbox(
     const forced = new Set<string>();
     const active = () => alive && !stopped;
     setRecords([]);
+    setDamagedCount(0);
     setReady(false);
     setError(null);
     setPaused(false);
@@ -57,9 +67,19 @@ export function useMemoOutbox(
 
     async function refresh() {
       const requestId = ++readId;
-      const rows = await listLocalMemos(userId);
-      if (active() && requestId === readId) { setRecords(rows); setReady(true); setError(null); }
-      return rows;
+      const { records, damagedRecords, unverified } = await readLocalMemoQueue(userId);
+      if (active() && requestId === readId) {
+        const warnings = [];
+        if (damagedRecords.length) {
+          warnings.push(`${damagedRecords.length} 条本机记录格式异常，已保留原件，无法自动同步。请导出本机备份以保留可读字段，勿清理网站数据。`);
+        }
+        if (unverified) warnings.push("部分记录无法确认所属账号，未上传，也不会导出。");
+        setRecords(records);
+        setDamagedCount(damagedRecords.length);
+        setReady(true);
+        setError(warnings.join("") || null);
+      }
+      return records;
     }
 
     async function run() {
@@ -73,7 +93,7 @@ export function useMemoOutbox(
         remaining = rows;
         for (const row of rows) {
           if (!active() || authPaused || navigator.onLine === false) break;
-          if (row.nextAttemptAt > Date.now() && !forced.has(row.memo.id)) continue;
+          if (remainingDelay(row.nextAttemptAt) > 0 && !forced.has(row.memo.id)) continue;
           forced.delete(row.memo.id);
           setSyncingId(row.memo.id);
           let result: Awaited<ReturnType<typeof syncMemoAction>>;
@@ -114,8 +134,8 @@ export function useMemoOutbox(
           setSyncingId(null);
           if (again && !authPaused) { again = false; timer = setTimeout(() => void run(), 0); }
           else if (!authPaused && navigator.onLine !== false && remaining.length) {
-            const due = Math.min(...remaining.map((row) => row.nextAttemptAt));
-            timer = setTimeout(() => void run(), Math.max(1000, due - Date.now()));
+            const wait = remaining.reduce((ms, row) => Math.min(ms, remainingDelay(row.nextAttemptAt)), MAX_RETRY_MS);
+            timer = setTimeout(() => void run(), Math.max(1000, wait));
           }
         }
       }
@@ -137,15 +157,17 @@ export function useMemoOutbox(
       clearTimeout(timer);
       clearTimeout(uploadTimer);
       setRecords([]);
+      setDamagedCount(0);
+      setError(null);
       setSyncingId(null);
       setPaused(true);
     }
     function onStorage(event: StorageEvent) {
-      if (event.key === resetKey || event.key === null) stop();
+      if (isSessionReset(event, userId)) stop();
       else if (event.key === OUTBOX_STORAGE_KEY) wake();
     }
     const onChange = () => wake();
-    controllerRef.current = { userId, active, wake };
+    controllerRef.current = { userId, active, wake, resume };
     window.addEventListener(OUTBOX_CHANGE, onChange);
     window.addEventListener("online", resume);
     window.addEventListener("focus", resume);
@@ -184,7 +206,13 @@ export function useMemoOutbox(
 
   const retry = useCallback((id?: string) => {
     if (readOnly) return;
-    controllerRef.current?.wake(id);
-  }, [readOnly]);
-  return { records: records.filter((row) => row.memo.userId === userId), ready, error, paused, syncingId, enqueue, retry };
+    const controller = controllerRef.current;
+    if (!controller?.active()) return;
+    if (navigator.onLine === false && (id || records.length)) {
+      notifyFailure({ message: "当前处于离线状态，请联网后重新同步" });
+    }
+    if (id) controller.wake(id);
+    else controller.resume();
+  }, [readOnly, records.length]);
+  return { records: records.filter((row) => row.memo.userId === userId), damagedCount, ready, error, paused, syncingId, enqueue, retry };
 }

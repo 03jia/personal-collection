@@ -12,7 +12,7 @@ import { TagPill } from "@/components/tag-pill";
 import { formatCardDate } from "@/lib/format";
 import { spring } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { hostnameIsPrivate, safeHttpUrl, siteDomain } from "@/lib/validation";
+import { publicImageHost, safeHttpUrl, safeImageUrl, siteDomain } from "@/lib/validation";
 import type { Bookmark } from "@/server/db/bookmarks";
 
 type Actions = {
@@ -35,26 +35,14 @@ function siteLetter(item: Pick<Bookmark, "siteName" | "url">): string {
   return (item.siteName || siteDomain(item.url) || "·").slice(0, 1).toUpperCase();
 }
 
-function publicFaviconHostname(rawUrl: string): string | null {
-  try {
-    const url = new URL(rawUrl);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    if (!hostname || !hostname.includes(".") || hostnameIsPrivate(hostname)) return null;
-    return hostname;
-  } catch {
-    return null;
-  }
-}
-
 export function faviconCandidates(item: Pick<Bookmark, "faviconUrl" | "url">): string[] {
   const candidates: string[] = [];
   const push = (url: string | null) => {
     if (url && !candidates.includes(url)) candidates.push(url);
   };
 
-  push(safeHttpUrl(item.faviconUrl));
-  const hostname = publicFaviconHostname(item.url);
+  push(safeImageUrl(item.faviconUrl));
+  const hostname = publicImageHost(item.url);
   if (hostname) {
     const encoded = encodeURIComponent(hostname);
     push(`https://icons.duckduckgo.com/ip3/${encoded}.ico`);
@@ -284,7 +272,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
         </p>
       </header>
 
-      <h3 className="card-title line-clamp-2">
+      <h2 className="card-title line-clamp-2">
         {actions.selecting || actions.onOpen ? (
           <button
             type="button"
@@ -307,7 +295,7 @@ export function BookmarkCard({ item, ...actions }: { item: Bookmark } & Actions)
             {item.title}
           </a>
         )}
-      </h3>
+      </h2>
 
       {snippet && <p className="card-summary line-clamp-2">{snippet}</p>}
 

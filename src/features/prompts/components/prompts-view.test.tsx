@@ -77,6 +77,20 @@ function setup(items = [prompt, other], query = "") {
   return userEvent.setup();
 }
 
+it("opens the selected folder prompt and restores the previous filter after closing", async () => {
+  const user = setup([prompt, other], "?q=摘要");
+  await user.click(button("文件夹"));
+  screen.getByRole("menuitem", { name: /^工作/ }).focus();
+  await user.keyboard("{ArrowRight}");
+  const entry = await screen.findByRole("menuitem", { name: /文章提纲/ });
+  expect(entry).not.toHaveAttribute("href");
+  await user.click(entry);
+  expect(await screen.findByRole("region", { name: "提示词正文" })).toHaveTextContent("要点");
+  await user.click(dialog().getByRole("button", { name: "关闭" }));
+  expect(new URLSearchParams(location.search).get("q")).toBe("摘要");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("renders a plain preview with folder and tags but no internal URI", () => {
   setup();
   expect(open()).toHaveTextContent("# 要点");
@@ -106,7 +120,7 @@ it("creates from the empty list with only the four fields and updates the cache"
   await user.click(button("写作"));
   vi.mocked(createPromptAction).mockResolvedValue({ ok: true, id: prompt.id, bookmark: prompt });
   await user.click(button("保存"));
-  expect(createPromptAction).toHaveBeenCalledWith({ title: prompt.title, body: "写作正文", folderId: "work", tags: ["写作"] });
+  expect(createPromptAction).toHaveBeenCalledWith("owner", { title: prompt.title, body: "写作正文", folderId: "work", tags: ["写作"] });
   expect(open()).toBeVisible();
   expect(toast).toHaveBeenCalledWith("已创建 Prompt");
 });
@@ -174,7 +188,10 @@ it("keeps a failed edit, blocks Escape and duplicate saves while pending, then u
   const updated = { ...prompt, title: "文章提纲新版" };
   vi.mocked(updatePromptAction).mockResolvedValueOnce({ ok: true, bookmark: updated });
   await user.click(button("保存"));
-  expect(updatePromptAction).toHaveBeenCalledWith("one", { title: updated.title, body: prompt.note, tags: prompt.tags, folderId: "work" });
+  expect(updatePromptAction).toHaveBeenCalledWith("owner", "one", {
+    title: updated.title, body: prompt.note, tags: prompt.tags, folderId: "work",
+    original: { title: prompt.title, note: prompt.note, tags: prompt.tags, folderId: "work" },
+  });
   expect(button("查看 Prompt：文章提纲新版")).toBeVisible();
 });
 
@@ -185,7 +202,7 @@ it("requires confirmation for deletion from the reader", async () => {
   const confirm = within(screen.getByRole("dialog", { name: "删除 Prompt" }));
   expect(deleteBookmarksAction).not.toHaveBeenCalled();
   await user.click(confirm.getByRole("button", { name: "删除" }));
-  expect(deleteBookmarksAction).toHaveBeenCalledWith("prompt", ["one"]);
+  expect(deleteBookmarksAction).toHaveBeenCalledWith("owner", "prompt", ["one"]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText("文章提纲")).toBeNull();
 });
@@ -197,12 +214,12 @@ it("moves selected prompts and confirms batch deletion", async () => {
   await user.click(screen.getByLabelText("全选本页"));
   await user.click(button("移动到文件夹"));
   await user.click(button("工作"));
-  expect(moveBookmarksAction).toHaveBeenCalledWith("prompt", ["one", "two"], "work");
+  expect(moveBookmarksAction).toHaveBeenCalledWith("owner", "prompt", ["one", "two"], "work");
   await user.click(screen.getByLabelText("全选本页"));
   await user.click(button("删除"));
   expect(deleteBookmarksAction).not.toHaveBeenCalled();
   await user.click(dialog().getByRole("button", { name: "删除" }));
-  expect(deleteBookmarksAction).toHaveBeenCalledWith("prompt", ["two", "one"]);
+  expect(deleteBookmarksAction).toHaveBeenCalledWith("owner", "prompt", ["two", "one"]);
   expect(screen.getByText("还没有收藏提示词")).toBeVisible();
 });
 
@@ -260,7 +277,7 @@ it("keeps the Prompt draft through nested Escape and selects a new subfolder bef
   expect(await screen.findByText("同级重名")).toBeVisible();
   vi.mocked(readCollectionDataset).mockReturnValueOnce(new Promise(() => {}));
   await user.click(button("创建"));
-  expect(createFolderAction).toHaveBeenCalledWith("prompt", "资料", "work");
+  expect(createFolderAction).toHaveBeenCalledWith("owner", "prompt", "资料", "work");
   expect(readCollectionDataset).toHaveBeenCalledWith("owner", "prompt");
   expect(button("选择文件夹")).toHaveTextContent(/工作.*资料/);
   const bookmark = { ...prompt, title: "草稿", folderId: "new" };
@@ -270,7 +287,7 @@ it("keeps the Prompt draft through nested Escape and selects a new subfolder bef
   });
   vi.mocked(createPromptAction).mockResolvedValueOnce({ ok: true, id: bookmark.id, bookmark });
   await user.click(button("保存"));
-  expect(createPromptAction).toHaveBeenCalledWith(expect.objectContaining({ folderId: "new", title: "草稿" }));
+  expect(createPromptAction).toHaveBeenCalledWith("owner", expect.objectContaining({ folderId: "new", title: "草稿" }));
   expect(await screen.findByText("资料")).toBeVisible();
   expect(readCollectionDataset).toHaveBeenCalledTimes(2);
 });
@@ -287,7 +304,7 @@ it("requires enough body text and fills a blank title without saving", async () 
   let finish!: (value: { ok: true; value: string }) => void;
   vi.mocked(generateTitleAction).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   await user.click(extract);
-  expect(generateTitleAction).toHaveBeenCalledWith({ kind: "prompt", content: body });
+  expect(generateTitleAction).toHaveBeenCalledWith("owner", { kind: "prompt", content: body });
   expect(button("提取中…")).toBeDisabled();
   expect(screen.getByLabelText("标题")).toBeDisabled();
   expect(button("保存")).toBeDisabled();

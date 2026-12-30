@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { guard } from "@/features/collection/action-guard";
-import { readInput, readResponse } from "@/lib/read-api";
+import { ACCOUNT_CHANGED, readInput, readResponse } from "@/lib/read-api";
 import { requireUser } from "@/server/auth/session";
 import { getAiSettings } from "@/server/db/user-settings";
 
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
     const user = await requireUser();
     const input = z.object({ expectedUserId: z.string().uuid() }).safeParse(readInput(request));
     if (!input.success || user.id !== input.data.expectedUserId) {
-      return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请刷新页面后重试" };
+      return ACCOUNT_CHANGED;
     }
     if (user.isDemo) {
       return { ok: true as const, value: { accounts: [], activeId: null, prompt: null } };

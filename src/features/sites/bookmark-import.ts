@@ -5,6 +5,7 @@ export const MAX_IMPORT_ENTRIES = 5000;
 export const MAX_IMPORT_FOLDERS = 1000;
 export const MAX_IMPORT_DEPTH = 8;
 export const IMPORT_CHUNK_SIZE = 200;
+const IMPORT_CHUNK_BYTES = 768 * 1024;
 
 export type ImportEntry = {
   folderPath: string[];
@@ -28,7 +29,25 @@ type TreeNode =
   | { type: "url"; title: string; url: string };
 
 function cleanText(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
+  return value.replaceAll("\0", "").replace(/\s+/g, " ").trim();
+}
+
+/** 给 Server Action 的参数封装留出空间。标题和抓取的元信息按实际 UTF-8 长度计算。 */
+export function* importChunks<T extends ImportEntry>(entries: T[]) {
+  const encoder = new TextEncoder();
+  let chunk: T[] = [];
+  let bytes = 2;
+  for (const entry of entries) {
+    const size = encoder.encode(JSON.stringify(entry)).byteLength + 1;
+    if (chunk.length && (chunk.length >= IMPORT_CHUNK_SIZE || bytes + size > IMPORT_CHUNK_BYTES)) {
+      yield chunk;
+      chunk = [];
+      bytes = 2;
+    }
+    chunk.push(entry);
+    bytes += size;
+  }
+  if (chunk.length) yield chunk;
 }
 
 function cleanFolderName(value: string): string {
@@ -129,7 +148,11 @@ function convertChromium(
   counter: { nodes: number; folders: number },
 ): TreeNode[] {
   const result: TreeNode[] = [];
+  if (nodes != null && !Array.isArray(nodes)) throw new BookmarkImportError("书签文件夹格式不正确，请重新导出文件");
   for (const node of nodes ?? []) {
+    if (!node || typeof node !== "object" || (node.name !== undefined && typeof node.name !== "string")) {
+      throw new BookmarkImportError("书签条目格式不正确，请重新导出文件");
+    }
     if (++counter.nodes > MAX_IMPORT_ENTRIES + MAX_IMPORT_FOLDERS) {
       throw new BookmarkImportError(`书签超过 ${MAX_IMPORT_ENTRIES} 条，请分批导入`);
     }
@@ -164,6 +187,9 @@ function parseChromium(text: string): TreeNode[] {
     throw new BookmarkImportError("文件不是有效的 JSON，请确认选择的是浏览器书签文件");
   }
   if (!parsed || typeof parsed !== "object" || !("roots" in parsed)) {
+    if (parsed && typeof parsed === "object" && "bookmarks" in parsed && "version" in parsed) {
+      throw new BookmarkImportError("这是完整备份。此处只导入浏览器书签，请选择 HTML 书签文件");
+    }
     throw new BookmarkImportError("没有找到书签根节点，请确认选择的是浏览器书签文件");
   }
 
@@ -208,7 +234,7 @@ export function parseBookmarkFile(fileName: string, text: string): ImportPreview
 
   for (const item of flat) {
     const normalized = normalizeUrl(item.url);
-    if (!normalized) {
+    if (!normalized || normalized.length > 2000) {
       invalid += 1;
       continue;
     }
@@ -221,7 +247,7 @@ export function parseBookmarkFile(fileName: string, text: string): ImportPreview
     const folderPath = item.folderPath
       .slice(0, MAX_IMPORT_DEPTH)
       .map(cleanFolderName);
-    const title = cleanText(item.title).slice(0, 200) || new URL(normalized).hostname;
+    const title = (cleanText(item.title) || new URL(normalized).hostname).slice(0, 200);
     for (let index = 1; index <= folderPath.length; index += 1) {
       folderNames.add(folderPath.slice(0, index).join("/"));
     }

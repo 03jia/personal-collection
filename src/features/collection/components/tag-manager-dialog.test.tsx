@@ -40,7 +40,7 @@ describe("TagManagerDialog cache invalidation", () => {
     const user = userEvent.setup();
 
     render(
-      <TagManagerDialog
+      <TagManagerDialog userId="owner"
         kind="site"
         tags={[{ name: "old", count: 2 }]}
         onClose={vi.fn()}
@@ -61,7 +61,7 @@ describe("TagManagerDialog cache invalidation", () => {
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
-      expect(mocks.renameTagAction).toHaveBeenCalledWith("site", "old", "new");
+      expect(mocks.renameTagAction).toHaveBeenCalledWith("owner", "site", "old", "new");
     });
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(getCollectionCache("cache-key")).toBeUndefined();
@@ -72,7 +72,7 @@ describe("TagManagerDialog cache invalidation", () => {
     const user = userEvent.setup();
 
     render(
-      <TagManagerDialog
+      <TagManagerDialog userId="owner"
         kind="site"
         tags={[{ name: "old", count: 2 }]}
         onClose={vi.fn()}
@@ -99,7 +99,7 @@ describe("TagManagerDialog cache invalidation", () => {
   it("prevents form submission on IME composing Enter while renaming a tag", async () => {
     const user = userEvent.setup();
     render(
-      <TagManagerDialog
+      <TagManagerDialog userId="owner"
         kind="site"
         tags={[{ name: "old", count: 2 }]}
         onClose={vi.fn()}

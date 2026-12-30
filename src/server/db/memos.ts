@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { MEMO_MEMORY_LIMIT } from "@/features/memos/schema";
-import { getDb } from "./client";
+import { getDb, type Db } from "./client";
+import { boundedDataset } from "./dataset";
 import { memos } from "./schema";
 
 export type MemoStatus = "note" | "inbox" | "done";
@@ -86,7 +87,7 @@ export async function listMemoDataset(userId: string, limit = MEMO_MEMORY_LIMIT)
     .where(eq(memos.userId, userId))
     .orderBy(sql`${memos.pinnedAt} desc nulls last`, desc(memos.createdAt), desc(memos.id))
     .limit(limit + 1);
-  return rows.length > limit ? null : rows.map(toMemo);
+  return boundedDataset(rows, limit)?.map(toMemo) ?? null;
 }
 
 export async function countMemos(
@@ -145,8 +146,8 @@ export async function getFirstMemoCreatedAt(userId: string): Promise<string | nu
   return rows[0]?.createdAt.toISOString() ?? null;
 }
 
-export async function exportMemos(userId: string): Promise<Memo[]> {
-  const rows = await getDb()
+export async function exportMemos(userId: string, db: Pick<Db, "select"> = getDb()): Promise<Memo[]> {
+  const rows = await db
     .select()
     .from(memos)
     .where(eq(memos.userId, userId))
@@ -214,10 +215,21 @@ export async function syncMemo(input: {
   return existing[0] ? toMemo(existing[0]) : null;
 }
 
+type MemoContent = Pick<Memo, "body" | "sourceUrl" | "tags"> & { title?: string | null };
+
+function matchesContent(content: MemoContent) {
+  return and(
+    content.title == null ? isNull(memos.title) : eq(memos.title, content.title),
+    eq(memos.body, content.body),
+    content.sourceUrl === null ? isNull(memos.sourceUrl) : eq(memos.sourceUrl, content.sourceUrl),
+    eq(memos.tags, content.tags),
+  );
+}
+
 export async function updateMemo(
   userId: string,
   id: string,
-  input: { title?: string | null; body: string; sourceUrl: string | null; tags: string[] },
+  input: MemoContent & { original?: MemoContent },
 ): Promise<Memo | null> {
   const rows = await getDb()
     .update(memos)
@@ -228,7 +240,12 @@ export async function updateMemo(
       tags: input.tags,
       updatedAt: new Date(),
     })
-    .where(and(eq(memos.id, id), eq(memos.userId, userId)))
+    .where(and(
+      eq(memos.id, id),
+      eq(memos.userId, userId),
+      // An identical retry after a lost acknowledgement is safe. Pin and status changes are independent.
+      input.original && or(matchesContent(input.original), matchesContent(input)),
+    ))
     .returning();
   return rows[0] ? toMemo(rows[0]) : null;
 }

@@ -114,7 +114,7 @@ describe("BookmarkImportDialog", () => {
   });
 
   it("shows only file import without local browser tab and defaults fetchMeta to false", async () => {
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog.querySelector(".modal-panel--structured")).not.toBeNull();
@@ -140,7 +140,7 @@ describe("BookmarkImportDialog", () => {
       message: "请求过于频繁，请稍后再试",
     });
 
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile();
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
@@ -158,7 +158,7 @@ describe("BookmarkImportDialog", () => {
       ]),
     );
 
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile();
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
@@ -182,7 +182,7 @@ describe("BookmarkImportDialog", () => {
       )
       .mockResolvedValueOnce(metaResult(["https://example.com/b"]));
 
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile();
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
@@ -191,7 +191,7 @@ describe("BookmarkImportDialog", () => {
     await user.click(screen.getByRole("button", { name: "重试失败项" }));
 
     await waitFor(() => expect(mocks.fetchImportMeta).toHaveBeenCalledTimes(2));
-    expect(mocks.fetchImportMeta.mock.calls[1][0]).toEqual([
+    expect(mocks.fetchImportMeta.mock.calls[1][1]).toEqual([
       "https://example.com/b",
     ]);
     expect(await screen.findByText(/成功 2 条/)).toBeInTheDocument();
@@ -209,7 +209,7 @@ describe("BookmarkImportDialog", () => {
       }),
     );
 
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile();
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
@@ -231,7 +231,7 @@ describe("BookmarkImportDialog", () => {
         }),
     );
 
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile();
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
@@ -258,7 +258,7 @@ describe("BookmarkImportDialog", () => {
     );
     const onClose = vi.fn();
 
-    render(<BookmarkImportDialog onClose={onClose} />);
+    render(<BookmarkImportDialog userId="owner" onClose={onClose} />);
     const user = await selectFile();
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
@@ -285,7 +285,7 @@ describe("BookmarkImportDialog", () => {
     );
     const onClose = vi.fn();
 
-    render(<BookmarkImportDialog onClose={onClose} />);
+    render(<BookmarkImportDialog userId="owner" onClose={onClose} />);
     const user = await selectFile();
     await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
     expect(await screen.findByText("正在写入收藏")).toBeInTheDocument();
@@ -304,13 +304,13 @@ describe("BookmarkImportDialog", () => {
       resolve: (value: ReturnType<typeof metaResult>) => void;
     }[] = [];
     mocks.fetchImportMeta.mockImplementation(
-      (entries: string[]) =>
+      (_owner: string, entries: string[]) =>
         new Promise((resolve) => {
           pending.push({ entries, resolve });
         }),
     );
 
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile(fileWith(26));
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
     await user.click(screen.getByRole("button", { name: /获取 26 条页面信息/ }));
@@ -331,7 +331,7 @@ describe("BookmarkImportDialog", () => {
       metaResult(["https://example.com/a", "https://example.com/b"]),
     );
 
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile(TWO_FOLDERS);
 
     await user.click(await screen.findByRole("checkbox", { name: /读取页面信息/ }));
@@ -340,7 +340,7 @@ describe("BookmarkImportDialog", () => {
 
     await user.click(screen.getByRole("button", { name: /获取 2 条页面信息/ }));
     await waitFor(() => expect(mocks.fetchImportMeta).toHaveBeenCalledTimes(1));
-    expect(mocks.fetchImportMeta.mock.calls[0][0]).toEqual([
+    expect(mocks.fetchImportMeta.mock.calls[0][1]).toEqual([
       "https://example.com/a",
       "https://example.com/b",
     ]);
@@ -348,7 +348,7 @@ describe("BookmarkImportDialog", () => {
   });
 
   it("marks a folder as partially selected when one of its bookmarks is unchecked", async () => {
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile(TWO_FOLDERS);
 
     await user.click(await screen.findByRole("checkbox", { name: "选择 A" }));
@@ -362,7 +362,7 @@ describe("BookmarkImportDialog", () => {
   });
 
   it("clears and restores the whole selection", async () => {
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile(TWO_FOLDERS);
 
     await screen.findByRole("checkbox", { name: "选择文件夹 设计" });
@@ -375,7 +375,7 @@ describe("BookmarkImportDialog", () => {
   });
 
   it("writes only the selected entries when metadata fetching is off", async () => {
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile(TWO_FOLDERS);
 
     await user.click(await screen.findByRole("checkbox", { name: "选择文件夹 工具" }));
@@ -383,13 +383,13 @@ describe("BookmarkImportDialog", () => {
 
     await waitFor(() => expect(mocks.importBookmarksAction).toHaveBeenCalledTimes(1));
     expect(
-      mocks.importBookmarksAction.mock.calls[0][0].map((entry: { url: string }) => entry.url),
+      mocks.importBookmarksAction.mock.calls[0][1].map((entry: { url: string }) => entry.url),
     ).toEqual(["https://example.com/a", "https://example.com/b"]);
     expect(mocks.fetchImportMeta).not.toHaveBeenCalled();
   });
 
   it("imports directly when metadata fetching is turned off", async () => {
-    render(<BookmarkImportDialog onClose={vi.fn()} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
     const user = await selectFile();
 
     await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
@@ -398,14 +398,34 @@ describe("BookmarkImportDialog", () => {
     expect(mocks.fetchImportMeta).not.toHaveBeenCalled();
   });
 
+  it("recovers from file and lookup errors and allows choosing the same file again", async () => {
+    const user = userEvent.setup();
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} />);
+    const input = screen.getByLabelText("选择书签文件");
+    const file = new File([FILE], "bookmarks.html", { type: "text/html" });
+    vi.spyOn(file, "text").mockRejectedValueOnce(new Error("read failed"));
+    await user.upload(input, file);
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("读取文件失败，请重新选择文件"));
+    expect(input).toBeEnabled();
+    mocks.checkExistingUrls.mockResolvedValueOnce({ ok: false, message: "请求失败" });
+    await user.upload(input, file);
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("请求失败"));
+    await user.upload(input, file);
+    expect(await screen.findByRole("button", { name: /导入 2 条/ })).toBeEnabled();
+    expect(mocks.checkExistingUrls).toHaveBeenCalledTimes(2);
+    expect(mocks.importBookmarksAction).not.toHaveBeenCalled();
+  });
+
   it("reloads the list once after importing without a router refresh", async () => {
     const onImported = vi.fn();
-    render(<BookmarkImportDialog onClose={vi.fn()} onImported={onImported} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} onImported={onImported} />);
     const user = await selectFile();
 
     await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
     await screen.findByText(/导入完成/);
 
+    expect(screen.getByText(/未读取网页内容/)).toBeVisible();
+    expect(screen.queryByText(/已为可访问的条目补全/)).not.toBeInTheDocument();
     expect(onImported).toHaveBeenCalledTimes(1);
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
@@ -414,13 +434,14 @@ describe("BookmarkImportDialog", () => {
     mocks.importBookmarksAction.mockRejectedValue(new Error("network"));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const onImported = vi.fn();
-    render(<BookmarkImportDialog onClose={vi.fn()} onImported={onImported} />);
+    render(<BookmarkImportDialog userId="owner" onClose={vi.fn()} onImported={onImported} />);
     const user = await selectFile();
 
     await user.click(await screen.findByRole("button", { name: /导入 2 条/ }));
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
     expect(onImported).toHaveBeenCalledTimes(1);
+    expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
 });

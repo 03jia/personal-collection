@@ -43,9 +43,9 @@ function notFound(): Failure {
   return { ok: false, message: "这条随记不存在或已删除" };
 }
 
-export async function renameMemoTagAction(input: unknown): Promise<ActionResult<{ updated: number }>> {
+export async function renameMemoTagAction(expectedUserId: string, input: unknown): Promise<ActionResult<{ updated: number }>> {
   return guard(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = renameMemoTagSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "请检查标签类型与名称：名称为 1–20 个字符" };
     const { type, from, to } = parsed.data;
@@ -58,13 +58,10 @@ export async function renameMemoTagAction(input: unknown): Promise<ActionResult<
 
 export async function syncMemoAction(input: unknown): Promise<ActionResult<{ memo: Memo }>> {
   return guard(async () => {
-    const user = await requireWritableUser();
     const parsed = syncMemoSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "本机记录格式不正确，请导出备份后检查正文、标签与记录时间" };
-    const { clientId, expectedUserId, createdAt, title, body, tags, status, sourceUrl } = parsed.data;
-    if (expectedUserId !== user.id) {
-      return { ok: false as const, code: "UNAUTHENTICATED" as const, message: "账号已切换，请重新登录原账号后同步" };
-    }
+    const user = await requireWritableUser(parsed.data.expectedUserId);
+    const { clientId, createdAt, title, body, tags, status, sourceUrl } = parsed.data;
     const memo = await syncMemo({ id: clientId, userId: user.id, title, body, tags, status,
       createdAt: new Date(createdAt), sourceUrl: normalizeMemoSource(sourceUrl === undefined ? extractFirstUrl(body) : sourceUrl) });
     if (!memo) return { ok: false as const, message: "记录编号冲突，请先导出本机备份后联系维护者" };
@@ -74,11 +71,12 @@ export async function syncMemoAction(input: unknown): Promise<ActionResult<{ mem
 }
 
 export async function createMemoAction(
+  expectedUserId: string,
   input: unknown,
 ): Promise<ActionResult<{ memo: Memo }>> {
   return guard(
     async () => {
-      const user = await requireWritableUser();
+      const user = await requireWritableUser(expectedUserId);
       const parsed = createMemoSchema.safeParse(input);
       if (!parsed.success) return { ok: false as const, message: "请检查正文、标签与记录类型：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符" };
 
@@ -102,12 +100,13 @@ export async function createMemoAction(
 }
 
 export async function updateMemoAction(
+  expectedUserId: string,
   id: string,
   input: unknown,
-): Promise<ActionResult<{ memo: Memo }>> {
+): Promise<ActionResult<{ memo: Memo }> | (Failure & { conflict: true })> {
   return guard(
     async () => {
-      const user = await requireWritableUser();
+      const user = await requireWritableUser(expectedUserId);
       if (!idSchema.safeParse(id).success) return notFound();
       const parsed = updateMemoSchema.safeParse(input);
       if (!parsed.success) return { ok: false as const, message: "请检查正文与标签：正文 1–5000 字符，标签最多 8 个、每个 1–20 字符" };
@@ -117,8 +116,11 @@ export async function updateMemoAction(
         body: parsed.data.body,
         sourceUrl: normalizeMemoSource(parsed.data.sourceUrl),
         tags: parsed.data.tags,
+        original: parsed.data.original,
       });
-      if (!memo) return notFound();
+      if (!memo) return parsed.data.original
+        ? { ok: false as const, conflict: true as const, message: "这条随记已在其他地方修改或删除。请先复制当前输入，再重新打开核对。" }
+        : notFound();
       revalidateMemoPaths();
       return { ok: true as const, memo };
     },
@@ -127,12 +129,13 @@ export async function updateMemoAction(
 }
 
 export async function setMemoStatusAction(
+  expectedUserId: string,
   id: string,
   status: unknown,
 ): Promise<ActionResult<{ memo: Memo }>> {
   return guard(
     async () => {
-      const user = await requireWritableUser();
+      const user = await requireWritableUser(expectedUserId);
       if (!idSchema.safeParse(id).success) return notFound();
       const parsed = z.enum(["inbox", "done"]).safeParse(status);
       if (!parsed.success) return { ok: false as const, message: "随记状态不正确" };
@@ -145,10 +148,10 @@ export async function setMemoStatusAction(
   );
 }
 
-export async function deleteMemoAction(id: string): Promise<ActionResult> {
+export async function deleteMemoAction(expectedUserId: string, id: string): Promise<ActionResult> {
   return guard(
     async () => {
-      const user = await requireWritableUser();
+      const user = await requireWritableUser(expectedUserId);
       if (!idSchema.safeParse(id).success) return notFound();
       if (!(await deleteMemo(user.id, id))) return notFound();
       revalidateMemoPaths();
@@ -158,9 +161,9 @@ export async function deleteMemoAction(id: string): Promise<ActionResult> {
   );
 }
 
-export async function setMemoPinnedAction(id: string, pinned: unknown): Promise<ActionResult<{ memo: Memo }>> {
+export async function setMemoPinnedAction(expectedUserId: string, id: string, pinned: unknown): Promise<ActionResult<{ memo: Memo }>> {
   return guard(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     if (!idSchema.safeParse(id).success) return notFound();
     const parsed = z.boolean().safeParse(pinned);
     if (!parsed.success) return { ok: false as const, message: "置顶状态不正确" };

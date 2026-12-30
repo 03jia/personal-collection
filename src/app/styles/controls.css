@@ -155,7 +155,7 @@
 }
 
 .field::placeholder {
-  color: color-mix(in srgb, var(--muted) 56%, transparent);
+  color: var(--muted);
 }
 
 .field:focus {
@@ -166,7 +166,13 @@
 
 .field:focus-visible,
 .select:focus-visible,
-.discovery-input:focus-visible,
+.discovery-input:focus-visible {
+  color: var(--ink);
+  background: var(--surface);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .field:disabled {
   color: var(--muted);
   background: var(--subtle);
@@ -266,7 +272,7 @@
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.62;
+  color: inherit;
 }
 
 .pc-tag-overflow {
@@ -276,8 +282,7 @@
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
-  opacity: 0.78;
+  color: color-mix(in srgb, var(--muted) 85%, var(--ink));
 }
 
 .pc-tag--filter {
@@ -333,7 +338,7 @@
   background: color-mix(in srgb, var(--subtle) 65%, transparent);
   padding: 0 7px;
   font-size: 11.5px;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted) 85%, var(--ink));
 }
 
 @media (hover: hover) {
@@ -499,7 +504,7 @@
 }
 
 .pc-tag-input-field::placeholder {
-  color: color-mix(in srgb, var(--muted) 56%, transparent);
+  color: var(--muted);
 }
 
 .pc-tag-input-field:disabled {

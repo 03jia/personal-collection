@@ -5,6 +5,24 @@ import { MemoTagNavMenu } from "./memo-tag-nav-menu";
 
 const tags = [{ type: "note" as const, name: "工作", count: 2 }, { type: "todo" as const, name: "工作", count: 3 }];
 describe("memo navigation tag categories", () => {
+  it("opens as a group of toggle buttons with arrow navigation and Escape return", async () => {
+    const user = userEvent.setup();
+    render(<MemoTagNavMenu tags={tags} view="all" tag={null} onSelect={vi.fn()} onManage={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: "标签" });
+    expect(trigger).not.toHaveAttribute("aria-haspopup", "menu");
+    trigger.focus();
+    await user.keyboard("{ArrowDown}");
+    const panel = within(screen.getByRole("group", { name: "随记标签列表" }));
+    expect(panel.getByRole("button", { name: "笔记标签" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(panel.getByRole("button", { name: "待办标签" })).toHaveAttribute("aria-pressed", "true");
+    await user.keyboard("{End}");
+    expect(panel.getByRole("button", { name: "管理待办标签" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("keeps both category controls visible and browses same-named tags without changing the filter", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn(), onManage = vi.fn();

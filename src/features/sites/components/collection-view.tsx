@@ -196,6 +196,7 @@ export function CollectionView(props: Props) {
     handleMove,
   } = useBookmarkSelection({
     kind,
+    sort,
     userId,
     patch: dataset ? patch : undefined,
     folders: visibleFolders,
@@ -396,8 +397,11 @@ export function CollectionView(props: Props) {
         <>
           {dialog && (
             <BookmarkDialog
+              userId={userId}
               kind={kind}
               folders={visibleFolders}
+              defaultFolder={folder === UNFILED ? null : folder}
+              defaultTag={tag}
               tagSuggestions={tags.map((item) => item.name)}
               editing={dialog.mode === "edit" ? dialog.item : null}
               onClose={() => setDialog(null)}
@@ -408,6 +412,7 @@ export function CollectionView(props: Props) {
 
           {importOpen && (
             <BookmarkImportDialog
+              userId={userId}
               onClose={() => setImportOpen(false)}
               onImported={() => void saved()}
             />
@@ -417,6 +422,7 @@ export function CollectionView(props: Props) {
 
           {tagManagerOpen && (
             <TagManagerDialog
+              userId={userId}
               kind={kind}
               tags={tags}
               onClose={() => setTagManagerOpen(false)}
@@ -443,7 +449,7 @@ export function CollectionView(props: Props) {
               }
               onCancel={() => setCreateFolderOpen(false)}
               onSubmit={async (name) => {
-                const result = await createFolderAction(kind, name, creatingFolderParent);
+                const result = await createFolderAction(userId, kind, name, creatingFolderParent);
                 if (!result.ok) return result;
                 addVisibleFolder({ id: result.id, name, parentId: creatingFolderParent });
                 clearCollectionCache();
@@ -586,7 +592,7 @@ export function CollectionView(props: Props) {
           <EmptyState
             icon={<InboxIcon size={22} />}
             title="还没有收藏"
-            description="粘贴一个网址，自动读取标题、摘要与封面。"
+            description="粘贴一个网址，自动读取标题和摘要，也可以手动填写。"
             actions={
               <>
                 <button type="button" onClick={() => setImportOpen(true)} className="btn btn-secondary w-full sm:w-auto">
@@ -677,7 +683,7 @@ export function CollectionView(props: Props) {
                 description={
                   appliedQuery || tag || folder
                     ? "换个关键词，或清除文件夹与标签筛选。"
-                    : "粘贴一个网址，自动读取标题、摘要与封面。"
+                    : "粘贴一个网址，自动读取标题和摘要，也可以手动填写。"
                 }
                 actions={
                   appliedQuery || tag || folder || kind !== "site" ? (

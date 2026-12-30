@@ -1,4 +1,5 @@
 import { DEMO_READONLY_MESSAGE, isDemoReadOnlyError } from "@/server/auth/demo";
+import { ACCOUNT_CHANGED } from "@/lib/read-api";
 
 export type FailureCode = "UNAUTHENTICATED" | "DEMO_READ_ONLY" | "FOLDER_NAME_TAKEN" | "UNKNOWN";
 
@@ -11,6 +12,11 @@ type Options = {
 };
 
 export function isFolderNameTaken(error: unknown): boolean {
+  // Drizzle 包装 pg 异常，唯一索引名可能只在 cause.constraint 中。
+  const cause = error instanceof Error ? error.cause : null;
+  if (cause && typeof cause === "object" && "code" in cause && cause.code === "23505" && "constraint" in cause) {
+    return cause.constraint === "folders_user_kind_parent_name_unique" || cause.constraint === "folders_user_root_name_unique";
+  }
   return (
     error instanceof Error &&
     (error.message.includes("folders_user_kind_parent_name_unique") ||
@@ -23,6 +29,7 @@ export async function guard<T>(run: () => Promise<T>, options: Options): Promise
   try {
     return await run();
   } catch (error) {
+    if (error instanceof Error && error.message === "ACCOUNT_CHANGED") return ACCOUNT_CHANGED;
     if (error instanceof Error && error.message === "UNAUTHENTICATED") {
       return { ok: false, code: "UNAUTHENTICATED", message: "登录状态已失效，请重新登录" };
     }

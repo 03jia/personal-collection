@@ -13,6 +13,7 @@ const THEME_OPTIONS = [
 ] as const;
 
 type Props = {
+  userId: string;
   email: string;
   displayName: string;
   setDisplayName: (value: string) => void;
@@ -28,6 +29,7 @@ type Props = {
 };
 
 export function SettingsProfileTab({
+  userId,
   email,
   displayName,
   setDisplayName,
@@ -49,6 +51,7 @@ export function SettingsProfileTab({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-bg/45 px-4 py-3.5">
         <div className="flex min-w-0 flex-1 items-center gap-3.5">
           <UserAvatar
+            userId={userId}
             name={displayName}
             email={email}
             avatarUrl={avatarUrl.trim() || null}
@@ -95,7 +98,7 @@ export function SettingsProfileTab({
         </div>
       </div>
       <p className="mt-2 text-[11.5px] text-muted">
-        支持 PNG、JPEG、WebP 或 GIF，上传时自动裁切压缩至 128×128（≤ 32 KB）。
+        支持 PNG、JPEG、WebP 或 GIF，自动裁切压缩至 128×128（≤ 32 KB）。上传后立即生效，移除需保存资料。
       </p>
 
       <div className="mt-4">
@@ -104,6 +107,7 @@ export function SettingsProfileTab({
         </label>
         <input
           id="settings-display-name"
+          disabled={savingProfile}
           value={displayName}
           onChange={(event) => setDisplayName(event.target.value)}
           maxLength={40}

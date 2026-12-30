@@ -6,22 +6,24 @@ import { formatCount } from "@/lib/format";
 import { notifyFailure } from "@/lib/action-feedback";
 import { clearCollectionCache } from "@/features/collection/components/collection-cache";
 import { readSkillDetail, readSkillSaveState, readSkillSearch } from "../read-skills";
+import { SKILL_SEARCH_MAX, validSkillQuery } from "../search";
 import type { Bookmark } from "@/server/db/bookmarks";
 import type { SkillSearchResult } from "../skills";
 import type { SkillDetailData, SkillDrawerState } from "./skill-drawer";
 
-const HISTORY_KEY = "collection.skill-search-history";
+// The old shared key has no reliable owner, so never import it into an account.
+const historyKey = (userId: string) => `collection.skill-search-history:${userId}`;
 const HISTORY_LIMIT = 6;
 
-function readHistory(): string[] {
+function readHistory(userId: string): string[] {
   try {
-    const raw = window.localStorage.getItem(HISTORY_KEY);
+    const raw = window.localStorage.getItem(historyKey(userId));
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter(
         (value): value is string =>
-          typeof value === "string" && value.trim().length > 0,
+          typeof value === "string" && validSkillQuery(value),
       )
       .slice(0, HISTORY_LIMIT);
   } catch {
@@ -29,9 +31,9 @@ function readHistory(): string[] {
   }
 }
 
-function writeHistory(keywords: string[]): void {
+function writeHistory(userId: string, keywords: string[]): void {
   try {
-    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(keywords));
+    window.localStorage.setItem(historyKey(userId), JSON.stringify(keywords));
   } catch {
     // 本地存储不可用时忽略，不影响搜索。
   }
@@ -60,14 +62,16 @@ export function SkillDiscovery({ userId, library, savedExternalIds, request, dra
   const savedIds = useMemo(() => new Set(savedExternalIds), [savedExternalIds]);
 
   useEffect(() => {
-    setHistory(readHistory());
+    setHistory(readHistory(userId));
     return () => { detailRequest.current += 1; };
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!request) return;
     const { keyword } = request;
     let active = true;
+    detailRequest.current += 1;
+    setLoadingKey(null);
     setLoading(true);
     setError(null);
     void readSkillSearch(userId, keyword).then((response) => {
@@ -84,15 +88,16 @@ export function SkillDiscovery({ userId, library, savedExternalIds, request, dra
           setSearchedKeyword(null);
           clearCollectionCache();
           notifyFailure(response);
+          return;
         }
       }
 
       const next = [
         keyword,
-        ...readHistory().filter((item) => item !== keyword),
+        ...readHistory(userId).filter((item) => item !== keyword),
       ].slice(0, HISTORY_LIMIT);
       setHistory(next);
-      writeHistory(next);
+      writeHistory(userId, next);
     });
     return () => { active = false; };
   }, [request, userId]);
@@ -167,18 +172,18 @@ export function SkillDiscovery({ userId, library, savedExternalIds, request, dra
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <p role="status" className="text-[12.5px] leading-relaxed text-muted/80">
+        <p role="status" className="text-[12.5px] leading-relaxed text-muted">
           {loading
             ? "正在搜索…"
-            : draft.trim().length === 1
-              ? "至少输入 2 个字符。"
-              : ""}
+            : draft.trim().length > SKILL_SEARCH_MAX
+              ? `最多输入 ${SKILL_SEARCH_MAX} 个字符。`
+              : draft.trim().length === 1 ? "至少输入 2 个字符。" : ""}
         </p>
       </div>
 
       {history.length > 0 && (
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-muted/60">
+          <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
             最近
           </span>
           {history.map((keyword) => (
@@ -196,9 +201,9 @@ export function SkillDiscovery({ userId, library, savedExternalIds, request, dra
             type="button"
             onClick={() => {
               setHistory([]);
-              writeHistory([]);
+              writeHistory(userId, []);
             }}
-            className="ml-1 text-[11.5px] text-muted/70 underline-offset-4 transition-colors hover:text-ink hover:underline"
+            className="ml-1 text-[11.5px] text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
           >
             清空
           </button>
@@ -216,13 +221,13 @@ export function SkillDiscovery({ userId, library, savedExternalIds, request, dra
 
       {searchedKeyword && (
         <div className="mt-8 flex items-end justify-between gap-4 border-b border-border pb-3">
-          <div>
+          <div className="min-w-0">
             <p className="section-label">Results</p>
             <p className="mt-1 truncate text-[15px] text-muted">
               「{searchedKeyword}」的结果
             </p>
           </div>
-          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted/60">
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
             {results.length} 条
           </span>
         </div>
@@ -253,7 +258,7 @@ export function SkillDiscovery({ userId, library, savedExternalIds, request, dra
                       {result.name}
                     </p>
                     {saved && (
-                      <span className="hidden shrink-0 rounded-full border border-border bg-subtle px-2 py-0.5 text-[10px] text-muted sm:inline">
+                      <span className="shrink-0 rounded-full border border-border bg-subtle px-2 py-0.5 text-[10px] text-muted">
                         已在库中
                       </span>
                     )}

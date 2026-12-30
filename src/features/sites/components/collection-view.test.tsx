@@ -611,6 +611,6 @@ describe("CollectionView folder view mode", () => {
     await user.type(within(subDialog).getByRole("textbox", { name: "文件夹名称" }), "新子目录");
     await user.click(within(subDialog).getByRole("button", { name: "创建" }));
 
-    expect(dialogState.createFolderAction).toHaveBeenCalledWith("site", "新子目录", "ai-tools");
+    expect(dialogState.createFolderAction).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111", "site", "新子目录", "ai-tools");
   });
 });

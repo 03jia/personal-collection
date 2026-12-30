@@ -8,6 +8,7 @@ export type Summary = {
   created: number;
   skipped: number;
   foldersCreated: number;
+  fetchMeta: boolean;
   failedMeta: number;
   written: number;
   stopped: boolean;
@@ -105,7 +106,7 @@ export function BookmarkImportProgressStep({
       {failedUrls.length > 0 && (
         <p className="mt-2.5 text-[12px] leading-[1.7] text-muted">
           {retried
-            ? "重试后仍有部分链接无法读取。你可以先按标题和链接导入，再在列表中编辑补全摘要与封面；也可以稍后再次重试。"
+            ? "重试后仍有部分链接无法读取。可以先按标题和链接导入，稍后在列表中编辑补全摘要。"
             : "这些链接可能超时、拒绝抓取或需要登录。可以先重试，仍失败时再按标题和链接导入。"}
         </p>
       )}
@@ -186,9 +187,11 @@ export function BookmarkImportProgressStep({
         {summary.stopped
           ? `已处理 ${summary.written} 条，未写入的条目不会丢失；重新导入同一文件即可继续。`
           : "文件夹按浏览器层级创建，重复网址与无效链接已跳过。"}
-        {summary.failedMeta > 0
-          ? `其中 ${summary.failedMeta} 条未读取到页面信息，只保留了标题，可在列表中逐条补全。`
-          : "已为可访问的条目补全标题、摘要与图标。"}
+        {!summary.stopped && (!summary.fetchMeta
+          ? "本次只导入文件中的书签，未读取网页内容。"
+          : summary.failedMeta > 0
+            ? `其中 ${summary.failedMeta} 条未读取到页面信息，保留了原有标题和链接。`
+            : "已保存可读取的页面信息。")}
       </p>
       </div>
 

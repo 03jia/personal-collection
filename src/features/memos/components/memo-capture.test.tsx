@@ -9,6 +9,7 @@ import type { ActionResult } from "../actions";
 import type { LocalMemoInput } from "../local-outbox";
 import { NoteCapture } from "./note-capture";
 import { TodoCapture } from "./todo-capture";
+import { MemoComposeDialog } from "./memo-compose-dialog";
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/lib/action-feedback", () => ({ notifyFailure: vi.fn() }));
@@ -29,6 +30,29 @@ const memo: Memo = {
 };
 
 const saveLocal = vi.fn<(input: LocalMemoInput) => Promise<ActionResult<{ memo: Memo }>>>();
+
+it("does not close a new entry when the previous one finishes saving", async () => {
+  localStorage.clear();
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  let finish!: (result: ActionResult<{ memo: Memo }>) => void;
+  const save = vi.fn(() => new Promise<ActionResult<{ memo: Memo }>>(resolve => { finish = resolve; }));
+  const props = { userId: memo.userId, switchable: true, onEntryChange: vi.fn(), saveLocal: save,
+    noteSuggestions: [], todoSuggestions: [], onTagCreated: vi.fn(), onClose };
+  const view = render(<MemoComposeDialog {...props} entry="note" />);
+  await user.type(screen.getByLabelText("笔记正文"), "先保存笔记");
+  await user.click(screen.getByRole("button", { name: "保存笔记" }));
+  view.rerender(<MemoComposeDialog {...props} entry="inbox" />);
+  const todo = screen.getByLabelText("待办事项");
+  await user.type(todo, "继续写待办");
+  await act(async () => finish({ ok: true, memo }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(todo).toHaveFocus();
+  expect(todo).toHaveValue("继续写待办");
+  expect(screen.getByLabelText("笔记正文")).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "关闭" }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
 
 describe.each([
   { name: "NoteCapture", Capture: NoteCapture, status: "note", inputName: "笔记正文", saveName: "保存笔记", countName: "笔记字数" },
@@ -264,7 +288,7 @@ describe.each([
     let finish!: (value: { ok: true; value: string }) => void;
     vi.mocked(generateTitleAction).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     await user.click(extractBtn);
-    expect(generateTitleAction).toHaveBeenCalledWith({ kind: "memo", content: body });
+    expect(generateTitleAction).toHaveBeenCalledWith(memo.userId, { kind: "memo", content: body });
     expect(screen.getByRole("button", { name: "提取中…" })).toBeDisabled();
     expect(titleInput).toBeDisabled();
     expect(screen.getByRole("button", { name: saveName })).toBeDisabled();

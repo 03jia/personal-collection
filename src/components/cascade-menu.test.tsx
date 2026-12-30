@@ -86,6 +86,7 @@ describe("CascadeMenu (desktop)", () => {
     item(/^设计/).focus();
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(screen.getByRole("menu", { name: "参考" })).toHaveTextContent("这里还没有收藏");
+    expect(item("这里还没有收藏")).toHaveAttribute("aria-disabled", "true");
   });
 });
 

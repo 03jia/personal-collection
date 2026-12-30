@@ -39,8 +39,8 @@ beforeEach(() => {
 });
 
 describe.each([
-  ["create", createPromptAction],
-  ["update", (value: unknown) => updatePromptAction(id, value)],
+  ["create", (value: unknown) => createPromptAction("owner", value)],
+  ["update", (value: unknown) => updatePromptAction("owner", id, value)],
 ] as const)("%s prompt validation", (_, write) => {
   function expectNoWrite() {
     expect(mocks.createBookmark).not.toHaveBeenCalled();
@@ -78,31 +78,40 @@ describe.each([
 });
 
 it("creates unique prompt URIs and returns only list fields", async () => {
-  expect(await createPromptAction(input)).toEqual({ ok: true, id, bookmark: { id, ...fields, meta: {} } });
+  expect(await createPromptAction("owner", input)).toEqual({ ok: true, id, bookmark: { id, ...fields, meta: {} } });
   expect(mocks.createBookmark).toHaveBeenCalledExactlyOnceWith({
     ...fields, userId: "owner", kind: "prompt", externalId: null,
     url: expect.stringMatching(/^prompt:\/\/[0-9a-f-]{36}$/),
     summary: null, siteName: null, faviconUrl: null, coverUrl: null, meta: {},
   });
   expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/ai/prompts");
-  await createPromptAction({ title: input.title, body: input.body });
+  await createPromptAction("owner", { title: input.title, body: input.body });
   const [[first], [second]] = mocks.createBookmark.mock.calls;
   expect(second.url).not.toBe(first.url);
   expect(second).toMatchObject({ folderId: null, tags: [] });
 });
 
 it("updates only editable fields in the owner's prompt collection", async () => {
-  expect(await updatePromptAction(id, input)).toEqual({ ok: true, bookmark: { id, ...fields, meta: {} } });
+  expect(await updatePromptAction("owner", id, input)).toEqual({ ok: true, bookmark: { id, ...fields, meta: {} } });
   expect(mocks.updateBookmark).toHaveBeenCalledExactlyOnceWith("owner", "prompt", id, fields);
   expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/ai/prompts");
 });
 
 it("rejects invalid IDs before querying and handles missing prompts", async () => {
   const missing = { ok: false, message: "条目不存在" };
-  expect(await updatePromptAction("bad", input)).toEqual(missing);
+  expect(await updatePromptAction("owner", "bad", input)).toEqual(missing);
   expect(mocks.updateBookmark).not.toHaveBeenCalled();
   expect(mocks.folderBelongsTo).not.toHaveBeenCalled();
   mocks.updateBookmark.mockResolvedValueOnce(null);
-  expect(await updatePromptAction(id, input)).toEqual(missing);
+  expect(await updatePromptAction("owner", id, input)).toEqual(missing);
+  expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+it("passes the initial text unchanged to the atomic update and reports an edit conflict", async () => {
+  const original = { title: "原题", note: " 旧正文 ", tags: ["甲"], folderId: null };
+  mocks.updateBookmark.mockResolvedValueOnce(null);
+  const result = await updatePromptAction("owner", id, { ...input, original });
+  expect(mocks.updateBookmark).toHaveBeenCalledExactlyOnceWith("owner", "prompt", id, { ...fields, original });
+  expect(result).toMatchObject({ ok: false, message: expect.stringContaining("其他") });
   expect(revalidatePath).not.toHaveBeenCalled();
 });

@@ -167,6 +167,7 @@ export function SkillsView(props: Props) {
     handleMove,
   } = useBookmarkSelection({
     kind: "skill",
+    sort: state.sort,
     folders: visibleFolders,
     clearSelectingOnDelete: true,
     userId, patch: dataset ? patch : undefined,
@@ -176,7 +177,7 @@ export function SkillsView(props: Props) {
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [folder, appliedQuery, tag, tab, setSelected, setSelecting]);
+  }, [folder, appliedQuery, tag, tab, onlyPartial, setSelected, setSelecting]);
 
   // 「发现」是叠在库列表上的模态框，路径与条数始终描述库列表。
   const trail = folder === UNFILED ? [{ id: UNFILED, name: "未分类" }] : path;
@@ -224,6 +225,7 @@ export function SkillsView(props: Props) {
 
   return (
     <CollectionShell
+      initialFetchedAt={props.initialFetchedAt}
       isDemo={props.isDemo}
       groups={groups}
       pending={loading}
@@ -273,6 +275,7 @@ export function SkillsView(props: Props) {
 
           {drawer && (
             <SkillDrawer
+              userId={userId}
               key={drawer.library?.id ?? drawer.detail.detailUrl}
               library={drawer.library}
               detail={drawer.detail}
@@ -287,6 +290,7 @@ export function SkillsView(props: Props) {
 
           {tagManagerOpen && (
             <TagManagerDialog
+              userId={userId}
               kind="skill"
               tags={tags}
               onClose={() => setTagManagerOpen(false)}

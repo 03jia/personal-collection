@@ -20,59 +20,66 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function* jsonRows<T>(rows: T[], project: (row: T) => object) {
+  for (const [index, row] of rows.entries()) {
+    yield (index ? ",\n    " : "\n    ") + JSON.stringify(project(row));
+  }
+}
+
+function* jsonParts(input: ExportInput) {
+  yield `{\n  "version": 2,\n  "exportedAt": ${JSON.stringify(input.exportedAt.toISOString())},\n`;
+  yield `  "user": ${JSON.stringify({ email: input.email })},\n`;
+  yield '  "folders": [';
+  yield* jsonRows(input.folders, (folder) => ({
+    id: folder.id,
+    kind: folder.kind,
+    name: folder.name,
+    parentId: folder.parentId,
+    position: folder.position,
+  }));
+  yield '\n  ],\n  "bookmarks": [';
+  yield* jsonRows(input.bookmarks, (item) => ({
+    id: item.id,
+    kind: item.kind,
+    externalId: item.externalId,
+    folderId: item.folderId,
+    url: item.url,
+    title: item.title,
+    summary: item.summary,
+    note: item.note,
+    tags: item.tags,
+    siteName: item.siteName,
+    faviconUrl: item.faviconUrl,
+    coverUrl: item.coverUrl,
+    meta: item.meta,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  }));
+  yield '\n  ],\n  "memos": [';
+  yield* jsonRows(input.memos, (item) => ({
+    id: item.id,
+    title: item.title,
+    body: item.body,
+    sourceUrl: item.sourceUrl,
+    tags: item.tags,
+    status: item.status,
+    doneAt: item.doneAt,
+    pinnedAt: item.pinnedAt,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  }));
+  yield "\n  ]\n}";
+}
+
 export function buildJsonExport(input: ExportInput): string {
-  return JSON.stringify(
-    {
-      version: 2,
-      exportedAt: input.exportedAt.toISOString(),
-      user: { email: input.email },
-      folders: input.folders.map((folder) => ({
-        id: folder.id,
-        kind: folder.kind,
-        name: folder.name,
-        parentId: folder.parentId,
-        position: folder.position,
-      })),
-      bookmarks: input.bookmarks.map((item) => ({
-        id: item.id,
-        kind: item.kind,
-        externalId: item.externalId,
-        folderId: item.folderId,
-        url: item.url,
-        title: item.title,
-        summary: item.summary,
-        note: item.note,
-        tags: item.tags,
-        siteName: item.siteName,
-        faviconUrl: item.faviconUrl,
-        coverUrl: item.coverUrl,
-        meta: item.meta,
-        createdAt: item.createdAt,
-        updatedAt: item.updatedAt,
-      })),
-      memos: input.memos.map((item) => ({
-        id: item.id,
-        title: item.title,
-        body: item.body,
-        sourceUrl: item.sourceUrl,
-        tags: item.tags,
-        status: item.status,
-        doneAt: item.doneAt,
-        pinnedAt: item.pinnedAt,
-        createdAt: item.createdAt,
-        updatedAt: item.updatedAt,
-      })),
-    },
-    null,
-    2,
-  );
+  return Array.from(jsonParts(input)).join("");
 }
 
 /**
  * Netscape 书签格式，保留文件夹层级，可被浏览器直接导入。
- * 浏览器书签只承载网址，因此只导出网站收藏；Skills 只在 JSON 中保留。
+ * 浏览器书签只承载网址，因此只导出网站收藏。Skills 与 Prompts 只在 JSON 中保留。
  */
-export function buildBookmarksHtml(input: ExportInput): string {
+function* htmlParts(input: ExportInput) {
   const siteFolders = input.folders.filter((folder) => folder.kind === "site");
   const siteBookmarks = input.bookmarks.filter((item) => item.kind === "site");
 
@@ -90,37 +97,59 @@ export function buildBookmarksHtml(input: ExportInput): string {
     folderBookmarks.set(item.folderId, list);
   }
 
-  function render(parentId: string | null, depth: number): string[] {
+  function* render(parentId: string | null, depth: number): Generator<string> {
     const pad = "    ".repeat(depth);
-    const lines: string[] = [];
 
     for (const folder of childFolders.get(parentId) ?? []) {
-      lines.push(`${pad}<DT><H3>${escapeHtml(folder.name)}</H3>`);
-      lines.push(`${pad}<DL><p>`);
-      lines.push(...render(folder.id, depth + 1));
-      lines.push(`${pad}</DL><p>`);
+      yield `${pad}<DT><H3>${escapeHtml(folder.name)}</H3>\n${pad}<DL><p>\n`;
+      yield* render(folder.id, depth + 1);
+      yield `${pad}</DL><p>\n`;
     }
 
     for (const item of folderBookmarks.get(parentId) ?? []) {
       const added = Math.floor(new Date(item.createdAt).getTime() / 1000);
-      lines.push(
-        `${pad}<DT><A HREF="${escapeHtml(item.url)}" ADD_DATE="${added}">${escapeHtml(item.title)}</A>`,
-      );
+      yield `${pad}<DT><A HREF="${escapeHtml(item.url)}" ADD_DATE="${added}">${escapeHtml(item.title)}</A>\n`;
     }
-
-    return lines;
   }
 
-  return [
+  yield [
     "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
     '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
     "<TITLE>Bookmarks</TITLE>",
     "<H1>Bookmarks</H1>",
     "<DL><p>",
-    ...render(null, 1),
-    "</DL><p>",
     "",
   ].join("\n");
+  yield* render(null, 1);
+  yield "</DL><p>\n";
+}
+
+export function buildBookmarksHtml(input: ExportInput): string {
+  return Array.from(htmlParts(input)).join("");
+}
+
+/** 按下载速度分批编码，避免在内存中同时保留完整数据、字符串和 UTF-8 副本。 */
+export function streamExport(format: ExportFormat, input: ExportInput) {
+  const parts = format === "html" ? htmlParts(input) : jsonParts(input);
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      let chunk = "";
+      while (chunk.length < 32 * 1024) {
+        const part = parts.next();
+        if (part.done) {
+          if (chunk) controller.enqueue(encoder.encode(chunk));
+          controller.close();
+          return;
+        }
+        chunk += part.value;
+      }
+      controller.enqueue(encoder.encode(chunk));
+    },
+    cancel() {
+      parts.return(undefined);
+    },
+  });
 }
 
 export function exportFilename(format: ExportFormat, date: Date): string {

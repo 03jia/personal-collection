@@ -1,6 +1,7 @@
 "use client";
 
 import { startNavigationProgress } from "@/components/navigation-progress";
+import { RelativeTimeProvider } from "@/components/relative-time";
 
 import Link from "next/link";
 import { collectionKindMeta } from "@/lib/kinds";
@@ -21,6 +22,7 @@ import { springSnappy } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AppDock } from "./app-dock";
 import { DemoBanner } from "@/features/auth/components/demo-banner";
+import { SessionBoundary } from "@/features/auth/components/session-boundary";
 import { UserAvatar } from "@/features/settings/components/user-avatar";
 import { FolderNavMenu } from "./folder-nav-menu";
 import { MobileTagBar } from "./mobile-tag-bar";
@@ -52,8 +54,9 @@ type Crumb = { id: string; name: string };
  */
 export function CollectionShell({
   sidebar, path, onRoot, onPathFolder, count, onSearch, onSearchOpen, primary, tools, overlay, children,
-  groups, pending, rootLabel, contentClassName = "page-content", isDemo = false,
+  groups, pending, rootLabel, contentClassName = "page-content", isDemo = false, initialFetchedAt,
 }: {
+  initialFetchedAt?: number;
   groups?: ReadonlyMap<string, Bookmark[]>;
   pending?: boolean;
   sidebar: ShellNavigation;
@@ -113,12 +116,14 @@ export function CollectionShell({
             <ThemeToggle />
             <Link
               href="/me"
+              prefetch={false}
               onNavigate={startNavigationProgress}
               aria-label={sidebar.settings.displayName ? `个人中心：${sidebar.settings.displayName}` : "个人中心"}
               title={sidebar.settings.displayName || sidebar.email}
               className="topbar-avatar-link"
             >
               <UserAvatar
+                userId={sidebar.userId}
                 name={sidebar.settings.displayName}
                 email={sidebar.email}
                 avatarUrl={sidebar.settings.avatarUrl}
@@ -135,7 +140,7 @@ export function CollectionShell({
           </MobileTagBar>
         )}
         <div className={contentClassName} aria-busy={pending || undefined} inert={pending || undefined}>
-          {isDemo && <DemoBanner />}
+          {isDemo && <DemoBanner userId={sidebar.userId} />}
           <div className="path-bar" data-kind={sidebar.kind}>
             <span className="kind-dot" aria-hidden />
             {current && (
@@ -178,7 +183,15 @@ export function CollectionShell({
       {overlay}
     </div>
   );
-  return <FolderGroups value={groups}>{shell}</FolderGroups>;
+  return (
+    <SessionBoundary userId={sidebar.userId}>
+      <FolderGroups value={groups}>
+        {initialFetchedAt === undefined ? shell : (
+          <RelativeTimeProvider initialTime={initialFetchedAt}>{shell}</RelativeTimeProvider>
+        )}
+      </FolderGroups>
+    </SessionBoundary>
+  );
 }
 
 function AiSwitcher({ active, onReset }: { active: "skill" | "prompt"; onReset: () => void }) {
@@ -187,7 +200,9 @@ function AiSwitcher({ active, onReset }: { active: "skill" | "prompt"; onReset: 
     <nav className="top-nav-ai" aria-label="AI 子模块">
       {(["skill", "prompt"] as const).map(kind => {
         const current = active === kind;
-        const warm = current ? undefined : () => setWarmed(true);
+        const warm = current ? undefined : () => {
+          if (navigator.onLine !== false) setWarmed(true);
+        };
         return (
           <Link key={kind} href={collectionKindMeta[kind].route}
             prefetch={!current && warmed} onMouseEnter={warm} onPointerDown={warm} onFocus={warm}
@@ -273,6 +288,7 @@ function ShellNav({ sidebar, onRoot }: NavProps) {
           sort={sidebar.sort ?? (sidebar.kind === "site" ? "recent" : "updated")}
           onChanged={sidebar.onFoldersChanged}
           onFolder={sidebar.onFolder}
+          onReadPrompt={sidebar.onReadPrompt}
           onFolderCreated={sidebar.onFolderCreated}
           onFolderDeleted={sidebar.onFolderDeleted}
         />

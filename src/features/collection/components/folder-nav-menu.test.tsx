@@ -75,6 +75,16 @@ describe("FolderNavMenu", () => {
     await user.click(screen.getByRole("button", { name: "新建文件夹" }));
     expect(screen.getByRole("dialog", { name: "新建文件夹" })).toBeInTheDocument();
     expect(screen.getByRole("menu", { name: "文件夹" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "删除「设计」" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "删除「设计」" })).toBeInTheDocument();
+  });
+
+  it("reaches folder actions from the keyboard without leaving the column", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "文件夹" }));
+    item(/^设计/).focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(item(/^重命名「设计」/)).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("文件夹名称")).toHaveValue("设计");
   });
 });

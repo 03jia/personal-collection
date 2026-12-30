@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { redirect } from "next/navigation";
-import { exportCollection } from "@/server/db/bookmarks";
-import { exportMemos } from "@/server/db/memos";
+import { readBackup } from "@/server/db/backup";
 import { DEMO_READONLY_MESSAGE } from "@/server/auth/demo";
 import { getSessionUser } from "@/server/auth/session";
+import { ACCOUNT_CHANGED } from "@/lib/read-api";
 import {
-  buildBookmarksHtml,
-  buildJsonExport,
+  streamExport,
   exportFilename,
   type ExportFormat,
 } from "@/features/export/export";
@@ -24,16 +23,18 @@ export async function GET(request: Request) {
     );
   }
 
-  const format: ExportFormat =
-    new URL(request.url).searchParams.get("format") === "html" ? "html" : "json";
+  const params = new URL(request.url).searchParams;
+  if (params.get("expectedUserId") !== user.id) {
+    return new Response(ACCOUNT_CHANGED.message + "。请从「我的」重新打开数据备份。", {
+      status: 401, headers: { "cache-control": "private, no-store, max-age=0" },
+    });
+  }
+  const format: ExportFormat = params.get("format") === "html" ? "html" : "json";
 
-  const [{ folders, bookmarks }, memos] = await Promise.all([
-    exportCollection(user.id),
-    format === "json" ? exportMemos(user.id) : [],
-  ]);
+  const { folders, bookmarks, memos } = await readBackup(user.id, format);
   const exportedAt = new Date();
   const input = { email: user.email, folders, bookmarks, memos, exportedAt };
-  const body = format === "html" ? buildBookmarksHtml(input) : buildJsonExport(input);
+  const body = streamExport(format, input);
 
   return new Response(body, {
     headers: {

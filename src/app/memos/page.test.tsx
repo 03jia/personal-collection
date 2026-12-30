@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countMemos, countMemoTotals, listMemoDataset, listMemos } from "@/server/db/memos";
 import MemosPage from "./page";
+import { requirePageUser } from "@/features/auth/actions";
 
 vi.mock("@/features/auth/actions", () => ({ requirePageUser: vi.fn(async () => ({ id: "user-a", email: "preview@example.com" })) }));
 vi.mock("@/server/db/memos", () => ({
@@ -46,6 +47,7 @@ describe("memos server page", () => {
 
   it("queries the authenticated user's nondate URL filters and passes matching first-page state", async () => {
     const page = await MemosPage({ searchParams: Promise.resolve({ view: "done", tag: " 待办 ", q: " 水费 " }) });
+    expect(requirePageUser).toHaveBeenCalledWith(`/memos?view=done&tag=${encodeURIComponent("待办")}&q=${encodeURIComponent("水费")}`);
     expect(listMemos).toHaveBeenCalledWith({ userId: "user-a", status: "done", q: "水费", tag: "待办", limit: 20 });
     expect(countMemos).toHaveBeenCalledWith({ userId: "user-a", status: "done", q: "水费", tag: "待办" });
     expect(page.props).toMatchObject({ userId: "user-a", initialReady: true, initialTotal: 9,

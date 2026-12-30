@@ -3,6 +3,7 @@ import type { Folder } from "@/server/db/bookmarks";
 import { UNFILED } from "./folders";
 import {
   collectionCacheKey,
+  collectionReturnPath,
   parseCollectionUrlState,
   serializeCollectionUrlState,
   toCollectionQuery,
@@ -13,6 +14,14 @@ const folders: Folder[] = [
   { id: "child", name: "设计", parentId: "root", position: 0, count: 1 },
   { id: "other", name: "资料", parentId: null, position: 1, count: 0 },
 ];
+
+it("keeps the requested collection and known filters as complete parameters after sign-in", () => {
+  expect(collectionReturnPath({ q: "摘要", next: "/me" }, "prompt"))
+    .toBe("/ai/prompts?q=" + encodeURIComponent("摘要"));
+  expect(collectionReturnPath({ tab: "library", partial: "1" }, "skill")).toBe("/ai/skills?tab=library&partial=1");
+  expect(collectionReturnPath({ all: "1", q: "读".repeat(100), sort: "title" }, "site"))
+    .toBe("/sites?sort=title&all=1");
+});
 
 describe("collectionCacheKey", () => {
   it("includes the owner and every query dimension without delimiter collisions", () => {

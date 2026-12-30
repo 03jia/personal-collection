@@ -23,6 +23,7 @@ describe("UserAvatar", () => {
   it("keeps persistent initial fallback beneath the image, reveals on load, and falls back on error", () => {
     const { container } = render(
       <UserAvatar
+        userId="owner"
         name="小林"
         email="lin@example.com"
         avatarUrl="/api/avatar?v=0123456789ab"
@@ -33,7 +34,7 @@ describe("UserAvatar", () => {
     const img = container.querySelector("img") as HTMLImageElement;
     expect(fallback).toHaveTextContent("小");
     expect(fallback.style.fontSize).toBe("18px");
-    expect(img).toHaveAttribute("src", "/api/avatar?v=0123456789ab");
+    expect(img).toHaveAttribute("src", "/api/avatar?v=0123456789ab&expectedUserId=owner");
     expect(img).toHaveClass("opacity-0");
 
     fireEvent.load(img);

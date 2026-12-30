@@ -7,7 +7,7 @@ import { Modal } from "@/components/modal";
 import { TagPill } from "@/components/tag-pill";
 import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
-import { formatRelativeTime } from "@/lib/format";
+import { RelativeTime } from "@/components/relative-time";
 import { safeHttpUrl, siteDomain } from "@/lib/validation";
 import type { Memo } from "@/server/db/memos";
 import { MemoSyncBadge, type SyncState } from "./memo-item";
@@ -40,11 +40,11 @@ export function MemoReaderDialog({
   return (
     <Modal labelledBy="memo-reader-title" className="modal-backdrop" onEscape={onClose}>
       <div className="modal-panel sheet-in memo-reader">
-        <header className="memo-reader-header">
+        <header role="presentation" className="memo-reader-header">
           <h2 id="memo-reader-title" className="memo-kind">
             <Kind size={16} />{note ? "笔记" : done ? "已完成待办" : "待办"}
           </h2>
-          <time dateTime={memo.createdAt}>{formatRelativeTime(memo.createdAt)}</time>
+          <RelativeTime value={memo.createdAt} />
           {syncState ? <MemoSyncBadge state={syncState} /> : memo.pinnedAt && <span className="inline-flex items-center gap-1"><PinIcon />已置顶</span>}
           <button type="button" className="icon-button ml-auto" aria-label="关闭" onClick={onClose}>
             <CloseIcon size={17} />
@@ -74,7 +74,7 @@ export function MemoReaderDialog({
             </a>
           )}
         </div>
-        <footer className="memo-reader-footer">
+        <footer role="presentation" className="memo-reader-footer">
           <button type="button" className="btn btn-secondary" onClick={copy}><CopyIcon />复制原文</button>
           <button type="button" className="btn btn-secondary" disabled={disabled} aria-busy={pending} onClick={onToggle}>
             <Toggle />{toggleLabel}

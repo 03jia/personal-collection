@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { guard } from "@/features/collection/action-guard";
 import { fetchSkillDetail, searchSkills, SkillsError } from "@/features/skills/skills";
+import { SKILL_SEARCH_MAX, validSkillQuery } from "@/features/skills/search";
 import { skillMetaSchema } from "@/lib/skill-meta";
 import { readInput, readResponse } from "@/lib/read-api";
 import { isSafeSkillId, isSafeSource } from "@/lib/skill-url";
@@ -15,7 +16,7 @@ const operationSchema = z.object({
   op: z.enum(["search", "detail", "save-state", "saved-detail"]),
   expectedUserId: z.string().uuid(),
 });
-const searchSchema = z.object({ query: z.string().trim().min(2).max(80) });
+const searchSchema = z.object({ query: z.string().trim().refine(validSkillQuery) });
 const identifierSchema = z.object({
   source: z.string().max(120).refine(isSafeSource),
   skillId: z.string().max(120).refine(isSafeSkillId),
@@ -29,12 +30,12 @@ export async function GET(request: Request) {
     const input = readInput(request);
     const operation = operationSchema.safeParse(input);
     if (!operation.success) return { ok: false, message: "读取参数不合法" };
-    if (operation.data.expectedUserId !== user.id) throw new Error("UNAUTHENTICATED");
+    if (operation.data.expectedUserId !== user.id) throw new Error("ACCOUNT_CHANGED");
 
     switch (operation.data.op) {
       case "search": {
         const parsed = searchSchema.safeParse(input);
-        if (!parsed.success) return { ok: false, message: "请输入至少 2 个字符" };
+        if (!parsed.success) return { ok: false, message: `请输入 2–${SKILL_SEARCH_MAX} 个字符` };
         if (!(await consumeFetchQuota(user.id))) return { ok: false, message: FETCH_QUOTA_MESSAGE };
 
         try {

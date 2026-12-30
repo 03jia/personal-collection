@@ -46,7 +46,7 @@ const folders: Folder[] = [
 
 function renderDialog() {
   return render(
-    <BookmarkDialog
+    <BookmarkDialog userId="owner"
       kind="site"
       folders={folders}
       tagSuggestions={[]}
@@ -73,7 +73,7 @@ describe("BookmarkDialog folder creation", () => {
     await user.click(screen.getByRole("button", { name: "创建" }));
 
     await waitFor(() => {
-      expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "灵感", null);
+      expect(mocks.createFolderAction).toHaveBeenCalledWith("owner", "site", "灵感", null);
     });
     expect(getCollectionCache("cache-key")).toBeUndefined();
   });
@@ -89,8 +89,20 @@ describe("BookmarkDialog folder creation", () => {
     await user.click(screen.getByRole("button", { name: "创建" }));
 
     await waitFor(() => {
-      expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "排版", "f1");
+      expect(mocks.createFolderAction).toHaveBeenCalledWith("owner", "site", "排版", "f1");
     });
+  });
+
+  it("warns about a missing or overly long quick-save link without saving a partial URL", async () => {
+    render(<QuickSave userId="owner" url="" reenter title="示例" folders={folders} tagSuggestions={[]} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("重新粘贴");
+    const input = screen.getByLabelText("链接");
+    fireEvent.change(input, { target: { value: "https://example.com/" + "a".repeat(2000) } });
+    expect(screen.getByRole("alert")).toHaveTextContent("2000");
+    fireEvent.click(screen.getByRole("button", { name: "收藏" }));
+    expect(mocks.createBookmarkAction).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "https://example.com/" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("broadcasts a successful quick save before redirecting", async () => {
@@ -107,7 +119,7 @@ describe("BookmarkDialog folder creation", () => {
     const user = userEvent.setup();
 
     render(
-      <BookmarkDialog
+      <BookmarkDialog userId="owner"
         kind="site"
         folders={folders}
         tagSuggestions={[]}
@@ -129,7 +141,7 @@ describe("BookmarkDialog folder creation", () => {
     const user = userEvent.setup();
 
     render(
-      <BookmarkDialog
+      <BookmarkDialog userId="owner"
         kind="site"
         folders={folders}
         tagSuggestions={[]}
@@ -176,7 +188,7 @@ it("keeps the existing title and URL visible until preview finishes", async () =
   const user = userEvent.setup();
 
   render(
-    <BookmarkDialog
+    <BookmarkDialog userId="owner"
       kind="site"
       folders={folders}
       tagSuggestions={[]}
@@ -190,11 +202,69 @@ it("keeps the existing title and URL visible until preview finishes", async () =
   expect(screen.getByRole("button", { name: "读取中" })).toBeDisabled();
   expect(screen.getByLabelText("标题")).toHaveValue("旧标题");
   expect(screen.getByLabelText("链接")).toHaveValue("https://example.com");
-  expect(mocks.previewSite).toHaveBeenCalledWith("https://example.com");
+  expect(mocks.previewSite).toHaveBeenCalledWith("owner", "https://example.com");
 
   await act(async () => { complete({ ok: true, preview }); });
   expect(screen.getByLabelText("标题")).toHaveValue("新标题");
   expect(screen.getByLabelText("链接")).toHaveValue("https://example.com/final");
+});
+
+describe("BookmarkDialog slow requests", () => {
+  const preview = { url: "https://example.com/old", title: "旧标题", summary: "旧摘要",
+    siteName: "旧站点", faviconUrl: null, coverUrl: null };
+
+  it("locks editable fields and secondary actions until saving finishes, retaining input on failure", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    mocks.createBookmarkAction.mockReturnValueOnce(pending.promise);
+    const user = userEvent.setup();
+    renderDialog();
+    fireEvent.change(screen.getByLabelText("链接"), { target: { value: preview.url } });
+    await user.type(screen.getByLabelText("标题"), "原始标题");
+    await user.type(screen.getByLabelText("备注"), "原始备注");
+    await user.click(screen.getByRole("button", { name: "收藏" }));
+    for (const label of ["标题", "摘要", "备注", "AI 生成备注", "新建文件夹"]) {
+      expect(screen.getByLabelText(label)).toBeDisabled();
+    }
+    await act(async () => pending.resolve({ ok: false, message: "保存失败" }));
+    expect(screen.getByLabelText("备注")).toHaveValue("原始备注");
+    expect(screen.getByLabelText("标题")).toHaveValue("原始标题");
+    expect(screen.getByLabelText("备注")).toBeEnabled();
+  });
+
+  it("ignores a late preview after switching URLs, including its hidden metadata", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    mocks.previewSite.mockReturnValueOnce(pending.promise);
+    mocks.createBookmarkAction.mockResolvedValueOnce({ ok: true, bookmark: {} });
+    const user = userEvent.setup();
+    renderDialog();
+    fireEvent.change(screen.getByLabelText("链接"), { target: { value: preview.url } });
+    await user.click(screen.getByRole("button", { name: "读取" }));
+    fireEvent.change(screen.getByLabelText("链接"), { target: { value: "https://example.com/new" } });
+    await user.type(screen.getByLabelText("标题"), "新标题");
+    await act(async () => pending.resolve({ ok: true, preview }));
+    expect(screen.getByLabelText("链接")).toHaveValue("https://example.com/new");
+    expect(screen.getByLabelText("标题")).toHaveValue("新标题");
+    await user.click(screen.getByRole("button", { name: "收藏" }));
+    expect(mocks.createBookmarkAction).toHaveBeenLastCalledWith("owner", expect.objectContaining({ siteName: null, summary: null }));
+  });
+
+  it("preserves hand edits while reading a pasted link and starts in the selected folder and tag", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    mocks.previewSite.mockReturnValueOnce(pending.promise);
+    mocks.createBookmarkAction.mockResolvedValueOnce({ ok: true, bookmark: {} });
+    const user = userEvent.setup();
+    render(<BookmarkDialog userId="owner" kind="site" folders={folders} editing={null} defaultFolder="f2"
+      defaultTag="设计" tagSuggestions={[]} onClose={vi.fn()} />);
+    await user.click(screen.getByLabelText("链接"));
+    await user.paste(preview.url);
+    expect(mocks.previewSite).toHaveBeenLastCalledWith("owner", preview.url);
+    await user.type(screen.getByLabelText("标题"), "手写标题");
+    await act(async () => pending.resolve({ ok: true, preview }));
+    expect(screen.getByLabelText("标题")).toHaveValue("手写标题");
+    expect(screen.getByLabelText("摘要")).toHaveValue(preview.summary);
+    await user.click(screen.getByRole("button", { name: "收藏" }));
+    expect(mocks.createBookmarkAction).toHaveBeenLastCalledWith("owner", expect.objectContaining({ folderId: "f2", tags: ["设计"] }));
+  });
 });
 
 describe("BookmarkDialog dialog layers", () => {
@@ -202,7 +272,7 @@ describe("BookmarkDialog dialog layers", () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(
-      <BookmarkDialog
+      <BookmarkDialog userId="owner"
         kind="site"
         folders={folders}
         tagSuggestions={[]}
@@ -244,7 +314,7 @@ describe("BookmarkDialog dialog layers", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const { unmount } = render(
-      <BookmarkDialog
+      <BookmarkDialog userId="owner"
         kind="site"
         folders={[]}
         tagSuggestions={[]}
@@ -265,7 +335,7 @@ describe("BookmarkDialog dialog layers", () => {
 
     onClose.mockClear();
     render(
-      <BookmarkDialog
+      <BookmarkDialog userId="owner"
         kind="site"
         folders={[]}
         tagSuggestions={[]}
@@ -295,7 +365,7 @@ describe("BookmarkDialog dialog layers", () => {
     mocks.createFolderAction.mockResolvedValueOnce({ ok: true, id: "f-new" });
     const user = userEvent.setup();
     render(
-      <BookmarkDialog
+      <BookmarkDialog userId="owner"
         kind="site"
         folders={[]}
         tagSuggestions={[]}
@@ -314,7 +384,7 @@ describe("BookmarkDialog dialog layers", () => {
 
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() =>
-      expect(mocks.createFolderAction).toHaveBeenCalledWith("site", "工具", null),
+      expect(mocks.createFolderAction).toHaveBeenCalledWith("owner", "site", "工具", null),
     );
   });
 });

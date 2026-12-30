@@ -10,12 +10,14 @@ import {
   createBookmark,
   findBookmarkByExternalId,
   getBookmark,
+  refreshSkillMetadata,
   updateBookmark,
 } from "@/server/db/bookmarks";
 import { folderBelongsTo } from "@/server/db/folders";
 import { skillMetaSchema, type SkillMeta } from "@/lib/skill-meta";
-import { isSafeGithubRepository } from "@/lib/skill-url";
+import { isSafeGithubRepository, skillInstallCommand } from "@/lib/skill-url";
 import { guard, type Failure } from "@/features/collection/action-guard";
+import { editConflict, originalOrganization } from "@/features/collection/bookmark-edit";
 import {
   fetchSkillDetail,
   isSafeSkillId,
@@ -46,25 +48,29 @@ const organizeSchema = z.object({
   folderId: z.string().uuid().nullable(),
   tagNames: tagsSchema,
   note: z.string().trim().max(2000).default(""),
+  original: originalOrganization.extend({ id: z.string().uuid() }).optional(),
 });
 
-const saveSchema = organizeSchema.extend({ detail: detailSchema });
+const saveSchema = organizeSchema.extend({
+  detail: detailSchema,
+  original: organizeSchema.shape.original.nullable(),
+});
 
 function revalidateSkills() {
   revalidatePath("/ai/skills");
 }
 
-function buildMeta(detail: SkillDetail): SkillMeta {
+function buildMeta(detail: SkillDetail, previous?: SkillMeta): SkillMeta {
   return skillMetaSchema.parse({
     source: detail.source,
     skillId: detail.skillId,
-    repository: detail.repository ?? undefined,
-    installCommand: detail.installCommand ?? undefined,
-    installs: detail.installs ?? undefined,
-    stars: detail.stars ?? undefined,
-    firstSeen: detail.firstSeen ?? undefined,
-    summary: detail.summary ?? undefined,
-    skillMd: detail.skillMd ?? undefined,
+    repository: detail.repository ?? previous?.repository,
+    installCommand: detail.installCommand ?? previous?.installCommand,
+    installs: detail.installs ?? previous?.installs,
+    stars: detail.stars ?? previous?.stars,
+    firstSeen: detail.firstSeen ?? previous?.firstSeen,
+    summary: detail.summary ?? previous?.summary,
+    skillMd: detail.skillMd ?? previous?.skillMd,
     detailUrl: detail.detailUrl,
     snapshotAt: new Date().toISOString(),
     partial: detail.partial || undefined,
@@ -74,16 +80,20 @@ function buildMeta(detail: SkillDetail): SkillMeta {
 const run = <T,>(fn: () => Promise<T>) => guard(fn, { scope: "skills" });
 
 export async function saveSkillAction(
+  expectedUserId: string,
   input: unknown,
 ): Promise<{ ok: true; id: string; created: boolean; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "保存内容不完整" };
 
     const detail = parsed.data.detail;
     if (!isSafeSource(detail.source) || !isSafeSkillId(detail.skillId)) {
       return { ok: false as const, message: "技能标识不合法" };
+    }
+    if (detail.installCommand && !skillInstallCommand(detail.installCommand, detail.source, detail.skillId)) {
+      return { ok: false as const, message: "安装命令与技能不匹配，请刷新详情后重试" };
     }
     const expectedDetailUrl = `https://www.skills.sh/${detail.source}/${detail.skillId}`;
     if (detail.detailUrl !== expectedDetailUrl) {
@@ -94,19 +104,25 @@ export async function saveSkillAction(
     }
 
     const externalId = `${detail.source}/${detail.skillId}`;
-    const meta = buildMeta(detail);
     const existing = await findBookmarkByExternalId(user.id, "skill", externalId);
+    const { original } = parsed.data;
+    if (original !== undefined && original?.id !== existing?.id) return editConflict;
 
     if (existing) {
+      const previous = skillMetaSchema.safeParse(existing.meta);
+      // A fallback contains the identifier as its title and empty fields. Only save the user's edits.
       const updated = await updateBookmark(user.id, "skill", existing.id, {
+        original: original ?? undefined,
         folderId: parsed.data.folderId,
-        title: detail.name,
-        summary: detail.summary ?? existing.summary,
         note: parsed.data.note || null,
         tags: parsed.data.tagNames,
-        meta,
+        ...(!detail.partial && {
+          title: detail.name,
+          summary: detail.summary ?? existing.summary,
+          meta: buildMeta(detail, previous.data),
+        }),
       });
-      if (!updated) return { ok: false as const, message: "条目不存在" };
+      if (!updated) return original ? editConflict : { ok: false as const, message: "条目不存在" };
       revalidateSkills();
       return { ok: true as const, id: existing.id, created: false, bookmark: listBookmarkProjection(updated) };
     }
@@ -124,7 +140,7 @@ export async function saveSkillAction(
       siteName: "skills.sh",
       faviconUrl: null,
       coverUrl: null,
-      meta,
+      meta: buildMeta(detail),
     });
 
     revalidateSkills();
@@ -132,35 +148,37 @@ export async function saveSkillAction(
   });
 }
 
-export async function updateSavedSkillAction(id: string, input: unknown): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
+export async function updateSavedSkillAction(expectedUserId: string, id: string, input: unknown): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     if (!z.string().uuid().safeParse(id).success) {
       return { ok: false as const, message: "条目不存在" };
     }
     const parsed = organizeSchema.safeParse(input);
     if (!parsed.success) return { ok: false as const, message: "保存内容不完整" };
 
-    const { folderId, tagNames, note } = parsed.data;
+    const { folderId, tagNames, note, original } = parsed.data;
+    if (original && original.id !== id) return editConflict;
     if (folderId && !(await folderBelongsTo(user.id, "skill", folderId))) {
       return { ok: false as const, message: "文件夹不存在" };
     }
 
     const updated = await updateBookmark(user.id, "skill", id, {
+      original,
       folderId,
       note: note || null,
       tags: tagNames,
     });
-    if (!updated) return { ok: false as const, message: "条目不存在" };
+    if (!updated) return original ? editConflict : { ok: false as const, message: "条目不存在" };
 
     revalidateSkills();
     return { ok: true as const, bookmark: listBookmarkProjection(updated) };
   });
 }
 
-export async function refreshSkillAction(id: string): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
+export async function refreshSkillAction(expectedUserId: string, id: string): Promise<{ ok: true; bookmark: Bookmark } | Failure> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     if (!z.string().uuid().safeParse(id).success) {
       return { ok: false as const, message: "条目不存在" };
     }
@@ -193,17 +211,11 @@ export async function refreshSkillAction(id: string): Promise<{ ok: true; bookma
       };
     }
 
-    const updated = await updateBookmark(user.id, "skill", id, {
-      folderId: item.folderId,
+    if (detail.partial) return { ok: false as const, message: "详情读取不完整，已保留原快照，请稍后重试" };
+    const updated = await refreshSkillMetadata(user.id, id, {
       title: detail.name || item.title,
       summary: detail.summary ?? item.summary,
-      note: item.note,
-      tags: item.tags,
-      meta: buildMeta({
-        ...detail,
-        summary: detail.summary ?? meta.data.summary ?? null,
-        skillMd: detail.skillMd ?? meta.data.skillMd ?? null,
-      }),
+      meta: buildMeta(detail, meta.data),
     });
     if (!updated) return { ok: false as const, message: "条目不存在" };
 
@@ -236,26 +248,21 @@ async function refreshOne(userId: string, id: string): Promise<boolean> {
     return false;
   }
 
-  await updateBookmark(userId, "skill", id, {
-    folderId: item.folderId,
+  if (detail.partial) return false;
+  const updated = await refreshSkillMetadata(userId, id, {
     title: detail.name || item.title,
     summary: detail.summary ?? item.summary,
-    note: item.note,
-    tags: item.tags,
-    meta: buildMeta({
-      ...detail,
-      summary: detail.summary ?? meta.data.summary ?? null,
-      skillMd: detail.skillMd ?? meta.data.skillMd ?? null,
-    }),
+    meta: buildMeta(detail, meta.data),
   });
-  return true;
+  return Boolean(updated);
 }
 
 export async function refreshSkillsAction(
+  expectedUserId: string,
   ids: string[],
 ): Promise<{ ok: true; updated: number; failed: number } | Failure> {
   return run(async () => {
-    const user = await requireWritableUser();
+    const user = await requireWritableUser(expectedUserId);
     const parsed = z.array(z.string().uuid()).max(REFRESH_MAX_ITEMS).safeParse(ids);
     if (!parsed.success) return { ok: false as const, message: "请选择要刷新的条目" };
 

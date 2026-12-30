@@ -325,7 +325,7 @@ html[data-navigating="true"] .app-shell > main {
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--muted) 78%, transparent);
+  color: color-mix(in srgb, var(--muted) 85%, var(--ink));
 }
 
 .top-nav-item.is-active .top-nav-count {
@@ -493,7 +493,7 @@ html[data-navigating="true"] .app-shell > main {
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted) 85%, var(--ink));
 }
 
 .dock-divider {
@@ -786,7 +786,7 @@ html[data-navigating="true"] .app-shell > main {
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--muted) 78%, transparent);
+  color: color-mix(in srgb, var(--muted) 85%, var(--ink));
 }
 
 .cascade-chevron {

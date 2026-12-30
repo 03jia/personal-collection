@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { RefreshIcon } from "@/components/icons";
 import { copyText } from "@/lib/clipboard";
 import { notifyFailure } from "@/lib/action-feedback";
+import { actionFailure } from "@/lib/action-failure";
 import { parseSkillMeta } from "@/lib/skill-meta";
 import { cn } from "@/lib/utils";
 import type { Bookmark, Folder, SortKey } from "@/server/db/bookmarks";
@@ -164,8 +165,9 @@ export function SkillsLibraryTab({
   }
 
   async function handleRefresh(item: Bookmark) {
+    if (batchRefreshing || refreshingId) return;
     setRefreshingId(item.id);
-    const result = await refreshSkillAction(item.id).catch(() => ({ ok: false as const, message: "刷新失败，请重试" }));
+    const result = await refreshSkillAction(userId, item.id).catch(() => ({ ok: false as const, message: "刷新失败，请重试" }));
     setRefreshingId(null);
     if (!result.ok) {
       notifyFailure(result);
@@ -178,32 +180,32 @@ export function SkillsLibraryTab({
   }
 
   async function handleRefreshAll() {
-    if (batchRefreshing) return;
-    const all = await loadAllIds();
-    if (!all) return;
-    const ids = all.ids.slice(0, 200);
-    if (ids.length === 0) return;
-
+    if (batchRefreshing || refreshingId) return;
     setBatchRefreshing(true);
-    const result = await refreshSkillsAction(ids);
-    setBatchRefreshing(false);
-    if (!result.ok) {
-      notifyFailure(result);
-      return;
+    try {
+      const all = await loadAllIds();
+      if (!all?.ids.length) return;
+      const ids = all.ids.slice(0, 200);
+      const result = await refreshSkillsAction(userId, ids);
+      if (!result.ok) return notifyFailure(result);
+      if (result.updated === 0) {
+        toast.error(`刷新失败，${result.failed} 个条目未更新`);
+        return;
+      }
+      toast.success(
+        result.failed > 0
+          ? `已刷新 ${result.updated} 个，${result.failed} 个失败`
+          : all.truncated || all.ids.length > 200
+            ? `已刷新前 ${ids.length} 个 Skills`
+            : `已刷新 ${result.updated} 个 Skills`,
+      );
+      clearCollectionCache();
+      void reload();
+    } catch {
+      notifyFailure(actionFailure());
+    } finally {
+      setBatchRefreshing(false);
     }
-    if (result.updated === 0) {
-      toast.error(`刷新失败，${result.failed} 个条目未更新`);
-      return;
-    }
-    toast.success(
-      result.failed > 0
-        ? `已刷新 ${result.updated} 个，${result.failed} 个失败`
-        : all.truncated || all.ids.length > 200
-          ? `已刷新前 ${ids.length} 个 Skills`
-          : `已刷新 ${result.updated} 个 Skills`,
-    );
-    clearCollectionCache();
-    void reload();
   }
 
   async function selectAllResults() {
@@ -235,7 +237,7 @@ export function SkillsLibraryTab({
           <button
             type="button"
             onClick={() => void handleRefreshAll()}
-            disabled={batchRefreshing || total === 0}
+            disabled={batchRefreshing || Boolean(refreshingId) || total === 0}
             title={batchRefreshing ? "刷新中…" : "刷新全部（最多 200 条）"}
             className="icon-button disabled:opacity-50"
           >
@@ -300,6 +302,7 @@ export function SkillsLibraryTab({
 
       <SkillsLibraryList
         items={items}
+        filtered={Boolean(query || folder || tag || onlyPartial)}
         folders={folders}
         total={total}
         loading={loading}
@@ -314,6 +317,7 @@ export function SkillsLibraryTab({
         selected={selected}
         toggleSelect={toggleSelect}
         refreshingId={refreshingId}
+        batchRefreshing={batchRefreshing}
         folderNameOf={folderNameOf}
         detailFromItem={detailFromItem}
         handleOpenItem={handleOpenItem}

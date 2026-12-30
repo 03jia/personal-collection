@@ -5,6 +5,7 @@ import { CloseIcon, SearchIcon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import type { Bookmark } from "@/server/db/bookmarks";
 import { SkillDiscovery } from "./skill-discovery";
+import { validSkillQuery } from "../search";
 import type { SkillDrawerState } from "./skill-drawer";
 
 /**
@@ -31,7 +32,7 @@ export function SkillDiscoverDialog({
 
   function submit(keyword: string) {
     const next = keyword.trim();
-    if (next.length < 2) return;
+    if (!validSkillQuery(next)) return;
     setDraft(next);
     setRequest({ keyword: next, id: Date.now() });
   }
@@ -68,7 +69,7 @@ export function SkillDiscoverDialog({
             <button
               type="submit"
               aria-label="搜索"
-              disabled={draft.trim().length < 2}
+              disabled={!validSkillQuery(draft)}
               className="absolute left-4 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
             >
               <SearchIcon size={18} />

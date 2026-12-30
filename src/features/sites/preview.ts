@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import * as cheerio from "cheerio";
+import { attribute, elements, parseHtml, textOf, type HtmlDocument, type HtmlElement } from "@/server/html";
 import { Agent } from "undici";
 import { hostnameIsPrivate, normalizeUrl } from "@/lib/validation";
 
@@ -24,7 +24,11 @@ type PinnedFetchInit = RequestInit & { dispatcher?: Agent };
 function pinnedDispatcher(address: string, family: number) {
   return new Agent({
     connect: {
-      lookup: (_hostname, _options, callback) => callback(null, address, family),
+      lookup: (_hostname, options, callback) => {
+        // Node 自动选择地址族时要求列表。两种调用都只允许已校验的这一个地址。
+        if (options.all) callback(null, [{ address, family }]);
+        else callback(null, address, family);
+      },
     },
   });
 }
@@ -184,13 +188,15 @@ function networkError(error: unknown): PreviewError {
   return new PreviewError("无法访问该链接");
 }
 
-function metaContent($: cheerio.CheerioAPI, selector: string): string | null {
-  return $(selector).first().attr("content")?.trim() || null;
+function metaContent(nodes: HtmlElement[], key: "property" | "name", value: string): string | null {
+  const meta = nodes.find(node => node.tagName === "meta" && attribute(node, key) === value);
+  return attribute(meta, "content")?.trim() || null;
 }
 
-function jsonLdDescription($: cheerio.CheerioAPI): string | null {
-  for (const element of $('script[type="application/ld+json"]').toArray()) {
-    const raw = $(element).text().trim();
+function jsonLdDescription(nodes: HtmlElement[]): string | null {
+  for (const element of nodes) {
+    if (element.tagName !== "script" || attribute(element, "type")?.toLowerCase() !== "application/ld+json") continue;
+    const raw = textOf(element).trim();
     if (!raw) continue;
     try {
       const parsed: unknown = JSON.parse(raw);
@@ -208,20 +214,27 @@ function jsonLdDescription($: cheerio.CheerioAPI): string | null {
   return null;
 }
 
-function pageDescription($: cheerio.CheerioAPI): string | null {
+function pageDescription(nodes: HtmlElement[]): string | null {
   return (
-    metaContent($, 'meta[property="og:description"]') ??
-    metaContent($, 'meta[name="description"]') ??
-    metaContent($, 'meta[name="twitter:description"]') ??
-    jsonLdDescription($)
+    metaContent(nodes, "property", "og:description") ??
+    metaContent(nodes, "name", "description") ??
+    metaContent(nodes, "name", "twitter:description") ??
+    jsonLdDescription(nodes)
   );
+}
+
+function pageTitle(nodes: HtmlElement[], origin: URL) {
+  return clamp(metaContent(nodes, "property", "og:title"), 200) ??
+    clamp(textOf(nodes.find(node => node.tagName === "title")), 200) ??
+    origin.hostname.replace(/^www\./, "");
 }
 
 function resolveUrl(value: string | undefined, base: string): string | null {
   if (!value) return null;
   try {
     const url = new URL(value, base);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
+    if (url.href.length > 2000 || url.username || url.password) return null;
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
   } catch {
     return null;
   }
@@ -229,13 +242,13 @@ function resolveUrl(value: string | undefined, base: string): string | null {
 
 function clamp(value: string | null, max: number): string | null {
   if (!value) return null;
-  const trimmed = value.replace(/\s+/g, " ").trim();
+  const trimmed = value.replaceAll("\0", "").replace(/\s+/g, " ").trim();
   if (!trimmed) return null;
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
 type LoadedPage = {
-  $: cheerio.CheerioAPI;
+  document: HtmlDocument;
   finalUrl: string;
   origin: URL;
 };
@@ -266,7 +279,7 @@ async function loadPage(rawUrl: string, deadline?: number): Promise<LoadedPage> 
     const bytes = await response.arrayBuffer();
     const html = decodeHtml(new Uint8Array(bytes), contentType);
     return {
-      $: cheerio.load(html),
+      document: parseHtml(html),
       finalUrl,
       origin: new URL(finalUrl),
     };
@@ -280,26 +293,26 @@ export async function fetchSitePreview(
   options: { deadline?: number } = {},
 ): Promise<SitePreview> {
   try {
-    const { $, finalUrl, origin } = await loadPage(rawUrl, options.deadline);
-
-    const description = pageDescription($);
-
-    const title =
-      clamp(metaContent($, 'meta[property="og:title"]'), 200) ??
-      clamp($("title").first().text(), 200) ??
-      origin.hostname.replace(/^www\./, "");
+    const { document, finalUrl, origin } = await loadPage(rawUrl, options.deadline);
+    const nodes = elements(document);
+    const links = nodes.filter(node => node.tagName === "link");
+    const icon = (rel: string) => {
+      const link = links.find(node => {
+        const value = attribute(node, "rel")?.toLowerCase();
+        return rel === "icon" ? value?.split(/\s+/).includes(rel) : value === rel;
+      });
+      return resolveUrl(attribute(link, "href"), finalUrl);
+    };
 
     return {
       url: normalizeUrl(finalUrl) ?? finalUrl,
-      title,
-      summary: clamp(description, 500),
+      title: pageTitle(nodes, origin).slice(0, 200),
+      summary: clamp(pageDescription(nodes), 500),
       siteName:
-        clamp(metaContent($, 'meta[property="og:site_name"]'), 80) ??
-        origin.hostname.replace(/^www\./, ""),
+        clamp(metaContent(nodes, "property", "og:site_name"), 80) ??
+        origin.hostname.replace(/^www\./, "").slice(0, 80),
       faviconUrl:
-        resolveUrl($('link[rel="apple-touch-icon"]').first().attr("href"), finalUrl) ??
-        resolveUrl($('link[rel~="icon"]').first().attr("href"), finalUrl) ??
-        resolveUrl($('link[rel="shortcut icon"]').first().attr("href"), finalUrl) ??
+        icon("apple-touch-icon") ?? icon("icon") ?? icon("shortcut icon") ??
         resolveUrl("/favicon.ico", finalUrl),
       coverUrl: null,
     };
@@ -316,27 +329,20 @@ export type SiteContent = {
 
 export async function fetchSiteContent(rawUrl: string): Promise<SiteContent> {
   try {
-    const { $, origin } = await loadPage(rawUrl);
-
-    const description = pageDescription($);
-    const title =
-      clamp(metaContent($, 'meta[property="og:title"]'), 200) ??
-      clamp($("title").first().text(), 200) ??
-      origin.hostname.replace(/^www\./, "");
-
-    $("script, style, noscript, svg, nav, header, footer, aside, form").remove();
-    const main = $("main").first();
-    const article = $("article").first();
-    const root = main.length > 0 ? main : article.length > 0 ? article : $("body");
-    const text = root
-      .text()
+    const { document, origin } = await loadPage(rawUrl);
+    const nodes = elements(document);
+    const ignored = new Set(["script", "style", "noscript", "svg", "nav", "header", "footer", "aside", "form"]);
+    const content = elements(document, ignored);
+    const root = content.find(node => node.tagName === "main") ??
+      content.find(node => node.tagName === "article") ?? content.find(node => node.tagName === "body");
+    const text = textOf(root, ignored)
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 20_000);
 
     return {
-      title,
-      description: clamp(description, 500),
+      title: pageTitle(nodes, origin),
+      description: clamp(pageDescription(nodes), 500),
       text,
     };
   } catch (error) {

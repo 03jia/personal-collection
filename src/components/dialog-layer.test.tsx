@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { hasOpenDialog } from "./dialog-layer";
+import { hasOpenDialog, useDialogLayer } from "./dialog-layer";
 import { Modal } from "./modal";
 
 function TestLayer({
@@ -32,6 +32,22 @@ afterEach(() => {
 });
 
 describe("dialog layer", () => {
+  it("moves focus and handles Escape as soon as the layer appears", () => {
+    const onEscape = vi.fn(() => document.activeElement);
+    function Layer() {
+      const ref = useRef<HTMLDivElement>(null);
+      useDialogLayer(ref, { onEscape });
+      useLayoutEffect(() => {
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      }, []);
+      return <div ref={ref} role="dialog"><input aria-label="搜索" /></div>;
+    }
+
+    render(<Layer />);
+    expect(onEscape).toHaveBeenCalledOnce();
+    expect(onEscape).toHaveReturnedWith(screen.getByRole("textbox"));
+  });
+
   it("focuses [data-autofocus] first, otherwise the first focusable element", async () => {
     const { unmount } = render(
       <TestLayer onEscape={vi.fn()}>

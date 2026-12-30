@@ -147,6 +147,15 @@ describe("BookmarkCard compact card", () => {
     expect(container).toHaveTextContent("I");
   });
 
+  it.each(["printer.local", "tools.internal.", "host.home.arpa", "docs.invalid", "intranet.lan"])(
+    "does not load a local saved icon or send %s to an icon service", host => {
+      const { container } = render(
+        <Favicon item={bookmark({ url: `http://${host}/page`, faviconUrl: "http://192.168.0.1/icon" })} />,
+      );
+      expect(container.querySelector("img")).toBeNull();
+    },
+  );
+
   it("resets favicon fallback index when faviconUrl or url changes", () => {
     const { container, rerender } = render(
       <Favicon item={bookmark({ faviconUrl: "https://figma.com/a.ico" })} />,

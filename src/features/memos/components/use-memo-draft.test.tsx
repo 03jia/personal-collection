@@ -130,6 +130,18 @@ describe("useMemoDraft", () => {
     expect(result.current.storageStatus).toBe("unavailable");
   });
 
+  it("preserves a different account's drafts when an old page logs out", () => {
+    localStorage.setItem(key(), JSON.stringify(saved));
+    localStorage.setItem(key("user-b"), JSON.stringify(saved));
+    clearMemoDrafts("user-b");
+    expect(localStorage.getItem(key("user-b"))).toBeNull();
+    const { result } = renderHook(() => useMemoDraft("user-a", "note"));
+    act(() => window.dispatchEvent(new StorageEvent("storage", {
+      key: "pc.memos.draft-reset", newValue: "user-b:123",
+    })));
+    expect(result.current.body).toBe(saved.body);
+  });
+
   it("does not throw on logout when storage cannot be accessed", () => {
     vi.spyOn(Storage.prototype, "key").mockImplementation(() => { throw new Error("blocked"); });
     localStorage.setItem("something", "unrelated");

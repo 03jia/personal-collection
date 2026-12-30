@@ -16,7 +16,7 @@ export function TagNavMenu({ tags, current, active, onTag, onManage }: {
       {({ close }) => (
         <div role="menu" aria-label="标签列表" className="tag-menu">
           {tags.length === 0 ? (
-            <p className="cascade-status">还没有标签，新增收藏时可以添加。</p>
+            <p className="cascade-status" role="menuitem" aria-disabled="true">还没有标签，新增收藏时可以添加。</p>
           ) : (
             <div className="tag-menu-grid scroll-area">
               {tags.map((item) => {

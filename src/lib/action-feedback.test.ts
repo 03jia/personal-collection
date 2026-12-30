@@ -36,10 +36,22 @@ describe("action feedback", () => {
     );
   });
 
+  it("never offers a partial link on sign-in from an expired quick-save form", () => {
+    window.history.replaceState({}, "", "/save?url=https://example.test/" + "x".repeat(600));
+    expect(loginHref()).toBe("/login?next=%2Fsave%3Freenter%3D1");
+  });
+
   it("passes through other failure messages", () => {
     notifyFailure({ message: "已存在同名文件夹", code: "FOLDER_NAME_TAKEN" });
 
     expect(toastError).toHaveBeenCalledWith("已存在同名文件夹");
+  });
+
+  it("offers a reload for an account change without suggesting an unrelated login", () => {
+    notifyFailure({ message: "账号已切换，请刷新页面后重试", code: "UNAUTHENTICATED" });
+    expect(toastError).toHaveBeenCalledWith("账号已切换", expect.objectContaining({
+      duration: Infinity, action: expect.objectContaining({ label: "刷新页面" }),
+    }));
   });
 
   it("uses an info toast for demo read-only responses", () => {

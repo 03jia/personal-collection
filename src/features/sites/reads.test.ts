@@ -14,12 +14,12 @@ describe("site GET requests", () => {
       expect(request.method).toBe("GET");
       expect(request.url).toBe(`${origin}/api/sites`);
       expect(init.cache).toBe("no-store");
-      expect(readInput(request)).toEqual({ op: "preview", url });
+      expect(readInput(request)).toEqual({ expectedUserId: "owner", op: "preview", url });
       return Response.json({ ok: true, preview: { url } });
     });
     vi.stubGlobal("fetch", mock);
 
-    expect(await previewSite(url)).toMatchObject({ ok: true, preview: { url } });
+    expect(await previewSite("owner", url)).toMatchObject({ ok: true, preview: { url } });
     expect(mock).toHaveBeenCalledTimes(1);
   });
 
@@ -36,7 +36,7 @@ describe("site GET requests", () => {
     });
     vi.stubGlobal("fetch", mock);
 
-    const result = await checkExistingUrls(urls);
+    const result = await checkExistingUrls("owner", urls);
 
     expect(received).toEqual(urls);
     expect(mock.mock.calls.length).toBeGreaterThan(4);
@@ -49,7 +49,7 @@ describe("site GET requests", () => {
     const mock = vi.fn(async () => Response.json(failure, { status: 401 }));
     vi.stubGlobal("fetch", mock);
 
-    expect(await checkExistingUrls(urls)).toEqual(failure);
+    expect(await checkExistingUrls("owner", urls)).toEqual(failure);
     expect(mock).toHaveBeenCalledTimes(4);
   });
 
@@ -65,12 +65,12 @@ describe("site GET requests", () => {
     const mock = vi.fn(async (path: string, init: RequestInit) => {
       const request = new Request(new URL(path, origin), init);
       expect(request.headers.get("X-Collection-Query")!.length).toBeLessThanOrEqual(READ_INPUT_MAX_LENGTH);
-      expect(readInput(request)).toEqual({ op: "importMeta", urls: chunks[0] });
+      expect(readInput(request)).toEqual({ expectedUserId: "owner", op: "importMeta", urls: chunks[0] });
       return Response.json({ ok: true, results: [] });
     });
     vi.stubGlobal("fetch", mock);
 
-    expect(await fetchImportMeta(chunks[0])).toEqual({ ok: true, results: [] });
+    expect(await fetchImportMeta("owner", chunks[0])).toEqual({ ok: true, results: [] });
     expect(mock).toHaveBeenCalledTimes(1);
   });
 });

@@ -87,6 +87,22 @@ describe("fetchSitePreview", () => {
     vi.unstubAllGlobals();
   });
 
+  it("retains Open Graph priority and excludes unrelated elements from the main article", async () => {
+    const html = `<title>Title</title><meta property="og:title" content="A &amp; B">
+      <meta name="description" content="Fallback"><meta property="og:description" content="Primary">
+      <header>Header</header><article>Other article</article>
+      <main>First <b>line</b><nav>Menu</nav><script>Script</script>
+      <aside>Sidebar</aside> Last</main><footer>Footer</footer>`;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(html, { headers: { "content-type": "text/html" } })));
+    try {
+      await expect(fetchSiteContent("https://example.com")).resolves.toEqual({
+        title: "A & B", description: "Primary", text: "First line Last",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("maps blocked responses to a readable error", async () => {
     vi.stubGlobal(
       "fetch",
@@ -119,6 +135,26 @@ describe("fetchSitePreview", () => {
     expect(lookup).toHaveBeenCalledWith(null, "93.184.216.34", 4);
     expect(mocks.close).toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { address: "93.184.216.34", family: 4 },
+    { address: "2606:4700:4700::1111", family: 6 },
+  ])("returns only the pinned IPv$family address when Node requests a list", async (resolved) => {
+    mocks.lookup.mockResolvedValueOnce([resolved, { address: "93.184.216.35", family: 4 }]);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<title>Test</title>", {
+      headers: { "content-type": "text/html" },
+    })));
+    try {
+      await fetchSitePreview("https://example.com");
+      const options = mocks.agentOptions[0] as { connect: { lookup: import("node:net").LookupFunction } };
+      const callback = vi.fn();
+      options.connect.lookup("example.com", { all: true }, callback);
+      expect(callback).toHaveBeenCalledExactlyOnceWith(null, [resolved]);
+      expect(mocks.lookup).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("rejects redirect targets that resolve to a private address", async () => {

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { isLocalAvatarUrl } from "@/lib/validation";
 import { getDb } from "./client";
 import { userSettings } from "./schema";
@@ -22,7 +22,7 @@ export type UserAiSettings = {
   prompt: string | null;
 };
 
-/** 页面首屏只需要侧栏的头像与名称；AI 设置由设置弹窗按需读取（`getAiSettings`）。 */
+/** 首屏只需要头像与名称，AI 设置由设置弹窗按需读取。 */
 export async function getPublicSettings(userId: string): Promise<PublicUserSettings> {
   const rows = await getDb()
     .select({ displayName: userSettings.displayName, avatarUrl: userSettings.avatarUrl })
@@ -95,20 +95,32 @@ export async function saveUploadedAvatar(
 
 export async function saveProfile(
   userId: string,
-  input: { displayName: string | null; avatarUrl: string | null },
-): Promise<void> {
-  const keepUploaded = Boolean(input.avatarUrl && isLocalAvatarUrl(input.avatarUrl));
-  const payload = keepUploaded
-    ? input
-    : { ...input, avatarData: null, avatarMime: null };
-
-  await getDb()
+  input: PublicUserSettings & { original?: PublicUserSettings },
+): Promise<PublicUserSettings | null> {
+  const { original, displayName, avatarUrl } = input;
+  // 上传头像独立生效。旧页只改名字时不能写回旧头像，反之亦然。
+  const changeName = !original || original.displayName !== displayName;
+  const changeAvatar = !original || original.avatarUrl !== avatarUrl;
+  const payload = {
+    ...(changeName && { displayName }),
+    ...(changeAvatar && { avatarUrl }),
+    ...(changeAvatar && !(avatarUrl && isLocalAvatarUrl(avatarUrl)) && { avatarData: null, avatarMime: null }),
+  };
+  const matches = (field: typeof userSettings.displayName | typeof userSettings.avatarUrl, value: string | null) =>
+    value === null ? isNull(field) : eq(field, value);
+  const [saved] = await getDb()
     .insert(userSettings)
     .values({ userId, ...payload })
     .onConflictDoUpdate({
       target: userSettings.userId,
       set: { ...payload, updatedAt: new Date() },
-    });
+      setWhere: and(
+        original && changeName ? or(matches(userSettings.displayName, original.displayName), matches(userSettings.displayName, displayName)) : undefined,
+        original && changeAvatar ? or(matches(userSettings.avatarUrl, original.avatarUrl), matches(userSettings.avatarUrl, avatarUrl)) : undefined,
+      ),
+    })
+    .returning({ displayName: userSettings.displayName, avatarUrl: userSettings.avatarUrl });
+  return saved ?? null;
 }
 
 export async function saveAiPrompt(userId: string, prompt: string | null): Promise<void> {

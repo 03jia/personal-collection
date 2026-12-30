@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/confirm";
 import { CloseIcon, PlusIcon, SparklesIcon } from "@/components/icons";
@@ -55,7 +55,7 @@ export function PromptsView(props: Props) {
     initialKey: props.initialDataset ? null : props.initialKey,
   });
   const selection = useBookmarkSelection({
-    kind: "prompt", userId, folders, patch: dataset ? patch : undefined,
+    kind: "prompt", userId, sort, folders, patch: dataset ? patch : undefined,
     clearSelectingOnDelete: true,
     onChanged: async () => {
       await page.reload();
@@ -64,22 +64,18 @@ export function PromptsView(props: Props) {
     },
   });
   const { saved, selected, setSelected, selecting, setSelecting, confirmDelete, setConfirmDelete } = selection;
-  // saved 将新条目放在本地快照开头。切回标题排序时恢复数据库的中文排序顺序。
-  const titleOrderDirty = useRef(false);
-  useEffect(() => {
-    if (sort === "title" && titleOrderDirty.current) {
-      titleOrderDirty.current = false;
-      void refresh();
-    }
-  }, [sort, refresh]);
 
-  const [readingId, setReadingId] = useState<string | null>(null);
+  // 文件夹预览可能来自当前分页或筛选之外，保留它已加载的正文。
+  const [reading, setReading] = useState<string | Bookmark | null>(null);
   const [editor, setEditor] = useState<Bookmark | "new" | null>(null);
   const [manageTags, setManageTags] = useState(false);
-  const readingPrompt = readingId ? (dataset ?? page.items).find(item => item.id === readingId) : undefined;
+  const readingId = typeof reading === "string" ? reading : reading?.id;
+  const readingPrompt = readingId
+    ? (dataset ?? page.items).find(item => item.id === readingId) ?? (!dataset && typeof reading !== "string" ? reading : null)
+    : null;
 
   useEffect(() => {
-    if (readingId && !readingPrompt) setReadingId(null);
+    if (readingId && !readingPrompt) setReading(null);
   }, [readingId, readingPrompt]);
 
   useEffect(() => {
@@ -101,12 +97,12 @@ export function PromptsView(props: Props) {
   }
 
   function edit(item: Bookmark) {
-    setReadingId(null);
+    setReading(null);
     setEditor(item);
   }
 
   function filterTag(name: string | null) {
-    setReadingId(null);
+    setReading(null);
     update({ tag: name }, "push");
   }
 
@@ -129,10 +125,11 @@ export function PromptsView(props: Props) {
   const filtered = Boolean(folder || tag || q);
   return (
     <CollectionShell
+      initialFetchedAt={props.initialFetchedAt}
       isDemo={props.isDemo}
       sidebar={{
         kind: "prompt", userId, email, settings, memosInbox, folders, tags, stats, unfiledCount, folder, tag, sort,
-        onFolder: chooseFolder, onFoldersChanged: () => void saved(),
+        onFolder: chooseFolder, onReadPrompt: setReading, onFoldersChanged: () => void saved(),
         onTag: filterTag, onManageTags: () => setManageTags(true),
       }}
       groups={page.groups} pending={page.loading} count={page.loading ? null : page.total}
@@ -143,26 +140,21 @@ export function PromptsView(props: Props) {
       overlay={<>
         {readingPrompt && <PromptReaderDialog prompt={readingPrompt}
           folderName={folders.find(item => item.id === readingPrompt.folderId)?.name}
-          onClose={() => setReadingId(null)} onTag={filterTag}
+          onClose={() => setReading(null)} onTag={filterTag}
           onEdit={() => edit(readingPrompt)} onDelete={() => askDelete(readingPrompt)} />}
-        {editor && <PromptEditorDialog prompt={editor === "new" ? null : editor}
+        {editor && <PromptEditorDialog userId={userId} prompt={editor === "new" ? null : editor}
           folders={folders} defaultFolder={folder === UNFILED ? null : folder} defaultTag={tag}
           suggestions={tags.map(item => item.name)} onClose={() => setEditor(null)}
           onFoldersChanged={() => void saved()}
           onSaved={item => {
-            titleOrderDirty.current = Boolean(dataset) && sort !== "title";
-            void saved(sort === "title" ? undefined : item);
-            // 本地写入会使先前的文件夹刷新失效，快速保存时用新版本重新读取。
-            if (dataset && sort !== "title" && item.folderId && !folders.some(folder => folder.id === item.folderId)) {
-              void refresh();
-            }
+            void saved(item);
           }} />}
-        {manageTags && <TagManagerDialog kind="prompt" tags={tags} onClose={() => setManageTags(false)}
+        {manageTags && <TagManagerDialog userId={userId} kind="prompt" tags={tags} onClose={() => setManageTags(false)}
           onChanged={() => { update({ tag: null }, "replace"); void saved(); }} />}
         {confirmDelete && <Confirm title="删除 Prompt"
           message={`「${confirmDelete.title}」将被永久删除，无法恢复。`}
           onCancel={() => setConfirmDelete(null)}
-          onConfirm={() => { setReadingId(null); void selection.handleDelete(confirmDelete.ids); }} />}
+          onConfirm={() => { setReading(null); void selection.handleDelete(confirmDelete.ids); }} />}
       </>}
     >
       <div className="prompts">
@@ -190,7 +182,7 @@ export function PromptsView(props: Props) {
         {page.error ? <CollectionLoadError message={page.error} code={page.errorCode} onRetry={page.retry} />
           : page.items.length ? <PromptList items={page.items} folders={folders}
             selecting={selecting} selected={selected} onToggle={selection.toggleSelect}
-            onRead={setReadingId} onEdit={edit} onDelete={askDelete} onTag={filterTag} />
+            onRead={setReading} onEdit={edit} onDelete={askDelete} onTag={filterTag} />
           : !page.loading && <EmptyState icon={<SparklesIcon size={22} />}
             title={filtered ? "没有匹配的提示词" : "还没有收藏提示词"}
             description={filtered ? "试试其他关键词，或清除筛选条件。" : "点击「新建 Prompt」，保存常用的提示词。"} />}

@@ -15,7 +15,7 @@ import { TagPill } from "@/components/tag-pill";
 import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
 import { formatCardDate } from "@/lib/format";
-import { safeHttpUrl, siteDomain } from "@/lib/validation";
+import { safeHttpUrl, safeImageUrl, siteDomain } from "@/lib/validation";
 import type { Bookmark } from "@/server/db/bookmarks";
 import { FaviconPlate } from "./bookmark-card";
 
@@ -53,7 +53,7 @@ export function SiteDetailDialog({
   onTag: (name: string) => void;
 }) {
   const href = safeHttpUrl(item.url) ?? undefined;
-  const coverUrl = safeHttpUrl(item.coverUrl);
+  const coverUrl = safeImageUrl(item.coverUrl);
   const domain = siteDomain(item.url);
   const date = formatCardDate(item.createdAt);
   const summary = item.summary?.trim() || null;
@@ -71,7 +71,7 @@ export function SiteDetailDialog({
   return (
     <Modal labelledBy="site-detail-title" className="modal-backdrop" onEscape={onClose}>
       <div className="modal-panel modal-panel--structured sheet-in site-detail-dialog">
-        <header className="modal-header flex items-start justify-between gap-3">
+        <header role="presentation" className="modal-header flex items-start justify-between gap-3">
           <div className="site-detail-head">
             <FaviconPlate item={item} />
             <div className="min-w-0 flex-1">
@@ -150,7 +150,7 @@ export function SiteDetailDialog({
           )}
         </div>
 
-        <footer className="modal-footer justify-start">
+        <footer role="presentation" className="modal-footer justify-start">
           {href && (
             <a
               href={href}

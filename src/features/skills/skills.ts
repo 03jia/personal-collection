@@ -1,5 +1,6 @@
-import * as cheerio from "cheerio";
-import { isSafeGithubRepository, isSafeSkillId, isSafeSkillUrl, isSafeSource } from "@/lib/skill-url";
+import { attribute, elements, nextElement, parseHtml, textOf, type HtmlElement } from "@/server/html";
+import { z } from "zod";
+import { isSafeGithubRepository, isSafeSkillId, isSafeSkillUrl, isSafeSource, skillInstallCommand } from "@/lib/skill-url";
 
 const SKILLS_BASE = "https://www.skills.sh";
 const GITHUB_RAW_BASE = "https://raw.githubusercontent.com";
@@ -60,6 +61,14 @@ export type SkillDetail = {
 
 export class SkillsError extends Error {}
 
+const searchItem = z.object({
+  id: z.string().min(1),
+  source: z.string().max(120).refine(isSafeSource),
+  skillId: z.string().max(120).refine(isSafeSkillId),
+  name: z.string().trim().min(1).transform((name) => name.slice(0, 200).toWellFormed()),
+  installs: z.number().int().nonnegative().catch(0),
+});
+
 export async function searchSkills(query: string): Promise<SkillSearchResult[]> {
   const keyword = query.trim();
   if (!keyword) return [];
@@ -86,125 +95,109 @@ export async function searchSkills(query: string): Promise<SkillSearchResult[]> 
   } catch {
     throw new SkillsError("skills.sh 暂不可用，可稍后重试");
   }
-  const payload = data as {
-    skills?: {
-      id?: unknown;
-      source?: unknown;
-      skillId?: unknown;
-      name?: unknown;
-      installs?: unknown;
-    }[];
-  };
+  const payload = z.object({ skills: z.array(z.unknown()) }).safeParse(data);
+  if (!payload.success) throw new SkillsError("skills.sh 暂不可用，可稍后重试");
 
-  const skills = Array.isArray(payload.skills) ? payload.skills : [];
-  return skills
-    .filter(
-      (skill) =>
-        typeof skill.id === "string" &&
-        typeof skill.source === "string" &&
-        typeof skill.skillId === "string" &&
-        typeof skill.name === "string" &&
-        isSafeSource(skill.source) &&
-        isSafeSkillId(skill.skillId),
-    )
-    .map((skill) => ({
-      id: skill.id as string,
-      source: skill.source as string,
-      skillId: skill.skillId as string,
-      name: skill.name as string,
-      installs: typeof skill.installs === "number" ? skill.installs : 0,
-    }));
+  const results: SkillSearchResult[] = [];
+  for (const entry of payload.data.skills.slice(0, 100)) {
+    const skill = searchItem.safeParse(entry);
+    if (skill.success) results.push(skill.data);
+  }
+  return results;
 }
 
-function findLabel($: cheerio.CheerioAPI, label: string): cheerio.Cheerio<never> | null {
-  let found: cheerio.Cheerio<never> | null = null;
-  $(".font-mono").each((_, element) => {
-    if (found) return;
-    const node = $(element);
-    if (node.text().replace(/\s+/g, " ").trim() === label) {
-      found = node as unknown as cheerio.Cheerio<never>;
-    }
-  });
-  return found;
-}
-
-function labelValue($: cheerio.CheerioAPI, label: string): string | null {
-  const node = findLabel($, label);
-  if (!node) return null;
-  const value = node.next().text().replace(/\s+/g, " ").trim();
-  return value || null;
-}
-
-function labelLink($: cheerio.CheerioAPI, label: string): string | null {
-  const node = findLabel($, label);
-  if (!node) return null;
-  const next = node.next();
-  const link = next.is("a") ? next : next.find("a").first();
-  return link.attr("href") ?? null;
+function skillFields(nodes: HtmlElement[]) {
+  const fields = new Map<string, HtmlElement>();
+  const labels = new Set(["Installs", "Repository", "Summary", "SKILL.md", "GitHub Stars", "First Seen"]);
+  for (const node of nodes) {
+    if (!attribute(node, "class")?.split(/\s+/).includes("font-mono")) continue;
+    const label = textOf(node).replace(/\s+/g, " ").trim();
+    if (!labels.has(label) || fields.has(label)) continue;
+    const value = nextElement(node);
+    if (value) fields.set(label, value);
+    if (fields.size === labels.size) break;
+  }
+  return fields;
 }
 
 function parseInstalls(value: string | null): number | null {
   if (!value) return null;
-  const match = value.match(/^([\d.]+)\s*([KMB])?/i);
+  const match = value.replace(/,(?=\d{3}\b)/g, "").match(/^([\d.]+)\s*([KMB])?/i);
   if (!match) return null;
   const base = Number.parseFloat(match[1]);
   if (!Number.isFinite(base)) return null;
   const unit = match[2]?.toUpperCase();
   const multiplier =
     unit === "K" ? 1_000 : unit === "M" ? 1_000_000 : unit === "B" ? 1_000_000_000 : 1;
-  return Math.round(base * multiplier);
+  const count = Math.round(base * multiplier);
+  return Number.isSafeInteger(count) ? count : null;
 }
 
 export function parseSkillDetail(html: string, source: string, skillId: string): SkillDetail {
-  const $ = cheerio.load(html);
+  const document = parseHtml(html);
+  const nodes = elements(document);
+  const fields = skillFields(nodes);
+  const labelValue = (label: string) => textOf(fields.get(label)).replace(/\s+/g, " ").trim() || null;
   const detailUrl = `${SKILLS_BASE}/${source}/${skillId}`;
 
   let ld: Record<string, unknown> = {};
-  $('script[type="application/ld+json"]').each((_, element) => {
+  for (const element of nodes) {
+    if (element.tagName !== "script" || attribute(element, "type")?.toLowerCase() !== "application/ld+json") continue;
     try {
-      const parsed = JSON.parse($(element).text()) as Record<string, unknown>;
-      if (parsed["@type"] === "SoftwareApplication") ld = parsed;
+      const parsed = JSON.parse(textOf(element)) as Record<string, unknown>;
+      if (parsed?.["@type"] === "SoftwareApplication") ld = parsed;
     } catch {
       // 忽略损坏的 JSON-LD
     }
-  });
-
-  const interaction = ld.interactionStatistic as { userInteractionCount?: unknown } | undefined;
-  const ldInstalls =
-    typeof interaction?.userInteractionCount === "number" ? interaction.userInteractionCount : null;
-
-  const installs = ldInstalls ?? parseInstalls(labelValue($, "Installs"));
-  const repositoryLabel = labelLink($, "Repository");
-  const repository = repositoryLabel && isSafeGithubRepository(repositoryLabel) ? repositoryLabel : null;
-
-  let installCommand: string | null = null;
-  $("code").each((_, element) => {
-    if (installCommand) return;
-    const text = $(element).text().replace(/\s+/g, " ").trim();
-    const match = text.match(/^(?:\$\s*)?(npx skills add \S+(?: --skill \S+)?)/);
-    if (match) installCommand = match[1];
-  });
-  if (!installCommand) {
-    const match = $.root().text().match(/npx skills add \S+(?: --skill \S+)?/);
-    installCommand = match?.[0] ?? null;
   }
 
-  const summary =
-    (typeof ld.description === "string" ? ld.description : null) ?? labelValue($, "Summary");
+  const interaction = ld.interactionStatistic as { userInteractionCount?: unknown } | undefined;
+  const count = interaction?.userInteractionCount;
+  const ldInstalls = typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null;
+
+  const installs = ldInstalls ?? parseInstalls(labelValue("Installs"));
+  const repo = fields.get("Repository");
+  const link = repo && repo.tagName !== "a" ? elements(repo).find(node => node.tagName === "a") : repo;
+  const repositoryLabel = attribute(link, "href");
+  const repository = repositoryLabel && repositoryLabel.length <= 500 && isSafeGithubRepository(repositoryLabel)
+    ? repositoryLabel : null;
+
+  let installCommand: string | null = null;
+  for (const element of nodes) {
+    if (element.tagName !== "code") continue;
+    const text = textOf(element).trim().replace(/^\$[ \t]*/, "").replace(/[ \t]+/g, " ");
+    installCommand = skillInstallCommand(text, source, skillId);
+    if (installCommand) break;
+  }
+  if (!installCommand) {
+    const lines = textOf(document, new Set(["script", "style", "code", "noscript"])).split(/\r?\n/);
+    for (const line of lines) {
+      const start = line.indexOf("npx skills add ");
+      if (start === -1) continue;
+      installCommand = skillInstallCommand(line.slice(start).trim(), source, skillId);
+      if (installCommand) break;
+    }
+  }
+
+  const name = typeof ld.name === "string" ? ld.name.trim().slice(0, 200).toWellFormed() : "";
+  const description = typeof ld.description === "string" ? ld.description.trim() : "";
+  const summary = (description || labelValue("Summary"))?.slice(0, 5000).toWellFormed() ?? null;
+  const skillMd = textOf(fields.get("SKILL.md")).trim().slice(0, 200_000).toWellFormed() || null;
 
   return {
     source,
     skillId,
-    name: typeof ld.name === "string" && ld.name ? ld.name : skillId,
+    name: name || skillId,
     summary,
     installCommand,
     installs,
-    stars: labelValue($, "GitHub Stars")?.slice(0, 40) ?? null,
-    firstSeen: labelValue($, "First Seen")?.slice(0, 40) ?? null,
+    stars: labelValue("GitHub Stars")?.slice(0, 40) ?? null,
+    firstSeen: labelValue("First Seen")?.slice(0, 40) ?? null,
     repository,
-    skillMd: (findLabel($, "SKILL.md")?.next().text().trim() || null)?.slice(0, 200_000) ?? null,
+    skillMd,
     detailUrl,
-    partial: false,
+    // A maintenance or challenge page may still arrive with HTTP 200.
+    partial: !name && !summary && !repository && !installCommand && !skillMd && installs === null,
   };
 }
 

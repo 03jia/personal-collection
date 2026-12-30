@@ -1,4 +1,5 @@
-import type { CollectionKind } from "@/lib/kinds";
+import { collectionKindMeta, type CollectionKind } from "@/lib/kinds";
+import { listReturnPath } from "@/lib/return-path";
 import type { Folder, SortKey } from "@/server/db/bookmarks";
 import { UNFILED, collectSubtreeIds } from "./folders";
 
@@ -101,6 +102,11 @@ export function serializeCollectionUrlState(
 
   const query = params.toString();
   return query ? `?${query}` : "";
+}
+
+export function collectionReturnPath(params: ParamsInput, kind: CollectionKind) {
+  const query = serializeCollectionUrlState(parseCollectionUrlState(params, kind), kind);
+  return listReturnPath(collectionKindMeta[kind].route, query);
 }
 
 export function toCollectionQuery(

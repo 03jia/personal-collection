@@ -104,7 +104,7 @@ export default async function LoginPage({
               收进同一张安静的书桌。
             </p>
             <p className="login-desk-sub">
-              每个账号独立加密隔离 · 桌面与手机端一致体验
+              账号数据彼此隔离 · 支持电脑和手机访问
             </p>
           </footer>
         </div>

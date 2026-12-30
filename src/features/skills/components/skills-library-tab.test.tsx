@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   refreshSkillsAction: vi.fn(),
   reload: vi.fn(),
   loadAllIds: vi.fn(),
+  setBatchRefreshing: vi.fn(),
 }));
 
 vi.mock("../actions", () => ({
@@ -88,7 +89,7 @@ function renderTab(overrides: Partial<Parameters<typeof SkillsLibraryTab>[0]> = 
       refreshingId={null}
       setRefreshingId={vi.fn()}
       batchRefreshing={false}
-      setBatchRefreshing={vi.fn()}
+      setBatchRefreshing={mocks.setBatchRefreshing}
       update={vi.fn()}
       openDiscover={vi.fn()}
       onOpenDetail={vi.fn()}
@@ -130,7 +131,7 @@ describe("SkillsLibraryTab cache invalidation", () => {
 
     await user.click(screen.getByRole("button", { name: "刷新元数据" }));
 
-    await waitFor(() => expect(mocks.refreshSkillAction).toHaveBeenCalledWith("skill-1"));
+    await waitFor(() => expect(mocks.refreshSkillAction).toHaveBeenCalledWith("user-1", "skill-1"));
     expect(mocks.reload).toHaveBeenCalledTimes(1);
     expect(getCollectionCache("cache-key")).toBeUndefined();
   });
@@ -144,7 +145,7 @@ describe("SkillsLibraryTab cache invalidation", () => {
     await user.click(screen.getByRole("button", { name: "刷新全部" }));
 
     await waitFor(() =>
-      expect(mocks.refreshSkillsAction).toHaveBeenCalledWith(["skill-1"]),
+      expect(mocks.refreshSkillsAction).toHaveBeenCalledWith("user-1", ["skill-1"]),
     );
     expect(mocks.reload).toHaveBeenCalledTimes(1);
     expect(getCollectionCache("cache-key")).toBeUndefined();
@@ -163,6 +164,18 @@ describe("SkillsLibraryTab cache invalidation", () => {
       library: { userId: "user-1", id: item.id, updatedAt: item.updatedAt },
     });
   });
+
+  it("locks before loading ids and releases the button on a dropped connection", async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<never>();
+    mocks.loadAllIds.mockReturnValueOnce(pending.promise);
+    renderTab();
+    await user.click(screen.getByRole("button", { name: "刷新全部" }));
+    expect(mocks.setBatchRefreshing).toHaveBeenLastCalledWith(true);
+    pending.reject(new Error("offline"));
+    await waitFor(() => expect(mocks.setBatchRefreshing).toHaveBeenLastCalledWith(false));
+    expect(mocks.refreshSkillsAction).not.toHaveBeenCalled();
+  });
 });
 
 describe("SkillsLibraryTab folder navigation", () => {
@@ -176,6 +189,13 @@ describe("SkillsLibraryTab folder navigation", () => {
 
     expect(screen.queryByRole("button", { name: "展开 根文件夹" })).not.toBeInTheDocument();
     expect(document.querySelector(".folder-tile")).not.toBeInTheDocument();
+  });
+
+  it("distinguishes zero filtered matches from an empty library", () => {
+    renderTab({ items: [], total: 0, onlyPartial: true });
+    expect(screen.getByText("没有匹配的 Skills")).toBeVisible();
+    expect(screen.queryByText("我的 Skills 还是空的")).toBeNull();
+    expect(screen.queryByRole("button", { name: "去发现 Skills" })).toBeNull();
   });
 
   it("does not render child folder rows inside a folder", () => {

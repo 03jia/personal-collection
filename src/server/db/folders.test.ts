@@ -7,7 +7,7 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { getCollectionOverview, listFolders } from "./folders";
+import { deleteFolder, getCollectionOverview, listFolders, renameFolder } from "./folders";
 
 const userA = "33333333-3333-4333-8333-333333333333";
 type Query = { text: string };
@@ -21,6 +21,30 @@ function respond(folderRows: unknown[][], countRows: unknown[][]) {
 function queries() {
   return queryMock.mock.calls as [Query, unknown[]][];
 }
+
+describe("folder changes", () => {
+  beforeEach(() => { queryMock.mockReset(); });
+  const id = "22222222-2222-4222-8222-222222222222";
+
+  it("checks owner, kind and current name in a single rename, allowing a retry", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [[id]] }).mockResolvedValueOnce({ rows: [] });
+    expect(await renameFolder(userA, "prompt", id, "原名", "新名")).toBe(true);
+    expect(queries()).toHaveLength(1);
+    const [[query, params]] = queries();
+    expect(query.text).toMatch(/update "folders".*where .*"id".*"user_id".*"kind".*"name" in .* returning/);
+    expect(params).toEqual(["新名", id, userA, "prompt", "原名", "新名"]);
+    expect(await renameFolder(userA, "prompt", id, "原名", "新名")).toBe(false);
+  });
+
+  it("deletes only the confirmed folder and reports when it changed or disappeared", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] });
+    expect(await deleteFolder(userA, "skill", id, "原名")).toBe(false);
+    expect(queries()).toHaveLength(1);
+    const [[query, params]] = queries();
+    expect(query.text).toMatch(/delete from "folders".*where .*"id".*"user_id".*"kind".*"name" = .* returning/);
+    expect(params).toEqual([id, userA, "skill", "原名"]);
+  });
+});
 
 describe("collection overview", () => {
   beforeEach(() => {

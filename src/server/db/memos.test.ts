@@ -7,12 +7,23 @@ vi.mock("./client", async () => {
   return { getDb: () => drizzle({ query: queryMock } as never) };
 });
 
-import { countMemos, countMemoTotals, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemos, listMemoTags, listMemoDays, renameMemoTag, setMemoPinned, setMemoStatus, syncMemo, updateMemo } from "./memos";
+import { countMemos, countMemoTotals, deleteMemo, exportMemos, getFirstMemoCreatedAt, listMemoDataset, listMemos, listMemoTags, listMemoDays, renameMemoTag, setMemoPinned, setMemoStatus, syncMemo, updateMemo } from "./memos";
 
 const userB = "11111111-1111-4111-8111-111111111111";
 const memoA = "22222222-2222-4222-8222-222222222222";
 
 describe("memo queries", () => {
+  it("publishes complete small datasets and switches to paging for long text or too many records", async () => {
+    const time = "2026-12-01T01:00:00.000Z";
+    const row = [memoA, userB, null, "中".repeat(5000), null, [], "note", null, null, time, time];
+    queryMock.mockResolvedValueOnce({ rows: [row] })
+      .mockResolvedValueOnce({ rows: [row, row] })
+      .mockResolvedValueOnce({ rows: Array(150).fill(row) });
+    expect(await listMemoDataset(userB, 1)).toHaveLength(1);
+    expect(await listMemoDataset(userB, 1)).toBeNull();
+    const result = await listMemoDataset(userB);
+    expect(result?.length ?? null).toBeNull();
+  });
   it("retries a stable id without overwriting an existing memo, and reads conflicts only for its owner", async () => {
     const input = { id: memoA, userId: userB, body: "本机记录", sourceUrl: null, tags: [], status: "note" as const, createdAt: new Date("2026-12-01T01:00:00Z") };
     expect(await syncMemo(input)).toBeNull();
@@ -80,6 +91,22 @@ describe("memo queries", () => {
     expect(query.text).not.toContain('"done_at" =');
     expect(query.text).not.toContain('"pinned_at" =');
     expect(params).toEqual(expect.arrayContaining(["原始内容", memoA, userB]));
+  });
+
+  it("checks editable fields atomically, allowing an identical retry but no stale overwrite", async () => {
+    const original = { title: null, body: "打开编辑器时的正文", sourceUrl: null, tags: ["初始"] };
+    const input = { title: "新标题", body: "改后", sourceUrl: "https://example.com", tags: ["新标签"], original };
+    expect(await updateMemo(userB, memoA, input)).toBeNull();
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    const [query, params] = queryMock.mock.calls[0];
+    const where = query.text.split(" where ")[1].split(" returning ")[0];
+    expect(where).toMatch(/"memos"\."id" = \$\d+ and "memos"\."user_id" = \$\d+ and/);
+    expect(where).toContain('"memos"."title" is null');
+    expect(where).toContain('"memos"."source_url" is null');
+    expect(where).toMatch(/"memos"\."body" = \$\d+ and "memos"\."source_url" is null and "memos"\."tags" = \$\d+/);
+    expect(where).toContain(" or ");
+    expect(where).not.toMatch(/status|pinned_at|updated_at/);
+    expect(params).toEqual(expect.arrayContaining([userB, memoA, original.body, input.title, input.body, input.sourceUrl]));
   });
 
   beforeEach(() => {

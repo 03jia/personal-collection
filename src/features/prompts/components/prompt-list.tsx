@@ -5,7 +5,7 @@ import { CopyIcon, FolderIcon, PenIcon, TrashIcon } from "@/components/icons";
 import { TagPill, type TagPillVariant } from "@/components/tag-pill";
 import { notifyFailure } from "@/lib/action-feedback";
 import { copyText } from "@/lib/clipboard";
-import { formatRelativeTime } from "@/lib/format";
+import { RelativeTime } from "@/components/relative-time";
 import type { Bookmark, Folder } from "@/server/db/bookmarks";
 
 export async function copyPrompt(item: Bookmark) {
@@ -75,7 +75,7 @@ export function PromptList({ items, folders, selecting, selected, onToggle, onRe
               {folder && <span className="flex min-w-0 items-center gap-1">
                 <FolderIcon className="shrink-0" /><span className="truncate">{folder}</span>
               </span>}
-              <time dateTime={item.updatedAt}>{formatRelativeTime(item.updatedAt)}</time>
+              <RelativeTime value={item.updatedAt} />
               <PromptTags tags={item.tags} onTag={onTag} variant="meta" max={3} />
             </div>
             <div className="prompt-actions">

@@ -3,7 +3,7 @@ const SEND_TIMEOUT_MS = 8000;
 
 export type MailMessage = { to: string; subject: string; text: string };
 
-/** 发信失败时抛出的可读错误；上游细节只写服务端日志，不返回客户端。 */
+/** 发信失败时只回传可读文案。服务端仅记录上游状态码。 */
 export class MailError extends Error {}
 
 function resendConfig(): { apiKey: string; from: string } | null {
@@ -13,7 +13,7 @@ function resendConfig(): { apiKey: string; from: string } | null {
   return { apiKey, from };
 }
 
-/** 配好 Resend 就直接发；开发环境没配时退回控制台输出，生产环境视为不可用。 */
+/** 配好 Resend 就发送。开发环境未配置时页面提供本机链接，生产环境视为不可用。 */
 export function mailEnabled(): boolean {
   return resendConfig() !== null || process.env.NODE_ENV !== "production";
 }
@@ -35,8 +35,7 @@ export async function sendMail(message: MailMessage): Promise<void> {
 
   if (!config) {
     if (process.env.NODE_ENV === "production") throw new MailError("邮件服务未配置");
-    // 只记收件人与主题：正文里是明文一次性 token，不写进日志（页面会回显链接）。
-    console.log(`[mail] to=${message.to} subject=${message.subject}（未配置发信渠道，未发送）`);
+    console.log("[mail] 未配置发信渠道，开发邮件未发送");
     return;
   }
 
@@ -60,8 +59,9 @@ export async function sendMail(message: MailMessage): Promise<void> {
     });
 
     if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      console.error(`[mail] resend ${response.status}: ${detail.slice(0, 300)}`);
+      // 上游错误正文可能回显收件人或请求内容。
+      await response.body?.cancel().catch(() => {});
+      console.error("[mail] resend", { status: response.status });
       throw new MailError(mailErrorMessage(response.status));
     }
   } catch (error) {

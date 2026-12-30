@@ -35,7 +35,7 @@ export function AppDock({ active, userId, memosInbox: fallback, primary, avatar 
 }) {
   const memosInbox = useMemosInbox(userId, fallback);
   return (
-    <div className="app-dock-wrap">
+    <footer className="app-dock-wrap">
       <div className="app-dock">
         <DockLinks
           key={JSON.stringify([userId, active])}
@@ -47,7 +47,7 @@ export function AppDock({ active, userId, memosInbox: fallback, primary, avatar 
         {primary && <span className="dock-divider" aria-hidden />}
         {primary}
       </div>
-    </div>
+    </footer>
   );
 }
 
@@ -94,6 +94,7 @@ function DockLinks({ active, userId, memosInbox, avatar }: {
             {key === "me" && avatar ? (
               <>
                 <UserAvatar
+                  userId={userId}
                   name={avatar.name}
                   email={avatar.email ?? ""}
                   avatarUrl={avatar.avatarUrl}

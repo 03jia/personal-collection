@@ -27,7 +27,7 @@ describe("DemoBanner", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("renders status copy and a logout button that clears client caches on submit", () => {
-    render(<DemoBanner />);
+    render(<DemoBanner userId="demo" />);
 
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("演示模式 · 仅支持浏览，可打开编辑器体验但不会保存");

@@ -19,14 +19,14 @@ users 1 ─── n auth_tokens（邮箱验证与重置密码的一次性 token�
 users 1 ─── 1 user_settings（个人资料、当前账户与 Prompt）
 users 1 ─── n ai_accounts（每个账户一份加密 Key 与模型选择）
 users 1 ─── n folders ─── n folders（自引用 parent_id）
-users 1 ─── n bookmarks（kind = site / skill）
+users 1 ─── n bookmarks（kind = site / skill / prompt）
 users 1 ─── n memos（独立随记）
 folders 1 ─── n bookmarks（folder_id 可为 NULL）
 
 rate_limits（与业务表无外键，按 bucket + key 计数）
 ```
 
-`bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site` 或 `skill`；应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
+`bookmarks` 与 `folders` 都是多分类共用表。`kind` 目前为 `site`、`skill` 或 `prompt`；应用层通过 `src/lib/kinds.ts` 限定取值，数据库层面是 `text` 加默认值，没有 `CHECK` 约束。
 
 ## 2. 表结构
 
@@ -79,7 +79,7 @@ create index sessions_user_idx on sessions (user_id);
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 文件夹 ID |
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
-| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` / `prompt` |
 | `name` | `text` | NOT NULL | 应用层限制 1–24 个字符 |
 | `parent_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE CASCADE` | 父文件夹；`NULL` 为根级 |
 | `position` | `integer` | NOT NULL，默认 `0` | 同一父级内的排序位置 |
@@ -100,8 +100,8 @@ create unique index folders_user_root_name_unique
 
 - 非根级文件夹由 `folders_user_kind_parent_name_unique` 保证同一用户、同一分类、同一父级下不重名。
 - 根级文件夹由 `folders_user_root_name_unique` 保证同一用户、同一分类下不重名；该索引只覆盖 `parent_id is null` 的部分，生产库已于 2026-11-27 执行迁移 `0008`。
-- `createFolder` 与 `renameFolder` 仍先做应用层检查，用于提前返回“已存在同名文件夹”；迁移 `0008` 的索引负责兜住并发窗口。
-- 删除父文件夹会级联删除整棵子文件夹树。
+- `createFolder` 进入写操作前检查重名。`renameFolder` 在更新条件中同时核对用户、分类、目录编号和旧名称，重复提交相同的新名可以成功。两个唯一索引保证并发下的同级唯一性。
+- 删除目录时核对确认时的名称和归属。外键级联删除子目录，关联收藏的 `folder_id` 改为 `NULL`，收藏本身保留。
 - 不同分类可以有同名文件夹；网站收藏的文件夹不会出现在 Skills 页面。
 - `position` 只用于同级排序；当前没有拖拽排序接口。
 
@@ -113,17 +113,17 @@ create unique index folders_user_root_name_unique
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，默认 `gen_random_uuid()` | 收藏 ID |
 | `user_id` | `uuid` | NOT NULL，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
-| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` |
+| `kind` | `text` | NOT NULL，默认 `'site'` | 分类：`site` / `skill` / `prompt` |
 | `external_id` | `text` | 可空 | 外部唯一标识；Skills 为 `source/skillId` |
 | `folder_id` | `uuid` | 可空，FK → `folders.id`，`ON DELETE SET NULL` | 所属文件夹；`NULL` 为未分类 |
-| `url` | `text` | NOT NULL | 归一化后的 URL |
-| `title` | `text` | NOT NULL | 应用层限制 1–200 个字符 |
+| `url` | `text` | NOT NULL | 网站与 Skill 使用规范化网址，Prompt 使用内部 `prompt://` 加 UUID |
+| `title` | `text` | NOT NULL | 网站标题最多 200 字符，Prompt 标题最多 120 字符 |
 | `summary` | `text` | 可空 | 应用层限制 500 个字符 |
-| `note` | `text` | 可空 | 应用层限制 2000 个字符 |
+| `note` | `text` | 可空 | 网站和 Skill 备注最多 2,000 字符，Prompt 存正文，最多 20,000 字符 |
 | `tags` | `text[]` | NOT NULL，默认 `'{}'` | 应用层限制最多 8 个，每个 1–20 字符 |
 | `site_name` | `text` | 可空 | 应用层限制 80 个字符 |
 | `favicon_url` | `text` | 可空 | 应用层要求合法 URL |
-| `cover_url` | `text` | 可空 | 应用层要求合法 URL |
+| `cover_url` | `text` | 可空 | 保留历史封面 URL，新的网站预览不提取封面 |
 | `meta` | `jsonb` | NOT NULL，默认 `{}` | 分类扩展数据；Skills 存快照 |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
 | `updated_at` | `timestamptz` | NOT NULL，默认 `now()` | 更新时间，由应用写入 |
@@ -146,6 +146,7 @@ create index bookmarks_user_kind_folder_idx
 
 - 同一用户、同一分类下 URL 唯一；不同用户可以收藏同一个链接。
 - Skills 使用部分唯一索引 `(user_id, kind, external_id)` 去重，`external_id` 为 `NULL` 的网站收藏不参与该约束。
+- 编辑收藏时，将表单打开时的可编辑字段一起放入更新条件。原值不再匹配时，仅目标值已一致的重试可成功。匹配条件始终包括条目、用户和分类，刷新 Skill 元信息不覆盖用户的整理字段。
 - 同一账号重复保存同一个 Skill 会更新原记录，不会新增。
 - 删除文件夹时，`folder_id` 被置为 `NULL`，收藏本身保留，出现在“未分类”。
 - 批量导入在单个事务内按每 200 条插入，使用 `onConflictDoNothing` 兜底并发重复；文件夹按层级批量创建，同名同父级复用。
@@ -203,7 +204,9 @@ create index rate_limits_window_idx on rate_limits (window_start);
 | --- | --- | --- | --- |
 | `user_id` | `uuid` | PK，FK → `users.id`，`ON DELETE CASCADE` | 所属用户 |
 | `display_name` | `text` | 可空 | 应用层限制 40 个字符 |
-| `avatar_url` | `text` | 可空 | 头像图片 URL，应用层要求 http/https |
+| `avatar_url` | `text` | 可空 | `/api/avatar?v=…` 或历史 HTTP(S) 地址，读取本地头像时另附页面账号标识 |
+| `avatar_data` | `text` | 可空 | 编码为 Base64 的图片，原始字节上限 32 KiB，不进入公开设置或内容导出 |
+| `avatar_mime` | `text` | 可空 | 头像文件的媒体类型 |
 | `ai_active_account_id` | `uuid` | 可空，FK → `ai_accounts.id`，`ON DELETE SET NULL` | 当前使用的 DeepSeek 账户 |
 | `ai_prompt` | `text` | 可空 | 自定义 Prompt，应用层限制 2000 个字符；为空时使用默认 Prompt |
 | `created_at` | `timestamptz` | NOT NULL，默认 `now()` | 创建时间 |
@@ -213,6 +216,7 @@ create index rate_limits_window_idx on rate_limits (window_start);
 
 - 主键即 `user_id`，不存在按用户查询到多行的可能；所有读写由应用层带当前 `userId`。
 - 保存资料、Prompt 都使用 `insert ... on conflict (user_id) do update`，不会覆盖未提交的其它字段。
+- 头像上传单独生效，移除时同步清空地址、内容和类型。保存资料只更新变动字段，并在写入时核对这些字段的原值。并发修改其他字段不会被旧表单覆盖。
 - `ai_active_account_id` 指向当前账户；账户被删除时外键置空，应用层随后回退到最近添加的账户。
 - 查询公开设置时不读取任何密文；明文 Key 不落库、不返回客户端。
 
@@ -295,7 +299,8 @@ create index memos_user_status_created_idx on memos (user_id, status, created_at
 - 所有读取和统计带 `user_id`；更新、状态切换和删除同时匹配 `(id, user_id)`，命中 0 行视为不存在。
 - 列表先筛选，再按 `pinned_at DESC NULLS LAST, created_at DESC, id DESC` 分页，每页 20 条；置顶笔记独立展示，其余按设备本地创建日期分组，翻页后同一天合组。`done_at` 不参与排序。状态取值扩展未改 schema；后续置顶由 `0010` 新增一列，不新增索引，不重写历史记录。
 - 列表与计数共用当前用户、可选状态、创建时间区间、关键词和标签条件：关键词 trim 后在 `title` / `body` / `source_url` 做参数化 `ilike %关键词%`，标签用 `= any(tags)` 精确匹配；`%` / `_` 保持现有通配符语义。
-- `exportMemos(userId)` 按用户读取全部状态的随记，不分页；仅 JSON 导出调用，HTML 不查询随记。阶段 B 未修改 schema、索引或迁移，0009 执行记录保持不变。
+- 随记编辑在更新时核对原始标题、正文、来源和标签，或接受目标内容已一致的重试。置顶、完成和重开独立更新，文本编辑不会重置这些状态。
+- `exportMemos(userId, tx)` 只用于 JSON 导出，按用户读取全部状态的随记，不分页。与文件夹和收藏共用一个只读事务及一致快照。HTML 导出不查询随记。
 - 省略状态时读取全部三种状态；今日使用 `created_at >= createdFrom AND created_at < createdBefore` 的设备本地日历半开区间，不在客户端筛首屏数据。`getMemoSummaryAction` 与 `/memos` 首屏的三种状态总数和今日数量都由 `countMemoTotals(userId, today)` 用一条 `count(*) filter` 查询返回（首屏的今日区间是 Asia/Shanghai 当天，摘要的今日区间由设备传入），不附加页面的关键词和标签；月历 `inbox` 分子只统计未完成待办，`total` 包含三种状态。
 - 创建必须显式传入 `note` / `inbox`；笔记与待办不互相转换。`updateMemo` 显式只更新标题、正文、来源、标签和 updated_at，忽略多余属性，不写 status、done_at 或 pinned_at。`setMemoStatus(userId, id, status)` 的目标仅为 inbox/done，WHERE 同时匹配 `(id, user_id)` 与原 status 在 inbox/done 内，笔记不能被命中；完成时写入当前完成时间，重新打开/撤销完成时清空，保留正文、来源、标签与创建时间。
 - `setMemoPinned(userId, id, pinned)` 只匹配 `(id, user_id, status=note)`，命中 0 行返回 null；置顶写 `coalesce(pinned_at, now())`，重复请求保留首次时间，取消写 null，均更新 updated_at。普通编辑保留 pinned_at，待办状态更新不能命中笔记；不依赖客户端类型限制，不改正文、来源、标签或 created_at。
@@ -403,9 +408,9 @@ npm run db:generate
 npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 ```
 
-迁移脚本使用事务：执行失败会回滚。迁移不会随 Vercel 部署自动运行，必须在部署前手动执行。
+迁移脚本按文件在事务内执行，失败会回滚该文件。迁移不会随 Vercel 部署自动运行。应用、维护脚本和 Drizzle 共用远程 `verify-full` 校验，预览环境应先验证证书链和连接主机名，配置见 [README](../README.md#环境变量)。
 
-当前有十一个迁移文件，新库必须按顺序执行；现有库只执行尚未应用的迁移。执行前须确认目标数据库并取得用户同意；`0010` 已于 2026-12-01 在当前应用连接的生产库执行，具体核验范围见下方记录：
+当前有 13 份 SQL 迁移。新库按顺序执行，已有库只执行尚未应用的迁移。执行前确认目标、备份与授权。历史执行记录只适用于当时的目标库。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -421,6 +426,9 @@ npm run db:migrate -- drizzle/<生成的迁移文件>.sql
 | `drizzle/0009_worried_garia.sql` | 创建 `memos`、用户外键和 `memos_user_status_created_idx`；2026-11-28 已在生产库执行并核验 |
 | `drizzle/0010_memo_pins.sql` | 仅 ADD COLUMN memos.pinned_at timestamptz，可空无默认值；2026-12-01 已经授权在当前应用连接的生产库执行并只读核验 |
 | `drizzle/0011_memo_title.sql` | 仅 ADD COLUMN memos.title text，可空无默认值；2026-12-15 已经授权在当前应用连接的库执行迁移 |
+| `drizzle/0012_user_avatar_blob.sql` | 增加 `user_settings.avatar_data` 与 `avatar_mime`，均为可空文本 |
+
+`0011` 与 `0012` 的快照须与 `drizzle/meta/_journal.json` 一致。快照仅供 Drizzle 比较结构，不能代替执行 SQL。缺少 0011 的随记标题或 0012 的头像字段会触发 PostgreSQL `42703` 缺列错误。发版前逐环境核对这些字段。
 
 `0001` 尚未应用到生产库时，`/sites` 与 `/skills` 的 `kind` 查询会失败；`0002` 未应用时，登录、注册与抓取会因缺少 `rate_limits` 表而失败；`0003` 未应用时，设置页读取与保存资料会失败；`0004` 与 `0005` 未应用时，AI 账户管理与生成会失败；`0006` 未应用时旧列仍存在，不影响新代码运行，但归档列会保留在库中；`0007` 未应用时登录、注册与设置会因缺少 `email_verified_at` 或 `auth_tokens` 而失败；`0008` 未应用时根级文件夹仍有并发重名窗口，新代码可正常运行。`0000`–`0009` 的既有生产执行记录保持，本轮未重跑或全面复验。`0010` 缺列会使新代码的随记查询失败；当前应用连接库的迁移与只读查询核验已完成，其他环境仍须单独确认授权和迁移状态。新库部署时先确认目标数据库，再按文件名顺序运行，现有库不要重跑旧迁移。
 

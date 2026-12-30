@@ -9,6 +9,7 @@ export function Confirm({
   cancelLabel = "取消",
   confirmLabel = "删除",
   danger = true,
+  busy = false,
   onCancel,
   onConfirm,
 }: {
@@ -17,6 +18,7 @@ export function Confirm({
   cancelLabel?: string;
   confirmLabel?: string;
   danger?: boolean;
+  busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -27,7 +29,7 @@ export function Confirm({
       labelledBy={titleId}
       className="modal-backdrop modal-backdrop--center"
       dismissOnBackdrop={false}
-      onEscape={onCancel}
+      onEscape={busy ? undefined : onCancel}
     >
       <div className="modal-panel modal-panel--confirm sheet-in max-w-[23rem]">
         <h3 id={titleId} className="modal-title">
@@ -38,6 +40,7 @@ export function Confirm({
           <button
             type="button"
             onClick={onCancel}
+            disabled={busy}
             data-autofocus
             className="btn btn-secondary"
           >
@@ -46,9 +49,10 @@ export function Confirm({
           <button
             type="button"
             onClick={onConfirm}
+            disabled={busy}
             className={danger ? "btn btn-danger" : "btn btn-primary"}
           >
-            {confirmLabel}
+            {busy ? "处理中…" : confirmLabel}
           </button>
         </div>
       </div>

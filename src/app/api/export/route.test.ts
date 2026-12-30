@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getSessionUser: vi.fn(),
+  transaction: vi.fn(),
   exportCollection: vi.fn(),
   exportMemos: vi.fn(),
 }));
+const snapshot = { select: vi.fn() };
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
@@ -12,6 +14,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 vi.mock("@/server/auth/session", () => ({ getSessionUser: mocks.getSessionUser }));
+vi.mock("@/server/db/client", () => ({ getDb: () => ({ transaction: mocks.transaction }) }));
 vi.mock("@/server/db/bookmarks", () => ({ exportCollection: mocks.exportCollection }));
 vi.mock("@/server/db/memos", () => ({ exportMemos: mocks.exportMemos }));
 
@@ -20,6 +23,7 @@ import { GET } from "./route";
 describe("GET /api/export", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.transaction.mockImplementation((read) => read(snapshot));
     mocks.getSessionUser.mockResolvedValue({ id: "u1", email: "me@example.com" });
     mocks.exportCollection.mockResolvedValue({ folders: [], bookmarks: [] });
     mocks.exportMemos.mockResolvedValue([
@@ -29,7 +33,7 @@ describe("GET /api/export", () => {
   });
 
   it("marks the HTML download as private and untrusted", async () => {
-    const response = await GET(new Request("http://localhost/api/export?format=html"));
+    const response = await GET(new Request("http://localhost/api/export?format=html&expectedUserId=u1"));
     const body = await response.text();
 
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
@@ -42,20 +46,56 @@ describe("GET /api/export", () => {
     expect(body).not.toContain("周一交水费");
     expect(body).not.toContain("memo.example");
     expect(mocks.exportMemos).not.toHaveBeenCalled();
+    expect(mocks.exportCollection).toHaveBeenCalledWith("u1", "site", snapshot);
+    expect(mocks.transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+      isolationLevel: "repeatable read", accessMode: "read only",
+    });
+  });
+
+  it("streams a complete large JSON download while omitting the internal ownership fields", async () => {
+    const body = "中".repeat(4990) + "🌙";
+    mocks.exportMemos.mockResolvedValueOnce(Array.from({ length: 365 }, (_, id) => ({
+      id, body, userId: "private-owner", title: "引号 \" 和换行\n",
+    })));
+    const response = await GET(new Request("http://localhost/api/export?expectedUserId=u1"));
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    expect(chunks.length).toBeGreaterThan(1);
+    const raw = chunks.join("") + decoder.decode();
+    expect(raw.includes("private-owner")).toBe(false);
+    const data = JSON.parse(raw);
+    expect(data.memos).toHaveLength(365);
+    expect(data.memos[364]).toEqual({ id: 364, body, title: "引号 \" 和换行\n" });
   });
 
   it("exports the current user's complete memos in version 2 JSON", async () => {
-    const response = await GET(new Request("http://localhost/api/export?userId=another-user"));
+    const response = await GET(new Request("http://localhost/api/export?userId=another-user&expectedUserId=u1"));
     const data = await response.json();
     expect(data.version).toBe(2);
     expect(data.memos).toHaveLength(2);
     expect(data.memos.map((memo: { status: string }) => memo.status)).toEqual(["inbox", "done"]);
     expect(Object.keys(data.memos[0])).toEqual(["id", "body", "sourceUrl", "tags", "status", "doneAt", "pinnedAt", "createdAt", "updatedAt"]);
     expect(JSON.stringify(data)).not.toContain("userId");
-    expect(mocks.exportMemos).toHaveBeenCalledWith("u1");
-    expect(mocks.exportCollection).toHaveBeenCalledWith("u1");
+    expect(mocks.transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+      isolationLevel: "repeatable read", accessMode: "read only",
+    });
+    expect(mocks.exportMemos).toHaveBeenCalledWith("u1", snapshot);
+    expect(mocks.exportCollection).toHaveBeenCalledWith("u1", undefined, snapshot);
     expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(response.headers.get("cache-control")).toBe("private, no-store, max-age=0");
+  });
+
+  it("does not start sending a partial file when the last read fails", async () => {
+    mocks.exportMemos.mockRejectedValueOnce(new Error("read interrupted"));
+    await expect(GET(new Request("http://localhost/api/export?expectedUserId=u1")))
+      .rejects.toThrow("read interrupted");
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
   });
 
   it("redirects unauthenticated visitors to /login", async () => {
@@ -64,6 +104,15 @@ describe("GET /api/export", () => {
     await expect(GET(new Request("http://localhost/api/export"))).rejects.toThrow(
       "REDIRECT:/login",
     );
+    expect(mocks.exportCollection).not.toHaveBeenCalled();
+    expect(mocks.exportMemos).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "?expectedUserId=u2", "?format=html&expectedUserId=u2"])("blocks unbound or stale links %s", async query => {
+    const response = await GET(new Request("http://localhost/api/export" + query));
+    expect(response.status).toBe(401);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(response.headers.get("cache-control")).toContain("no-store");
     expect(mocks.exportCollection).not.toHaveBeenCalled();
     expect(mocks.exportMemos).not.toHaveBeenCalled();
   });

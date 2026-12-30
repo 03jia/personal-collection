@@ -1,6 +1,6 @@
 "use client";
 
-import { z } from "zod";
+import { z } from "@/lib/browser-validation";
 import type { Memo } from "@/server/db/memos";
 import { normalizeUrl } from "@/lib/validation";
 import { createMemoSchema } from "./schema";
@@ -27,6 +27,22 @@ const recordSchema = z.object({
   }),
   attempts: z.number().int().nonnegative(), nextAttemptAt: z.number().nonnegative(),
   error: z.string().nullable(), code: z.string().optional(),
+});
+
+// 异常行永不自动上传。备份只提取已确认账号的文本字段，不直接序列化原始对象。
+const recoverableText = z.string().nullish().catch(undefined);
+const recoverySchema = z.object({
+  memo: z.object({
+    userId: z.string().uuid(),
+    id: recoverableText,
+    title: recoverableText,
+    body: recoverableText,
+    sourceUrl: recoverableText,
+    tags: z.array(z.string()).optional().catch(undefined),
+    status: recoverableText,
+    createdAt: recoverableText,
+    updatedAt: recoverableText,
+  }),
 });
 
 function openDb(): Promise<IDBDatabase> {
@@ -67,15 +83,34 @@ function changed() {
   try { localStorage.setItem(OUTBOX_STORAGE_KEY, crypto.randomUUID()); } catch { /* Local persistence does not depend on notifications. */ }
 }
 
-export async function listLocalMemos(userId: string): Promise<LocalMemoRecord[]> {
+export async function readLocalMemoQueue(userId: string) {
   const rows = await transact("readonly", (store) => store.index("userId").getAll(IDBKeyRange.only(userId)));
-  return rows.map((row) => recordSchema.parse(row))
-    .filter((row) => row.memo.userId === userId)
-    .sort((a, b) => a.memo.createdAt.localeCompare(b.memo.createdAt));
+  const records: LocalMemoRecord[] = [];
+  const damagedRecords: z.infer<typeof recoverySchema>["memo"][] = [];
+  let unverified = 0;
+  for (const row of rows) {
+    const parsed = recordSchema.safeParse(row);
+    if (parsed.success && parsed.data.memo.userId === userId) {
+      records.push(parsed.data);
+      continue;
+    }
+    const recovered = recoverySchema.safeParse(row);
+    if (recovered.success && recovered.data.memo.userId === userId) damagedRecords.push(recovered.data.memo);
+    else unverified++;
+  }
+  records.sort((a, b) => a.memo.createdAt.localeCompare(b.memo.createdAt));
+  return { records, damagedRecords, unverified };
 }
 
-export async function countLocalMemos(): Promise<number> {
-  return transact("readonly", (store) => store.count());
+export async function listLocalMemos(userId: string): Promise<LocalMemoRecord[]> {
+  // 标签重命名等操作仍需先确认整个队列均可读取。
+  const queue = await readLocalMemoQueue(userId);
+  if (queue.damagedRecords.length || queue.unverified) throw new Error("LOCAL_RECORD_UNREADABLE");
+  return queue.records;
+}
+
+export async function countLocalMemos(userId: string): Promise<number> {
+  return transact("readonly", (store) => store.index("userId").count(IDBKeyRange.only(userId)));
 }
 
 export async function addLocalMemo(userId: string, input: LocalMemoInput): Promise<Memo> {

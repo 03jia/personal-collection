@@ -4,7 +4,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { AccountView } from "./account-view";
 import type { PublicSettings } from "../types";
 
-vi.mock("next/link", () => ({ default: "a" }));
+vi.mock("next/link", () => ({
+  default: ({ prefetch, onNavigate, ...props }: React.ComponentProps<"a"> & {
+    prefetch?: boolean;
+    onNavigate?: () => void;
+  }) => <a {...props} data-prefetch={String(prefetch)} onClick={onNavigate} />,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/me", useSearchParams: () => new URLSearchParams() }));
 vi.mock("../reads", () => ({ readAiSettings: vi.fn(async () => ({ ok: true, value: { accounts: [], activeId: null, prompt: null } })) }));
 vi.mock("../actions", () => ({ addAiAccountAction: vi.fn(), changePasswordAction: vi.fn(), deleteAiAccountAction: vi.fn(), refreshAiModelsAction: vi.fn(), setActiveAiAccountAction: vi.fn(), testAiAccountAction: vi.fn(), updateAiModelAction: vi.fn(), updateProfileAction: vi.fn() }));
@@ -16,6 +21,13 @@ vi.mock("@/features/memos/local-outbox", () => ({ countLocalMemos: vi.fn(async (
 
 const settings: PublicSettings = { displayName: "收藏者", avatarUrl: null };
 beforeEach(() => { window.localStorage.clear(); delete document.documentElement.dataset.theme; });
+
+it("leaves automatic navigation prefetch to the Dock instead of all four stats", () => {
+  render(<AccountView userId="u" email="reader@example.com" settings={settings} memosInbox={0} />);
+  const links = within(screen.getByLabelText("收藏库概览")).getAllByRole("link");
+  expect(links).toHaveLength(4);
+  for (const link of links) expect(link).toHaveAttribute("data-prefetch", "false");
+});
 
 it("opens each existing settings tab without duplicating its forms and renders library overview links", async () => {
   const user = userEvent.setup();

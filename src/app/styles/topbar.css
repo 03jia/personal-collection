@@ -183,6 +183,14 @@
   box-shadow: var(--inner-highlight);
 }
 
+.global-search-detail {
+  color: var(--muted);
+}
+
+.global-search-row:is([data-active="true"], :focus-within) :is(.global-search-detail, .btn-ghost) {
+  color: color-mix(in srgb, var(--muted) 78%, var(--ink));
+}
+
 .global-search-row > :first-child {
   flex: 1;
   display: flex;

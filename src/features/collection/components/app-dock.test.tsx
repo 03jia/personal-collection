@@ -108,6 +108,26 @@ describe("Dock prefetch", () => {
     expect(enabled()).toEqual(["me"]);
   });
 
+  it("stops prefetching offline without disabling navigation and resumes on reconnect", () => {
+    const online = vi.spyOn(navigator, "onLine", "get");
+    const view = render(<AppDock active="memos" />);
+    tick(500);
+    online.mockReturnValue(false);
+    fireEvent(window, new Event("offline"));
+    tick(3000);
+    expect(enabled()).toEqual([]);
+    fireEvent.focus(link("AI"));
+    expect(enabled()).toEqual([]);
+    expect(link("AI")).toHaveAttribute("href", "/ai/skills");
+    online.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    tick(600);
+    expect(enabled()).toEqual(["me"]);
+    view.unmount();
+    fireEvent(window, new Event("online"));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("cancels idle work on hide and unmount and resumes only when visible", () => {
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     const request = vi.fn(() => 7);
@@ -154,6 +174,19 @@ describe("Dock prefetch", () => {
     const first = render(dock);
     tick(2200);
     first.unmount();
+    render(dock);
+    tick(28399);
+    expect(enabled()).toEqual([]);
+    tick(1);
+    expect(enabled()).toEqual(["me"]);
+  });
+
+  it("measures elapsed time even when the device clock moves backwards", () => {
+    const dock = <AppDock active="site" userId="a" />;
+    const first = render(dock);
+    tick(2200);
+    first.unmount();
+    vi.setSystemTime(Date.now() - 31 * 86_400_000);
     render(dock);
     tick(28399);
     expect(enabled()).toEqual([]);

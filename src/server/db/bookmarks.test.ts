@@ -19,6 +19,23 @@ const row = [id, "skill", "test-skill", null, "https://example.test/", "Example"
 describe("collection list projection", () => {
   beforeEach(() => queryMock.mockReset());
 
+  it("checks original or already-submitted fields inside the same owner-scoped UPDATE", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] });
+    const original = { title: "旧标题", note: "原文", tags: ["阅读"], folderId: null };
+    const result = await updateBookmark(userId, "prompt", id, {
+      title: "新标题", note: "正文", tags: [], folderId: null, original,
+    });
+    expect(result).toBeNull();
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    const [{ text }, params] = queryMock.mock.calls[0];
+    const where = text.split(" where ")[1].split(" returning ")[0];
+    for (const key of ["id", "user_id", "kind", "title", "folder_id", "note", "tags"]) {
+      expect(where).toContain('"' + key + '"');
+    }
+    expect(where).toContain(" or ");
+    expect(params).toEqual(expect.arrayContaining([userId, id, "prompt", "旧标题", "原文", "正文"]));
+  });
+
   it("returns projected bookmark fields in database title order under the account and kind", async () => {
     queryMock.mockResolvedValueOnce({ rows: [row] });
     await expect(listCollectionDataset(userId, "skill")).resolves.toEqual([{
@@ -61,6 +78,15 @@ describe("collection list projection", () => {
     queryMock.mockResolvedValueOnce({ rows: Array(COLLECTION_MEMORY_LIMIT + 1).fill(row) });
     await expect(listCollectionDataset(userId, "skill")).resolves.toHaveLength(COLLECTION_MEMORY_LIMIT);
     await expect(listCollectionDataset(userId, "skill")).resolves.toBeNull();
+  });
+
+  it("falls back to pagination for a small number of long multibyte prompts", async () => {
+    const prompt = [...row];
+    prompt[1] = "prompt";
+    prompt[7] = "中".repeat(20_000);
+    queryMock.mockResolvedValueOnce({ rows: Array(40).fill(prompt) });
+    const result = await listCollectionDataset(userId, "prompt");
+    expect(result?.length ?? null).toBeNull();
   });
 
   it("leaves title and summary untouched when a partial update omits them", async () => {

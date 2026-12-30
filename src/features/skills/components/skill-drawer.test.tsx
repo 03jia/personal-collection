@@ -51,7 +51,7 @@ const detail: SkillDetailData = {
 
 function renderDrawer() {
   return render(
-    <SkillDrawer
+    <SkillDrawer userId="user-1"
       detail={detail}
       folders={[]}
       suggestions={[]}
@@ -66,7 +66,7 @@ const existing = { id: library.id, folderId: null, tags: ["开发"], note: "初�
 
 function renderSavedDrawer(saved = library) {
   return render(
-    <SkillDrawer
+    <SkillDrawer userId="user-1"
       detail={{ ...detail, skillMd: null }}
       folders={[]}
       suggestions={[]}
@@ -99,7 +99,7 @@ describe("SkillDrawer SKILL.md copy", () => {
 
   it("hides the copy button when there is no SKILL.md", () => {
     render(
-      <SkillDrawer
+      <SkillDrawer userId="user-1"
         detail={{ ...detail, skillMd: null }}
         folders={[]}
         suggestions={[]}
@@ -127,7 +127,7 @@ describe("SkillDrawer SKILL.md copy", () => {
     const onSaved = vi.fn();
     const user = userEvent.setup();
     render(
-      <SkillDrawer
+      <SkillDrawer userId="user-1"
         detail={detail}
         folders={[]}
         suggestions={[]}
@@ -162,12 +162,38 @@ describe("SkillDrawer saved Markdown", () => {
     expect(screen.getByRole("status")).toHaveTextContent("正在读取 SKILL.md");
     expect(screen.getByDisplayValue("初始备注")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "保存修改" }));
-    expect(mocks.updateSavedSkillAction).toHaveBeenCalledExactlyOnceWith(library.id, {
+    expect(mocks.updateSavedSkillAction).toHaveBeenCalledExactlyOnceWith("user-1", library.id, {
+      original: existing,
       folderId: null,
       tagNames: ["开发"],
       note: "初始备注",
     });
     expect(mocks.saveSkillAction).not.toHaveBeenCalled();
+  });
+
+  it("includes a typed tag when the user saves without pressing Enter", async () => {
+    mocks.readSavedSkillDetail.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderSavedDrawer();
+    await user.type(screen.getByLabelText("标签"), "效率");
+    await user.click(screen.getByRole("button", { name: "保存修改" }));
+    expect(mocks.updateSavedSkillAction).toHaveBeenCalledWith("user-1", library.id,
+      expect.objectContaining({ tagNames: ["开发", "效率"], original: existing }));
+  });
+
+  it("locks note editing and generation only while the save is pending", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    mocks.readSavedSkillDetail.mockReturnValue(new Promise(() => {}));
+    mocks.updateSavedSkillAction.mockReturnValueOnce(pending.promise);
+    const user = userEvent.setup();
+    renderSavedDrawer();
+    await user.click(screen.getByRole("button", { name: "保存修改" }));
+    expect(screen.getByLabelText("备注")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "AI 生成备注" })).toBeDisabled();
+    await act(async () => pending.resolve({ ok: false, message: "保存失败" }));
+    expect(screen.getByLabelText("备注")).toBeEnabled();
+    expect(screen.getByLabelText("备注")).toHaveValue("初始备注");
+    expect(screen.getByRole("button", { name: "AI 生成备注" })).toBeEnabled();
   });
 
   it("deduplicates a pending read and reuses its result after reopening", async () => {
@@ -253,7 +279,7 @@ describe("SkillDrawer saved Markdown", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const first = render(
-      <SkillDrawer
+      <SkillDrawer userId="user-1"
         detail={detail}
         folders={[]}
         suggestions={[]}
@@ -262,15 +288,17 @@ describe("SkillDrawer saved Markdown", () => {
       />,
     );
 
-    const backdrop = first.container.querySelector(".drawer-backdrop") as HTMLElement;
+    const backdrop = screen.getByRole("dialog", { name: detail.name });
+    expect(backdrop.parentElement).toBe(document.body);
+    expect(backdrop).toHaveClass("modal-backdrop", "drawer-backdrop");
     fireEvent.pointerDown(backdrop);
     fireEvent.click(backdrop);
     expect(onClose).toHaveBeenCalledTimes(1);
     first.unmount();
 
     onClose.mockClear();
-    const second = render(
-      <SkillDrawer
+    render(
+      <SkillDrawer userId="user-1"
         detail={detail}
         folders={[]}
         suggestions={[]}
@@ -278,7 +306,7 @@ describe("SkillDrawer saved Markdown", () => {
         onClose={onClose}
       />,
     );
-    const secondBackdrop = second.container.querySelector(".drawer-backdrop") as HTMLElement;
+    const secondBackdrop = screen.getByRole("dialog", { name: detail.name });
     await user.type(screen.getByPlaceholderText("备注：准备用这个技能做什么"), "新增未保存备注");
     fireEvent.pointerDown(secondBackdrop);
     fireEvent.click(secondBackdrop);
