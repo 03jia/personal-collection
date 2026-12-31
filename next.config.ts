@@ -34,6 +34,8 @@ if (!isDev) {
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["pg", "undici"],
+  // 证书路径通过连接串交给 pg，构建时无法从文件读取调用推断。
+  outputFileTracingIncludes: { "/*": ["./src/server/db/certs/prod-ca-2021.crt"] },
   experimental: {
     // 回访 30 秒内复用路由缓存里的页面，不再请求 RSC；从第一次使用起算，不顺延。
     // 调用 revalidatePath 或改动 cookie 的 Action 会清空整个路由缓存（写后新鲜度、切换账号）。

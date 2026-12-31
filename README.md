@@ -135,7 +135,12 @@ npm run dev
 | `APP_URL` | 推荐 | 站点对外地址（如 `https://collection.example.com`），邮件里的验证与重置链接用它拼接；Vercel 上未设置时会用平台注入的 `VERCEL_URL` |
 | `DEMO_USER_EMAIL` | 可选 | 对应只读演示账号，预览和生产环境分别配置 |
 
-连接优先级为 `DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。应用、Drizzle 和维护脚本共用 `src/server/db/connection.mjs`。远程连接强制 `sslmode=verify-full`，校验可信证书链和主机名。不要关闭 Node 的 TLS 校验。若签发机构不在默认信任列表中，请从数据库服务提供方获取可信根证书，并用 `sslrootcert` 指向运行环境中可读的证书文件。先用独立预览库检验应用和迁移任务。只有本机回环与 Unix 套接字在未要求 TLS 时默认不启用 TLS。参见 [pg 连接串与 SSL 配置](https://node-postgres.com/features/ssl)和 [Supabase SSL 指南](https://supabase.com/docs/guides/platform/ssl-enforcement)。
+应用连接优先级为 `DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。应用、Drizzle 和维护脚本共用 `src/server/db/connection.mjs`。远程连接强制 `sslmode=verify-full`，校验证书链和主机名。本机回环与 Unix 套接字在未要求 TLS 时默认不启用 TLS。
+
+- 在项目根目录运行命令。标准 Supabase 地址（`db.<项目>.supabase.co`、`<区域节点>.pooler.supabase.com`）自动使用随项目分发的 [Supabase 公开根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt)，无需修改连接串。显式指定的 `sslrootcert` 优先。
+- 如果启动成功但访问页面时报 `SELF_SIGNED_CERT_IN_CHAIN`，先检查实际主机名和是否配置了过期或不匹配的 `sslrootcert`。自定义域名或其他服务商使用 Node 默认信任库。需要私有 CA 时，从服务商获取可信证书，用 `sslrootcert` 指向运行环境可读的绝对路径，重启服务。不要关闭 TLS 校验或分享完整连接串和查询参数。
+
+发布前先用独立预览库检验应用和迁移任务。参见 [pg 连接串与 SSL 配置](https://node-postgres.com/features/ssl)和 [Supabase SSL 指南](https://supabase.com/docs/guides/platform/ssl-enforcement)。
 
 `RESEND_API_KEY` 和 `MAIL_FROM` 均配置后，通过 Resend 发送注册验证与密码重置邮件。生产环境缺一项时，注册和找回密码提示“邮件服务未配置”。开发环境只记录未发信的状态。
 

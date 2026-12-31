@@ -1,3 +1,7 @@
+import { join } from "node:path";
+
+const supabaseHost = /^(?:db\.[a-z0-9-]+\.supabase\.co|[a-z0-9-]+\.pooler\.supabase\.com)$/i;
+
 /**
  * pg 会优先使用连接串内的 TLS 配置。集中在这里设置 verify-full，
  * 保留 sslrootcert 等证书参数，不在 Pool 上再传互相覆盖的 ssl 对象。
@@ -29,5 +33,9 @@ export function databaseConnectionString(raw) {
   params.delete("ssl");
   params.delete("uselibpqcompat");
   params.set("sslmode", verify ? "verify-full" : "disable");
+  // pg 会用 sslrootcert 替换默认信任根，只对 Supabase 数据库地址设置。
+  if (supabaseHost.test(host) && !params.getAll("sslrootcert").at(-1)) {
+    params.set("sslrootcert", join(process.cwd(), "src/server/db/certs/prod-ca-2021.crt"));
+  }
   return url.toString();
 }

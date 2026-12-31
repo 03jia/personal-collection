@@ -721,6 +721,7 @@ new Pool({
 
 - 连接串优先级：`DATABASE_URL` → `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING`。
 - 应用、Drizzle 配置和维护脚本通过 `src/server/db/connection.mjs` 统一生成连接串。远程连接强制 `sslmode=verify-full`，保留 `sslrootcert`。不叠加可能被连接串覆盖的 `ssl` 对象。回环与 Unix 套接字默认无需 TLS，显式请求 TLS 时同样校验。见 [pg SSL 参数](https://node-postgres.com/features/ssl)。
+- 根据 pg 最终使用的主机名，仅为 `db.<项目>.supabase.co` 和 `<区域节点>.pooler.supabase.com` 补齐缺省的 `sslrootcert`，不影响其他连接的信任库。根证书保存在 `src/server/db/certs/prod-ca-2021.crt`，由 Next.js 的 `outputFileTracingIncludes` 收录到服务端产物。无需运行时下载或全局配置。证书轮换时从 [Supabase 官方来源](https://supabase.com/docs/guides/platform/ssl-enforcement) 重新下载，核实有效期与 SHA-256 指纹，同步更新 `connection.test.ts` 并在预览库验证。
 - 每个 Serverless 实例复用模块级连接池。监听[空闲客户端错误](https://node-postgres.com/apis/pool)，仅写入固定提示，不输出连接信息。
 - 首屏同时执行的查询至多 5 条。收藏概览两条、标签、个人资料和待办计数先并行，概览完成后才查预览、完整列表或分页。随记完整列表超限后再读取首页和摘要。
 - Serverless 必须使用 pooler 端口 `6543`；直连 `5432` 容易耗尽连接。
